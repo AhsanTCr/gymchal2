@@ -53,7 +53,7 @@ object GymAuthManager {
     }
 
     @Suppress("DEPRECATION")
-    private fun readAppSigningSha1(context: Context): String? {
+    fun readAppSigningSha1(context: Context): String? {
         return runCatching {
             val pm = context.packageManager
             val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

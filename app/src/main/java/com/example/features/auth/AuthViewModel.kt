@@ -63,10 +63,16 @@ class AuthViewModel(
                     onAuthenticated()
                 }
                 is GoogleSignInOutcome.Cancelled -> {
+                    val sha1 = GymAuthManager.readAppSigningSha1(context)
+                    val hint = if (sha1 != null) {
+                        "Sign-in cancelled. If you selected an account and it returned here, register this APK's SHA-1 in Firebase Console: $sha1"
+                    } else {
+                        "Sign-in cancelled. Please select a Google account to continue."
+                    }
                     _loginState.update {
                         it.copy(
                             isSigningIn = false,
-                            infoMessage = null
+                            infoMessage = hint
                         )
                     }
                 }
@@ -152,8 +158,14 @@ class AuthViewModel(
                             }
                         }
                         is GoogleSignInOutcome.Cancelled -> {
+                            val sha1 = GymAuthManager.readAppSigningSha1(context)
+                            val msg = if (sha1 != null) {
+                                "Google Sign-In cancelled. If selecting an account failed, register this APK's SHA-1 ($sha1) in Firebase Console."
+                            } else {
+                                "Google Sign-In cancelled. Please choose an account to register."
+                            }
                             _registerState.update {
-                                it.copy(isSubmitting = false, errorMessage = "Google Sign-In cancelled. Please choose an account to register.")
+                                it.copy(isSubmitting = false, errorMessage = msg)
                             }
                             return@launch
                         }
