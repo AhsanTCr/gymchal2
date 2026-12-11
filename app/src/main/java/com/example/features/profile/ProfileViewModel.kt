@@ -201,25 +201,11 @@ class ProfileViewModel(
             )
         }
         val resolvedRepo = updater.githubRepo.ifBlank { AppConfig.DEFAULT_GITHUB_REPO }
-        val resolvedDownloadUrl = gh?.downloadUrl ?: remote?.downloadUrl?.takeIf { it.isNotBlank() }
+        val resolvedDownloadUrl = gh?.releasePageUrl ?: gh?.downloadUrl ?: remote?.downloadUrl?.takeIf { it.isNotBlank() }
 
         val updateState = when (updater.stage) {
             AppUpdateStage.CHECKING -> UpdateAvailabilityState.CHECKING
-            AppUpdateStage.READY_TO_INSTALL,
-            AppUpdateStage.PENDING_USER_CONFIRMATION,
-            AppUpdateStage.PERMISSION_REQUIRED -> UpdateAvailabilityState.READY_TO_INSTALL
             AppUpdateStage.UPDATE_AVAILABLE,
-            AppUpdateStage.DOWNLOADING,
-            AppUpdateStage.VERIFYING,
-            AppUpdateStage.INSTALLING,
-            AppUpdateStage.CANCELLED -> {
-                if (GitHubReleaseChecker.isNewerVersion(latestVersion, installedVer)) {
-                    UpdateAvailabilityState.UPDATE_AVAILABLE
-                } else {
-                    UpdateAvailabilityState.UP_TO_DATE
-                }
-            }
-            AppUpdateStage.INSTALLED,
             AppUpdateStage.UP_TO_DATE,
             AppUpdateStage.IDLE,
             AppUpdateStage.FAILED -> {

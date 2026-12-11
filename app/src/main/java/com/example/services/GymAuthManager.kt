@@ -3,6 +3,8 @@ package com.example.services
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -18,6 +20,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CancellationException
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 /**
  * Manages Firebase Authentication exclusively via Google Sign-In + Jetpack Credential Manager.
@@ -48,16 +52,45 @@ object GymAuthManager {
             ?.takeIf { it.isNotBlank() }
     }
 
+    @Suppress("DEPRECATION")
+    private fun readAppSigningSha1(context: Context): String? {
+        return runCatching {
+            val pm = context.packageManager
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val signingInfo = info.signingInfo ?: return null
+                if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners
+                else signingInfo.signingCertificateHistory
+            } else {
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+            }
+            val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return null
+            val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+            digest.joinToString(":") { "%02X".format(it) }
+        }.getOrNull()
+    }
+
     private fun isDeveloperOrConfigError(rawMessage: String?): Boolean {
         val msg = rawMessage.orEmpty().lowercase()
         return msg.contains("10:") ||
             msg.contains("developer") ||
             msg.contains("whitelist") ||
             msg.contains("28444") ||
+            msg.contains("12500") ||
             msg.contains("sha") ||
             msg.contains("configuration") ||
             msg.contains("client id") ||
+            msg.contains("audience") ||
             msg.contains("16:")
+    }
+
+    private fun buildSha1ConfigError(context: Context): String {
+        val sha1 = readAppSigningSha1(context)
+        return if (sha1 != null) {
+            "Google Sign-In blocked by OAuth/SHA-1 configuration. Add this APK's SHA-1 ($sha1) to Firebase Console and rebuild with updated google-services.json."
+        } else {
+            "Google Sign-In blocked (SHA-1/OAuth config). Add this APK's SHA-1 in Firebase Console."
+        }
     }
 
     fun authStateFlow(
@@ -129,12 +162,12 @@ object GymAuthManager {
     ): GoogleSignInOutcome {
         val resolvedAuth = auth ?: safeFirebaseAuth(context)
             ?: return GoogleSignInOutcome.Error(
-                "Firebase is not configured for this build."
+                "Firebase is not configured in this APK build (missing google-services.json)."
             )
 
         val clientId = resolveDefaultWebClientId(context)
             ?: return GoogleSignInOutcome.Error(
-                "Google Sign-In configuration missing."
+                "Google Sign-In OAuth client is missing in this APK build. Check GOOGLE_SERVICES_JSON and SHA-1 in Firebase Console."
             )
 
         val activityContext = context.findActivity()
@@ -165,34 +198,44 @@ object GymAuthManager {
             throw e
         } catch (e: GetCredentialCancellationException) {
             val raw = e.errorMessage?.toString() ?: e.message
-            Log.w(TAG, "Credential cancellation exception: $raw", e)
+            val sha1 = readAppSigningSha1(context)
+            Log.w(TAG, "Credential cancellation exception (APK SHA-1=$sha1): $raw", e)
             if (isDeveloperOrConfigError(raw)) {
-                GoogleSignInOutcome.Error(
-                    "Google Sign-In blocked (SHA-1/OAuth config). Add this APK's SHA-1 in Firebase Console."
-                )
+                GoogleSignInOutcome.Error(buildSha1ConfigError(context))
             } else {
                 GoogleSignInOutcome.Cancelled
             }
         } catch (e: NoCredentialException) {
             Log.w(TAG, "No Google credentials found on device: ${e.message}", e)
-            GoogleSignInOutcome.Error("No Google account found on this device.")
+            GoogleSignInOutcome.Error(
+                "No Google account available for Sign-In. Add a Google account in device Settings and ensure Google Play Services is updated."
+            )
         } catch (e: GetCredentialException) {
             val raw = e.errorMessage?.toString() ?: e.message
             Log.e(TAG, "GetCredentialException (${e.type}): $raw", e)
             if (isDeveloperOrConfigError(raw)) {
-                GoogleSignInOutcome.Error(
-                    "Google Sign-In blocked (SHA-1/OAuth config). Add this APK's SHA-1 in Firebase Console."
-                )
+                GoogleSignInOutcome.Error(buildSha1ConfigError(context))
             } else {
                 GoogleSignInOutcome.Error(raw ?: "Google Sign-In failed.")
+            }
+        } catch (e: FirebaseAuthException) {
+            Log.e(TAG, "FirebaseAuthException (${e.errorCode}): ${e.message}", e)
+            when (e.errorCode) {
+                "ERROR_OPERATION_NOT_ALLOWED" -> GoogleSignInOutcome.Error(
+                    "Google Sign-In provider is disabled in Firebase Console Authentication settings."
+                )
+                "ERROR_INVALID_CREDENTIAL", "ERROR_USER_DISABLED" -> GoogleSignInOutcome.Error(
+                    e.localizedMessage ?: "Google account credential could not be verified."
+                )
+                else -> GoogleSignInOutcome.Error(
+                    e.localizedMessage ?: "Firebase Authentication failed (${e.errorCode})."
+                )
             }
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
             val raw = e.localizedMessage
             if (isDeveloperOrConfigError(raw)) {
-                GoogleSignInOutcome.Error(
-                    "Google Sign-In blocked (SHA-1/OAuth config). Add this APK's SHA-1 in Firebase Console."
-                )
+                GoogleSignInOutcome.Error(buildSha1ConfigError(context))
             } else {
                 GoogleSignInOutcome.Error(raw ?: "Google Sign-In failed.")
             }

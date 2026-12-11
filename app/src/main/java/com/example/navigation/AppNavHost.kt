@@ -84,8 +84,6 @@ private sealed class ProfileGateState {
 fun ApexPulseAppNavHost(
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
-    openAppUpdatesRequested: Boolean = false,
-    onConsumedOpenAppUpdates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -99,19 +97,11 @@ fun ApexPulseAppNavHost(
         GymAuthManager.authStateFlow(context = appContext)
     }.collectAsStateWithLifecycle(initialValue = initialUser)
 
-    // Attempt Credential Manager silent auto-sign-in and check GitHub Releases for updates on app launch
+    // Attempt Credential Manager silent auto-sign-in and check GitHub Releases metadata on launch
     LaunchedEffect(appContext) {
         AppUpdateManager.checkForUpdatesOnLaunch(appContext)
         if (safeFirebaseAuth(appContext)?.currentUser == null) {
             GymAuthManager.attemptSilentSignIn(context)
-        }
-    }
-
-    LaunchedEffect(openAppUpdatesRequested) {
-        if (openAppUpdatesRequested) {
-            onConsumedOpenAppUpdates()
-            AppUpdateManager.openUpdateDialog()
-            AppUpdateManager.checkForUpdates(appContext, force = true)
         }
     }
 
@@ -262,8 +252,6 @@ fun ApexPulseAppNavHost(
                         authViewModel = authViewModel,
                         currentThemeMode = currentThemeMode,
                         onChangeThemeMode = onChangeThemeMode,
-                        openAppUpdatesRequested = openAppUpdatesRequested,
-                        onConsumedOpenAppUpdates = onConsumedOpenAppUpdates,
                         modifier = modifier
                     )
                 }
@@ -283,8 +271,6 @@ private fun AuthenticatedMemberNavShell(
     onPreviewSignOut: (() -> Unit)? = null,
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
-    openAppUpdatesRequested: Boolean = false,
-    onConsumedOpenAppUpdates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -293,14 +279,6 @@ private fun AuthenticatedMemberNavShell(
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in AppRoutes.bottomBarRoutes
     val appUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
-
-    LaunchedEffect(openAppUpdatesRequested) {
-        if (openAppUpdatesRequested) {
-            onConsumedOpenAppUpdates()
-            AppUpdateManager.openUpdateDialog()
-            AppUpdateManager.checkForUpdates(context.applicationContext, force = true)
-        }
-    }
 
     // Authenticated ViewModels strictly scoped to the verified Google user UID
     val homeViewModel: HomeDashboardViewModel = viewModel(
@@ -407,7 +385,7 @@ private fun AuthenticatedMemberNavShell(
                     onNavigateToMembership = { navController.navigate(AppRoutes.ROUTE_MY_MEMBERSHIP) },
                     onNavigateToAppUpdates = {
                         AppUpdateManager.openUpdateDialog()
-                        if (!appUpdateState.hasNewerRelease || !appUpdateState.hasDownloadableApk) {
+                        if (!appUpdateState.hasNewerRelease) {
                             profileViewModel.checkForAppUpdates(context)
                         }
                     },

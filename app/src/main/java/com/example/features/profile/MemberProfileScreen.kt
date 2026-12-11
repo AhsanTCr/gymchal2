@@ -529,19 +529,13 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 6. Single Inline Update Button (No Separate Screen)
+            // 6. Single Inline Release Check Button (Browser-Only)
             item {
-                val hasNewer = updaterState.hasNewerRelease && updaterState.hasDownloadableApk
+                val hasNewer = updaterState.hasNewerRelease
                 val updateLabel = when (updaterState.stage) {
                     AppUpdateStage.CHECKING -> "Checking..."
-                    AppUpdateStage.DOWNLOADING -> "Downloading ${(updaterState.progressFraction * 100).toInt()}%"
-                    AppUpdateStage.VERIFYING -> "Verifying..."
-                    AppUpdateStage.READY_TO_INSTALL,
-                    AppUpdateStage.PENDING_USER_CONFIRMATION -> "Install v${state.updateInfo.latestVersion}"
-                    AppUpdateStage.PERMISSION_REQUIRED -> "Allow Install (v${state.updateInfo.latestVersion})"
-                    AppUpdateStage.INSTALLING -> "Installing..."
                     else -> if (hasNewer || state.updateInfo.availabilityState == UpdateAvailabilityState.UPDATE_AVAILABLE) {
-                        "Update to v${state.updateInfo.latestVersion}"
+                        "View Update (v${state.updateInfo.latestVersion})"
                     } else {
                         "Check for Updates (v${state.updateInfo.installedVersion})"
                     }
@@ -568,6 +562,16 @@ fun MemberProfileScreen(
                     Text(
                         text = updateLabel,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+                val actionMsg = state.updateActionMessage
+                if (!actionMsg.isNullOrBlank() && !hasNewer) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = actionMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (updaterState.stage == AppUpdateStage.FAILED) semantic.alertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }

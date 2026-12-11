@@ -49,7 +49,7 @@ object GitHubReleaseChecker {
     private val downloadHrefRegex = Regex("""href\s*=\s*["']([^"']*?/releases/download/[^"']+)["']""", RegexOption.IGNORE_CASE)
     private val htmlTagRegex = Regex("""<[^>]+>""")
 
-    private const val WEB_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    private const val WEB_USER_AGENT = "GymChal-Android/1.0"
 
     private data class CachedEntry(
         val release: GitHubReleaseResult,

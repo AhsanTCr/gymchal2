@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-gympulse-b0f35740-5dd4-48f2-a9dd-e00cdf78de59",
+      "database": "ai-studio-android-gymchal-45ec2db0-1c74-45d0-9a34-8c778bea4801",
       "rules": "firestore.rules"
     }
   ],
@@ -9,10 +9,6 @@
     "firestore": {
       "host": "127.0.0.1",
       "port": 8085
-    },
-    "auth": {
-      "host": "127.0.0.1",
-      "port": 9099
     },
     "ui": {
       "enabled": false

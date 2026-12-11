@@ -223,29 +223,12 @@ fun MemberHomeScreen(
                 val bannerState = updateState?.takeIf { state ->
                     !state.bannerDismissed &&
                         state.hasNewerRelease &&
-                        state.stage in setOf(
-                            AppUpdateStage.UPDATE_AVAILABLE,
-                            AppUpdateStage.DOWNLOADING,
-                            AppUpdateStage.VERIFYING,
-                            AppUpdateStage.PERMISSION_REQUIRED,
-                            AppUpdateStage.READY_TO_INSTALL,
-                            AppUpdateStage.PENDING_USER_CONFIRMATION
-                        )
+                        state.stage == AppUpdateStage.UPDATE_AVAILABLE
                 }
                 if (bannerState != null) {
                     item {
                         val relVersion = bannerState.release?.version.orEmpty()
-                        val bannerSubtitle = when (bannerState.stage) {
-                            AppUpdateStage.DOWNLOADING ->
-                                "Downloading v$relVersion (${(bannerState.progressFraction * 100).toInt()}%)"
-                            AppUpdateStage.READY_TO_INSTALL,
-                            AppUpdateStage.PENDING_USER_CONFIRMATION ->
-                                "v$relVersion ready to install"
-                            AppUpdateStage.PERMISSION_REQUIRED ->
-                                "Allow install permission"
-                            else ->
-                                "Update to v$relVersion"
-                        }
+                        val bannerSubtitle = "GymChal v$relVersion is available on GitHub"
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()

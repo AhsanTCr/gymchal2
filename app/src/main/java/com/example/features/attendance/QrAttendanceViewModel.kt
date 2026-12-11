@@ -1,11 +1,6 @@
 package com.example.features.attendance
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
-import android.location.LocationManager
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.config.AppConfig
@@ -199,14 +194,13 @@ class QrAttendanceViewModel(
             return
         }
 
-        val (memberLat, memberLng) = readOptionalCoarseLocation(context)
         val verification = QrAntiFraudVerifier.verifyCheckIn(
             rawPayload = rawPayload,
             expectedEntranceCode = state.expectedEntranceCode,
             alreadyCheckedInToday = state.todayStatus == TodayAttendanceState.CHECKED_IN,
             windowSeconds = gymConfig?.rotationWindowSeconds ?: AppConfig.QR_ROTATION_WINDOW_SECONDS,
-            memberLat = memberLat,
-            memberLng = memberLng,
+            memberLat = null,
+            memberLng = null,
             gymLat = gymConfig?.gymLatitude,
             gymLng = gymConfig?.gymLongitude,
             allowedRadiusMeters = gymConfig?.allowedRadiusMeters
@@ -260,21 +254,5 @@ class QrAttendanceViewModel(
                 }
             }
         }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun readOptionalCoarseLocation(context: Context): Pair<Double?, Double?> {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) return null to null
-
-        return runCatching {
-            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null to null
-            val loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                ?: lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
-            loc?.latitude to loc?.longitude
-        }.getOrDefault(null to null)
     }
 }
