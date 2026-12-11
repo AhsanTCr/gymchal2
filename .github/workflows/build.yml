@@ -1,0 +1,262 @@
+name: Build GymChal APK
+
+on:
+  push:
+    branches: [ "*" ]
+  pull_request:
+    branches: [ "*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: false
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 build-tools;35.0.0 build-tools;34.0.0'
+          accept-android-sdk-licenses: true
+
+      - name: Resolve Release Version and Random Tag
+        id: release_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags --force >/dev/null 2>&1 || true
+
+          python3 - <<'PY'
+          import os
+          import random
+          import re
+          import subprocess
+
+          # Read base version from version.properties
+          props = {}
+          if os.path.exists("version.properties"):
+              with open("version.properties", "r", encoding="utf-8") as f:
+                  for line in f:
+                      line = line.strip()
+                      if "=" in line and not line.startswith("#"):
+                          k, v = line.split("=", 1)
+                          props[k.strip()] = v.strip()
+
+          base_name = props.get("VERSION_NAME", "1.0.0") or "1.0.0"
+          base_code = int(props.get("VERSION_CODE", "1") or "1")
+          run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "1") or "1")
+
+          m = re.match(r"^(\d+)\.(\d+)\.(\d+)$", base_name)
+          if m:
+              base_major, base_minor, base_patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+          else:
+              base_major, base_minor, base_patch = 1, 0, 0
+
+          # Inspect existing git tags so repeated pushes without editing version.properties
+          # automatically advance to a strictly newer patch + build code
+          tag_set = set()
+          try:
+              tags_raw = subprocess.check_output(["git", "tag", "-l"], text=True).splitlines()
+              tag_set = set(t.strip() for t in tags_raw if t.strip())
+          except Exception:
+              pass
+
+          max_existing_tuple = None
+          for t in tag_set:
+              # Extract the primary semver segment even if the tag has a leading '+' (e.g. +v1.0.11+0.64)
+              for seg in t.split("+"):
+                  vm = re.search(r"(?<![.\d])(\d+)\.(\d+)\.(\d+)(?![.\d])", seg)
+                  if vm:
+                      vt = (int(vm.group(1)), int(vm.group(2)), int(vm.group(3)))
+                      if max_existing_tuple is None or vt > max_existing_tuple:
+                          max_existing_tuple = vt
+                      break
+
+          base_tuple = (base_major, base_minor, base_patch)
+          if max_existing_tuple is not None and max_existing_tuple >= base_tuple:
+              eff_major, eff_minor, eff_patch = (
+                  max_existing_tuple[0],
+                  max_existing_tuple[1],
+                  max_existing_tuple[2] + 1,
+              )
+          else:
+              # When running the first build or if version.properties hasn't been incremented yet,
+              # bump the patch version automatically so v1.0.12 becomes v1.0.13
+              eff_major, eff_minor, eff_patch = (base_major, base_minor, base_patch + 1)
+
+          # Pick random .55 to .85 suffix
+          selected_rand = random.randint(55, 85)
+          eff_version = f"{base_major}.{selected_rand}"
+          eff_code = base_code + 1
+
+          selected_tag = f"v{eff_version}"
+          release_title = f"GymChal v{eff_version}"
+          apk_name = f"GymChal-v{eff_version}-release.apk"
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_f:
+              env_f.write(f"APP_VERSION_NAME={eff_version}\n")
+              env_f.write(f"APP_VERSION_CODE={eff_code}\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out_f:
+              out_f.write(f"tag_name={selected_tag}\n")
+              out_f.write(f"release_title={release_title}\n")
+              out_f.write(f"version_name={eff_version}\n")
+              out_f.write(f"version_code={eff_code}\n")
+              out_f.write(f"rand_suffix=0.{selected_rand}\n")
+              out_f.write(f"apk_name={apk_name}\n")
+
+          print(f"Resolved version v{eff_version} (code {eff_code}) -> tag={selected_tag}")
+          PY
+
+      - name: Configure Google Services
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            if printf '%s' "$GOOGLE_SERVICES_JSON" | base64 --decode > /tmp/google-services.json 2>/dev/null \
+              && python3 -m json.tool /tmp/google-services.json >/dev/null 2>&1; then
+              cp /tmp/google-services.json app/google-services.json
+              echo "Configured app/google-services.json from base64 GOOGLE_SERVICES_JSON secret."
+            elif printf '%s' "$GOOGLE_SERVICES_JSON" > /tmp/google-services.json \
+              && python3 -m json.tool /tmp/google-services.json >/dev/null 2>&1; then
+              cp /tmp/google-services.json app/google-services.json
+              echo "Configured app/google-services.json from raw GOOGLE_SERVICES_JSON secret."
+            else
+              echo "::error::GOOGLE_SERVICES_JSON secret is set, but it is neither valid JSON nor valid base64-encoded JSON."
+              exit 1
+            fi
+          elif [ -f "app/google-services.json" ]; then
+            echo "Using repository app/google-services.json."
+          else
+            echo "::warning::app/google-services.json is missing and secrets.GOOGLE_SERVICES_JSON is not set. The APK will build, but Google Sign-In and Firestore will show 'Firebase is not configured for this build' until you add the GOOGLE_SERVICES_JSON secret in GitHub."
+          fi
+
+      - name: Configure Release Signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          LEGACY_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          LEGACY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          STORE_FILE="/tmp/release-keystore.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
+            RESOLVED_STORE_PASSWORD="${RELEASE_STORE_PASSWORD:-$LEGACY_STORE_PASSWORD}"
+            RESOLVED_KEY_PASSWORD="${RELEASE_KEY_PASSWORD:-$LEGACY_KEY_PASSWORD}"
+            if [ -z "$RESOLVED_STORE_PASSWORD" ] || [ -z "$RESOLVED_KEY_PASSWORD" ]; then
+              echo "::error::KEYSTORE_BASE64 is set, so RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD secrets must also be configured."
+              exit 1
+            fi
+            echo "Decoded release keystore to $STORE_FILE."
+          else
+            echo "::warning::secrets.KEYSTORE_BASE64 is not set. Generating an ephemeral CI-only keystore at $STORE_FILE (alias: upload) so assembleRelease can complete. Configure KEYSTORE_BASE64 for in-app upgrades."
+            rm -f "$STORE_FILE"
+            RESOLVED_STORE_PASSWORD="ci-ephemeral-password"
+            RESOLVED_KEY_PASSWORD="ci-ephemeral-password"
+            keytool -genkeypair -v \
+              -keystore "$STORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 1 \
+              -alias upload \
+              -storepass "$RESOLVED_STORE_PASSWORD" \
+              -keypass "$RESOLVED_KEY_PASSWORD" \
+              -dname "CN=GymChal CI, OU=Mobile, O=GymChal, L=San Francisco, S=CA, C=US"
+          fi
+
+          {
+            echo "KEYSTORE_PATH=$STORE_FILE"
+            echo "STORE_PASSWORD=$RESOLVED_STORE_PASSWORD"
+            echo "KEY_PASSWORD=$RESOLVED_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Release APK with Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleRelease --no-daemon --stacktrace
+          else
+            gradle assembleRelease --no-daemon --stacktrace
+          fi
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GymChal-Release-APK
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Prepare GitHub Release Assets
+        id: release_meta
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_NAME="${{ steps.release_version.outputs.apk_name }}"
+          APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' ! -name '*unsigned*' | head -n1)
+          if [ -z "$APK_SRC" ]; then
+            APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n1)
+          fi
+          if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
+            echo "::error::Built release APK not found in app/build/outputs/apk/release."
+            exit 1
+          fi
+
+          rm -rf release-assets
+          mkdir -p release-assets
+          cp "$APK_SRC" "release-assets/${APK_NAME}"
+          (cd release-assets && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          APK_SHA256=$(awk '{print $1}' "release-assets/${APK_NAME}.sha256")
+
+          {
+            echo "apk_sha256=${APK_SHA256}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Prepared release ${{ steps.release_version.outputs.release_title }} (${APK_NAME}, SHA-256: ${APK_SHA256})"
+
+      - name: Publish APK to GitHub Releases
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.release_version.outputs.tag_name }}
+          name: ${{ steps.release_version.outputs.release_title }}
+          draft: false
+          prerelease: false
+          make_latest: true
+          generate_release_notes: true
+          body: |
+            ## ${{ steps.release_version.outputs.release_title }} (Build #${{ steps.release_version.outputs.version_code }})
+            - Asset: `${{ steps.release_version.outputs.apk_name }}`
+            - SHA-256: `${{ steps.release_version.outputs.apk_sha256 }}`
+          files: |
+            release-assets/*.apk
+            release-assets/*.sha256
