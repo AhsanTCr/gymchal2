@@ -142,7 +142,12 @@ jobs:
           elif [ -f "app/google-services.json" ]; then
             echo "Using repository app/google-services.json."
           else
-            echo "::warning::app/google-services.json is missing and secrets.GOOGLE_SERVICES_JSON is not set. Google Sign-In and Firestore will NOT work in the built APK."
+            if [ "${GITHUB_EVENT_NAME:-}" != "pull_request" ]; then
+              echo "::error::app/google-services.json is missing because secrets.GOOGLE_SERVICES_JSON (or GOOGLE_SERVICES_BASE64) is empty. Make sure it is saved as a Repository Secret named GOOGLE_SERVICES_JSON (not a Variable or Environment secret)."
+              exit 1
+            else
+              echo "::warning::app/google-services.json is missing on pull_request (secrets are unavailable in fork PRs). Google Sign-In and Firestore will NOT work in the PR APK."
+            fi
           fi
 
       - name: Configure Release Signing and Verify Firebase SHA-1
@@ -225,13 +230,60 @@ jobs:
           fi
 
           if [ -f "app/google-services.json" ]; then
-            if [ -n "$SHA1_PLAIN" ] && grep -qi "$SHA1_PLAIN" app/google-services.json; then
-              echo "Verified: signing SHA-1 is registered in app/google-services.json."
-              echo "- Firebase \`google-services.json\`: SHA-1 matched." >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "::warning::Signing SHA-1 ($SHA1_FP) is NOT present in app/google-services.json. Add this SHA-1 in Firebase Console -> Project Settings -> Your Android App, then update your GOOGLE_SERVICES_JSON secret (or app/google-services.json) so Google Sign-In works on this release APK."
-              echo "- Firebase \`google-services.json\`: **SHA-1 mismatch** — add \`$SHA1_FP\` in Firebase Console and refresh \`GOOGLE_SERVICES_JSON\`." >> "$GITHUB_STEP_SUMMARY"
-            fi
+            python3 - "$SHA1_PLAIN" "$SHA1_FP" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json
+          import sys
+
+          sha1_plain = (sys.argv[1] or "").strip().lower()
+          sha1_fp = (sys.argv[2] or "").strip()
+          summary_path = sys.argv[3]
+          target_pkg = "com.gymchal.ahsantcr"
+
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          project_id = data.get("project_info", {}).get("project_id", "unknown")
+          clients = data.get("client", [])
+          matching_client = None
+          found_pkgs = []
+          for c in clients:
+              pkg = c.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+              if pkg:
+                  found_pkgs.append(pkg)
+              if pkg == target_pkg:
+                  matching_client = c
+
+          summary_lines = [f"- Firebase project in `google-services.json`: `{project_id}`"]
+          if not matching_client:
+              print(f"::warning::app/google-services.json does NOT contain package_name '{target_pkg}' (found: {found_pkgs}). Google Sign-In OAuth client will be missing!")
+              summary_lines.append(f"- Firebase `google-services.json` package: **Missing `{target_pkg}`** (found: `{found_pkgs}`)")
+          else:
+              oauth_clients = matching_client.get("oauth_client", []) or []
+              has_web_client = any(o.get("client_type") == 3 and o.get("client_id") for o in oauth_clients)
+              android_hashes = [
+                  (o.get("android_info", {}).get("certificate_hash") or "").replace(":", "").lower()
+                  for o in oauth_clients
+                  if o.get("client_type") == 1
+              ]
+              has_sha1_match = bool(sha1_plain and sha1_plain in android_hashes)
+
+              if has_web_client:
+                  print(f"Verified: client_type=3 Web OAuth client present for {target_pkg}.")
+                  summary_lines.append("- Google Sign-In Web OAuth client (`client_type: 3`): **Present**")
+              else:
+                  print(f"::warning::app/google-services.json for '{target_pkg}' is missing oauth_client with client_type=3 (Web client). Enable Google Sign-In in Firebase Console -> Authentication -> Sign-in method -> Google, add SHA-1 ({sha1_fp}), and re-download google-services.json into GOOGLE_SERVICES_JSON secret!")
+                  summary_lines.append("- Google Sign-In Web OAuth client (`client_type: 3`): **MISSING** — re-download `google-services.json` after enabling Google Sign-In & adding SHA-1.")
+
+              if has_sha1_match:
+                  print(f"Verified: signing SHA-1 ({sha1_fp}) matches Android OAuth client in app/google-services.json.")
+                  summary_lines.append(f"- Firebase Android SHA-1 (`{sha1_fp}`): **Matched**")
+              else:
+                  print(f"::warning::Signing SHA-1 ({sha1_fp}) is NOT in oauth_client for '{target_pkg}' inside app/google-services.json (registered hashes: {android_hashes}). Add {sha1_fp} in Firebase Console -> Project Settings -> Your Android App, then re-download google-services.json into GOOGLE_SERVICES_JSON secret.")
+                  summary_lines.append(f"- Firebase Android SHA-1 (`{sha1_fp}`): **Mismatch** — add SHA-1 in Firebase Console & refresh `GOOGLE_SERVICES_JSON`.")
+
+          with open(summary_path, "a", encoding="utf-8") as sf:
+              sf.write("\n".join(summary_lines) + "\n")
+          PY
           else
             echo "- Firebase \`google-services.json\`: **Missing** — configure \`GOOGLE_SERVICES_JSON\` secret." >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -264,6 +316,12 @@ jobs:
               echo "::error::Built APK certificate does not match expected signing SHA-1 ($EXPECTED_CERT_SHA1)!"
               exit 1
             fi
+          fi
+
+          if grep -rq "default_web_client_id" app/build/generated/res/processReleaseGoogleServices 2>/dev/null; then
+            echo "Verified: default_web_client_id generated in release resources."
+          else
+            echo "::warning::default_web_client_id was NOT generated in app/build/generated/res/processReleaseGoogleServices. Google Sign-In will fail until GOOGLE_SERVICES_JSON contains a Web OAuth client (client_type: 3) for com.gymchal.ahsantcr."
           fi
 
       - name: Upload Release APK Artifact

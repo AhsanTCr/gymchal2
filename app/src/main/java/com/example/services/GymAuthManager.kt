@@ -176,13 +176,17 @@ object GymAuthManager {
     ): GoogleSignInOutcome {
         val resolvedAuth = auth ?: safeFirebaseAuth(context)
             ?: return GoogleSignInOutcome.Error(
-                "Firebase is not configured in this APK build (missing google-services.json)."
+                com.example.database.diagnoseMissingFirebaseConfig(context)
             )
 
         val clientId = resolveDefaultWebClientId(context)
-            ?: return GoogleSignInOutcome.Error(
-                "Google Sign-In OAuth client is missing in this APK build. Check GOOGLE_SERVICES_JSON and SHA-1 in Firebase Console."
-            )
+            ?: run {
+                val sha1 = readAppSigningSha1(context)
+                val shaHint = if (sha1 != null) " APK SHA-1: $sha1." else ""
+                return GoogleSignInOutcome.Error(
+                    "Google Sign-In OAuth client is missing in this APK build (${context.packageName}).$shaHint Enable Google Sign-In & add SHA-1 in Firebase Console, then update GOOGLE_SERVICES_JSON."
+                )
+            }
 
         val activityContext = context.findActivity()
             ?: return GoogleSignInOutcome.Error(
