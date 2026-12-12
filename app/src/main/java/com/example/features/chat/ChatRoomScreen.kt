@@ -5,8 +5,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -16,25 +18,32 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -78,8 +87,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +110,7 @@ import com.example.utils.ImageCompressionUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatRoomScreen(
     viewModel: MemberChatViewModel,
@@ -195,6 +207,17 @@ fun ChatRoomScreen(
             newWhileScrolledUp = 0
             viewModel.markActiveRoomReadNow()
         }
+    }
+
+    // Keep latest messages visible above the keyboard when IME expands
+    val isImeVisible = WindowInsets.isImeVisible
+    var wasImeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isImeVisible) {
+        if (isImeVisible && !wasImeVisible && timeline.isNotEmpty() && isAtBottom) {
+            delay(60L)
+            listState.animateScrollToItem(timeline.lastIndex + if (canLoadEarlier) 1 else 0)
+        }
+        wasImeVisible = isImeVisible
     }
 
     LaunchedEffect(state.inRoomSearchVisible, state.inRoomMatchCursor, state.inRoomMatchMessageIds) {
@@ -567,7 +590,7 @@ private fun ChatRoomHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -785,6 +808,7 @@ private fun InRoomSearchBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatComposerBar(
     isClubLounge: Boolean,
@@ -806,6 +830,8 @@ private fun ChatComposerBar(
 ) {
     val semantic = LocalGymSemanticColors.current
     var showAttachMenu by remember { mutableStateOf(false) }
+    var isInputFocused by remember { mutableStateOf(false) }
+    val isImeVisible = WindowInsets.isImeVisible
 
     val canSend = if (isEditing) {
         draftText.isNotBlank() && !isSending
@@ -814,11 +840,18 @@ private fun ChatComposerBar(
             !isSending && !isCompressingPhoto
     }
 
+    val showQuickPrompts = isClubLounge &&
+        draftText.isEmpty() &&
+        !isEditing &&
+        pendingPhotoDataUri == null &&
+        pendingWorkoutCardSummary == null &&
+        !isImeVisible &&
+        !isInputFocused
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding(),
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 4.dp
     ) {
@@ -842,7 +875,7 @@ private fun ChatComposerBar(
                     icon = Icons.Rounded.Edit,
                     accent = semantic.warningAmber,
                     title = "Editing message",
-                    subtitle = "Save changes within 10 minutes of sending",
+                    subtitle = "Save changes within 10 minutes",
                     onClear = onCancelEdit
                 )
             }
@@ -853,17 +886,17 @@ private fun ChatComposerBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (isCompressingPhoto) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(22.dp),
                             strokeWidth = 2.dp
                         )
                         Text(
-                            text = "Preparing compressed photo...",
+                            text = "Preparing photo...",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
@@ -878,18 +911,18 @@ private fun ChatComposerBar(
                                 contentDescription = stringResource(R.string.cd_chat_photo_attachment),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(52.dp)
+                                    .size(44.dp)
                                     .clip(RoundedCornerShape(10.dp))
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Photo ready to send",
+                                text = "Photo ready",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Add an optional caption below",
+                                text = "Optional caption below",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -909,17 +942,21 @@ private fun ChatComposerBar(
                 ComposerBannerStrip(
                     icon = Icons.Rounded.FitnessCenter,
                     accent = semantic.infoCyan,
-                    title = "Today's Progress Card Attached",
+                    title = "Progress Card Attached",
                     subtitle = pendingWorkoutCardSummary,
                     onClear = onClearProgressCard
                 )
             }
 
-            // Quick Prompts in Club Lounge when composer is empty
-            if (isClubLounge && draftText.isEmpty() && !isEditing && pendingPhotoDataUri == null && pendingWorkoutCardSummary == null) {
+            // Quick Prompts: smoothly collapse when keyboard opens or input is focused
+            AnimatedVisibility(
+                visible = showQuickPrompts,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(ClubQuickPrompts) { prompt ->
@@ -940,13 +977,13 @@ private fun ChatComposerBar(
                 }
             }
 
-            // Main Input Row
+            // Compact Capsule Input Row (maximizes message viewport above keyboard)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Box {
                     IconButton(
@@ -1001,38 +1038,64 @@ private fun ChatComposerBar(
                     }
                 }
 
-                OutlinedTextField(
-                    value = draftText,
-                    onValueChange = onDraftChanged,
-                    placeholder = {
-                        Text(
-                            text = stringResource(
-                                if (isClubLounge) R.string.chat_composer_placeholder
-                                else R.string.chat_dm_composer_placeholder
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    maxLines = 4,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSend = { if (canSend) onSubmit() }
-                    ),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
+                Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("chat_message_input")
-                )
+                        .padding(vertical = 2.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isInputFocused) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                    )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 42.dp)
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (draftText.isEmpty()) {
+                            Text(
+                                text = stringResource(
+                                    if (isClubLounge) R.string.chat_composer_placeholder
+                                    else R.string.chat_dm_composer_placeholder
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = draftText,
+                            onValueChange = onDraftChanged,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Send
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSend = { if (canSend) onSubmit() }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { focusState ->
+                                    isInputFocused = focusState.isFocused
+                                }
+                                .testTag("chat_message_input")
+                        )
+                    }
+                }
 
                 val sendBrush = if (canSend) {
                     Brush.linearGradient(
@@ -1048,7 +1111,8 @@ private fun ChatComposerBar(
                 }
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(sendBrush)
                         .clickable(enabled = canSend, onClick = onSubmit)
@@ -1057,7 +1121,7 @@ private fun ChatComposerBar(
                 ) {
                     if (isSending) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
@@ -1069,7 +1133,7 @@ private fun ChatComposerBar(
                             ),
                             tint = if (canSend) MaterialTheme.colorScheme.onPrimary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -1082,7 +1146,7 @@ private fun ChatComposerBar(
                     color = if (draftText.length >= 490) semantic.alertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .align(Alignment.End)
-                        .padding(end = 18.dp, bottom = 6.dp)
+                        .padding(end = 18.dp, bottom = 5.dp)
                 )
             }
         }

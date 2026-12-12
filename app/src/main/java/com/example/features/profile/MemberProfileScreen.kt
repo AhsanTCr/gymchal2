@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -165,7 +163,7 @@ fun MemberProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 16.dp),
+            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Gradient Cover Banner + Centered Overlapping Avatar Ring Hero
@@ -245,7 +243,6 @@ fun MemberProfileScreen(
                         onSignOutClick = { showSignOutConfirmDialog = true }
                     )
                 }
-                Spacer(modifier = Modifier.height(14.dp))
             }
         }
     }

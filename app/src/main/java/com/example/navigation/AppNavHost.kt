@@ -12,7 +12,9 @@ import androidx.compose.foundation.background
 import com.example.config.AppConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -368,34 +370,78 @@ private fun AuthenticatedMemberNavShell(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = if (showBottomBar) WindowInsets.statusBars else WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                AnimatedVisibility(
-                    visible = showBottomBar,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(150))
-                ) {
-                    MemberBottomBar(
-                        currentRoute = currentRoute,
-                        onNavigate = ::navigateToMemberTab,
-                        chatUnreadCount = chatUiState.totalUnreadCount
-                    )
-                }
-            }
-        ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
-                startDestination = AppRoutes.ROUTE_MEMBER_HOME,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                enterTransition = { fadeIn(animationSpec = tween(220)) },
-                exitTransition = { fadeOut(animationSpec = tween(180)) }
+    fun tabIndex(route: String?): Int =
+        memberBottomTabs.indexOfFirst { it.route == route }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 600.dp
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = showBottomBar && useNavigationRail,
+                enter = slideInHorizontally(tween(200)) { -it } + fadeIn(tween(180)),
+                exit = slideOutHorizontally(tween(160)) { -it } + fadeOut(tween(150))
             ) {
+                MemberNavigationRail(
+                    currentRoute = currentRoute,
+                    onNavigate = ::navigateToMemberTab,
+                    chatUnreadCount = chatUiState.totalUnreadCount
+                )
+            }
+
+            Scaffold(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize(),
+                contentWindowInsets = if (showBottomBar) WindowInsets.statusBars else WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    AnimatedVisibility(
+                        visible = showBottomBar && !useNavigationRail,
+                        enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
+                        exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(150))
+                    ) {
+                        MemberBottomBar(
+                            currentRoute = currentRoute,
+                            onNavigate = ::navigateToMemberTab,
+                            chatUnreadCount = chatUiState.totalUnreadCount
+                        )
+                    }
+                }
+            ) { innerPadding ->
+                NavHost(
+                    navController = navController,
+                    // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
+                    startDestination = AppRoutes.ROUTE_MEMBER_HOME,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    enterTransition = {
+                        val fromIdx = tabIndex(initialState.destination.route)
+                        val toIdx = tabIndex(targetState.destination.route)
+                        if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                            val dir = if (toIdx > fromIdx) 1 else -1
+                            slideInHorizontally(tween(220)) { (it / 6) * dir } + fadeIn(tween(200))
+                        } else {
+                            fadeIn(animationSpec = tween(210))
+                        }
+                    },
+                    exitTransition = {
+                        val fromIdx = tabIndex(initialState.destination.route)
+                        val toIdx = tabIndex(targetState.destination.route)
+                        if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                            val dir = if (toIdx > fromIdx) -1 else 1
+                            slideOutHorizontally(tween(190)) { (it / 6) * dir } + fadeOut(tween(160))
+                        } else {
+                            fadeOut(animationSpec = tween(170))
+                        }
+                    },
+                    popEnterTransition = {
+                        fadeIn(animationSpec = tween(200))
+                    },
+                    popExitTransition = {
+                        fadeOut(animationSpec = tween(170))
+                    }
+                ) {
                 composable(AppRoutes.ROUTE_MEMBER_HOME) {
                     MemberHomeScreen(
                         viewModel = homeViewModel,
@@ -469,7 +515,11 @@ private fun AuthenticatedMemberNavShell(
                     )
                 }
 
-                composable(AppRoutes.ROUTE_QR_ATTENDANCE) {
+                composable(
+                    route = AppRoutes.ROUTE_QR_ATTENDANCE,
+                    enterTransition = { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)) },
+                    popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(170)) }
+                ) {
                     QrAttendanceScreen(
                         viewModel = qrAttendanceViewModel,
                         onNavigateBack = { navController.popBackStack() }
@@ -505,14 +555,22 @@ private fun AuthenticatedMemberNavShell(
                 )
             }
 
-            composable(AppRoutes.ROUTE_MY_MEMBERSHIP) {
+            composable(
+                route = AppRoutes.ROUTE_MY_MEMBERSHIP,
+                enterTransition = { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)) },
+                popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(170)) }
+            ) {
                 MyMembershipScreen(
                     viewModel = membershipViewModel,
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
 
-            composable(AppRoutes.ROUTE_ANNOUNCEMENTS) {
+            composable(
+                route = AppRoutes.ROUTE_ANNOUNCEMENTS,
+                enterTransition = { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)) },
+                popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(170)) }
+            ) {
                 AnnouncementsScreen(
                     viewModel = announcementsViewModel,
                     onNavigateBack = { navController.popBackStack() }
@@ -523,6 +581,7 @@ private fun AuthenticatedMemberNavShell(
             composable(AppRoutes.ROUTE_ADMIN_PORTAL) { ... }
             */
             }
+        }
         }
 
         val activeToast = chatUiState.inAppToast

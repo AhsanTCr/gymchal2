@@ -395,20 +395,6 @@ fun ProfileHeroBannerCard(
                             }
                         }
                         RoleBadge(role = member.role)
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Text(
-                                text = member.memberCode,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
                     }
 
                     if (member.bio.isNotBlank()) {
@@ -424,7 +410,7 @@ fun ProfileHeroBannerCard(
                     }
                 }
 
-                // Compact Goal, Phone, Referral Chips
+                // Compact Goal & Phone Chips
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -434,48 +420,80 @@ fun ProfileHeroBannerCard(
                     if (member.phone.isNotBlank() && member.phone != "Not added") {
                         HeroDetailPill(icon = Icons.Rounded.Phone, label = member.phone)
                     }
-                    if (referralCode.isNotBlank()) {
-                        val refContainer by animateColorAsState(
-                            targetValue = if (referralCopiedRecently) semantic.activeGreenContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                            animationSpec = tween(220),
-                            label = "referral_pill_bg"
-                        )
-                        val refBorder by animateColorAsState(
-                            targetValue = if (referralCopiedRecently) semantic.activeGreen.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
-                            animationSpec = tween(220),
-                            label = "referral_pill_border"
-                        )
-                        Surface(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                referralCopiedRecently = true
-                                onCopyReferral()
-                            },
-                            shape = CircleShape,
-                            color = refContainer,
-                            border = BorderStroke(1.dp, refBorder),
-                            modifier = Modifier
-                                .widthIn(max = 260.dp)
-                                .testTag("profile_referral_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                }
+
+                // Symmetrical Codes Row (Member Code + Referral Copy Pill side-by-side)
+                if (member.memberCode.isNotBlank() || referralCode.isNotBlank()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (member.memberCode.isNotBlank()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Icon(
-                                    imageVector = if (referralCopiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy referral code",
-                                    tint = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(13.dp)
-                                )
                                 Text(
-                                    text = if (referralCopiedRecently) "Copied $referralCode" else "$referralCode • ${member.stats.referralsCount}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.onSurface,
+                                    text = member.memberCode,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
+                            }
+                        }
+                        if (referralCode.isNotBlank()) {
+                            val refContainer by animateColorAsState(
+                                targetValue = if (referralCopiedRecently) semantic.activeGreenContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                                animationSpec = tween(220),
+                                label = "referral_pill_bg"
+                            )
+                            val refBorder by animateColorAsState(
+                                targetValue = if (referralCopiedRecently) semantic.activeGreen.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
+                                animationSpec = tween(220),
+                                label = "referral_pill_border"
+                            )
+                            Surface(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    referralCopiedRecently = true
+                                    onCopyReferral()
+                                },
+                                shape = CircleShape,
+                                color = refContainer,
+                                border = BorderStroke(1.dp, refBorder),
+                                modifier = Modifier
+                                    .widthIn(max = 260.dp)
+                                    .testTag("profile_referral_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (referralCopiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy referral code",
+                                        tint = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (referralCopiedRecently) "Copied $referralCode" else "$referralCode • ${member.stats.referralsCount}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
