@@ -80,4 +80,3 @@ fun diagnoseMissingFirebaseConfig(context: Context): String {
         "Firebase failed to initialize ($pkg) even though config strings are present."
     }
 }
-
