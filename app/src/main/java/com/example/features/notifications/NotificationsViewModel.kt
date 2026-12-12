@@ -63,18 +63,13 @@ class NotificationsViewModel(
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun sendTestReminder(context: Context) {
-        val sent = NotificationHelper.showReminderNotification(
-            context = context,
-            notificationId = 2001,
+        val preview = NotificationHelper.formatInAppReminder(
             title = "GymChal Daily Reminder",
-            body = "Keep your streak alive! Scan the entrance QR at reception and log your daily protein."
+            body = "Scan the entrance QR at reception and log your daily protein."
         )
-        _statusMessage.value = if (sent) {
-            "Reminder notification dispatched to your device."
-        } else {
-            "Enable notification permission in Android settings to receive reminders."
-        }
+        _statusMessage.value = "In-app alert ready — $preview"
     }
 
     fun clearStatusMessage() {

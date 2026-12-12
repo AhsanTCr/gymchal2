@@ -5,15 +5,16 @@ import com.example.database.AttendanceRecordDoc
 import com.example.database.DailyFoodLogDoc
 import com.example.database.LeaderboardStatDoc
 import com.example.database.MembershipRecordDoc
-import com.example.integration.StandardGymSyncBridge
-import com.example.models.AdminOverviewPeriod
+// [ARCHIVED: Admin Portal]
+// import com.example.integration.StandardGymSyncBridge
+// import com.example.models.AdminOverviewPeriod
 import com.example.models.DataSourceType
 import com.example.models.LeaderboardCategory
-import com.example.models.MemberActivitySegment
+// import com.example.models.MemberActivitySegment
 import com.example.models.MembershipStatus
 import com.example.models.NutritionChartPeriod
-import com.example.services.SampleGymData
-import com.example.utils.AdminAnalyticsEngine
+// import com.example.services.SampleGymData
+// import com.example.utils.AdminAnalyticsEngine
 import com.example.utils.AvatarUtils
 import com.example.utils.DateTimeUtils
 import com.example.updater.AppUpdateManager
@@ -24,7 +25,7 @@ import com.example.utils.GitHubReleaseResult
 import com.example.utils.MembershipCycleCalculator
 import com.example.utils.NutritionAnalyticsEngine
 import com.example.utils.QrAntiFraudVerifier
-import com.example.utils.QrMatrixGenerator
+// import com.example.utils.QrMatrixGenerator
 import com.example.utils.QrVerificationResult
 import com.example.utils.StreakAndLeaderboardEngine
 import org.junit.Assert.assertEquals
@@ -221,6 +222,7 @@ class GymArchitectureTest {
         assertEquals("u2", referralRank.first().memberId)
     }
 
+    /* [ARCHIVED: Admin Portal & SampleGymData] Moved to archived/
     @Test
     fun `all four leaderboard categories return ranked entries`() {
         LeaderboardCategory.entries.forEach { category ->
@@ -229,6 +231,7 @@ class GymArchitectureTest {
             assertEquals(1, entries.first().rank)
         }
     }
+    */
 
     @Test
     fun `avatar initials extraction handles full and single names`() {
@@ -236,6 +239,7 @@ class GymArchitectureTest {
         assertEquals("AP", AvatarUtils.extractInitials(""))
     }
 
+    /* [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
     @Test
     fun `admin passcode SHA-256 verification accepts exact passcode and rejects wrong input`() {
         assertTrue(AdminAnalyticsEngine.verifyAdminPasscode("waliandsons326842"))
@@ -265,6 +269,7 @@ class GymArchitectureTest {
         assertEquals(3, preview.recordCount)
         assertEquals(2, preview.deduplicatedIdsCount)
     }
+    */
 
     @Test
     fun `github release checker parses latest GymChal APK asset digest and compares actual versions`() {

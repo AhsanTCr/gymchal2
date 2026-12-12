@@ -20,8 +20,8 @@ object AppRoutes {
     const val ROUTE_MY_MEMBERSHIP = "my_membership"
     const val ROUTE_ANNOUNCEMENTS = "announcements"
 
-    // Admin Dashboard route
-    const val ROUTE_ADMIN_PORTAL = "admin_portal"
+    // [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
+    // const val ROUTE_ADMIN_PORTAL = "admin_portal"
 
     val bottomBarRoutes = setOf(
         ROUTE_MEMBER_HOME,

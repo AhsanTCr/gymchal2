@@ -39,14 +39,15 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.database.AdminFirestoreRepository
+// [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
+// import com.example.database.AdminFirestoreRepository
 import com.example.database.MemberFirestoreRepository
 import com.example.database.UserProfileDoc
 import com.example.database.safeFirebaseAuth
 import com.example.database.toFriendlyFirestoreMessage
-import com.example.features.admin.AdminPasscodeGate
-import com.example.features.admin.AdminPortalRootScreen
-import com.example.features.admin.AdminViewModel
+// import com.example.features.admin.AdminPasscodeGate
+// import com.example.features.admin.AdminPortalRootScreen
+// import com.example.features.admin.AdminViewModel
 import com.example.features.announcements.AnnouncementsScreen
 import com.example.features.announcements.AnnouncementsViewModel
 import com.example.features.attendance.QrAttendanceScreen
@@ -92,7 +93,7 @@ fun ApexPulseAppNavHost(
     val context = LocalContext.current
     val appContext = context.applicationContext
     val repository = remember(appContext) { MemberFirestoreRepository(appContext) }
-    val adminRepository = remember(appContext) { AdminFirestoreRepository(appContext) }
+    // [ARCHIVED: Admin Portal] val adminRepository = remember(appContext) { AdminFirestoreRepository(appContext) }
 
     var splashFinished by remember { mutableStateOf(false) }
     val initialUser = remember(appContext) { safeFirebaseAuth(appContext)?.currentUser }
@@ -185,11 +186,12 @@ fun ApexPulseAppNavHost(
                 }
         }.collectAsStateWithLifecycle(initialValue = ProfileGateState.Loading)
 
-        val isBackendAdminState by remember(uid) {
-            adminRepository.observeIsAdminAuthorized(uid)
-                .map<Boolean, Boolean?> { it }
-                .catch { emit(false) }
-        }.collectAsStateWithLifecycle(initialValue = null)
+        // [ARCHIVED: Admin Portal]
+        // val isBackendAdminState by remember(uid) {
+        //     adminRepository.observeIsAdminAuthorized(uid)
+        //         .map<Boolean, Boolean?> { it }
+        //         .catch { emit(false) }
+        // }.collectAsStateWithLifecycle(initialValue = null)
 
         when (val currentGate = gateState) {
             ProfileGateState.Loading -> {
@@ -232,14 +234,8 @@ fun ApexPulseAppNavHost(
             }
 
             is ProfileGateState.Resolved -> {
-                val resolvedAdmin = isBackendAdminState
                 val profileDoc = currentGate.profile
-                if (resolvedAdmin == null) {
-                    ClearLoadingScreen(
-                        statusLabel = "Entering",
-                        modifier = modifier
-                    )
-                } else if (profileDoc == null) {
+                if (profileDoc == null) {
                     LaunchedEffect(uid) {
                         authViewModel.prefillRegistrationFromUser(
                             displayName = activeUser.displayName.orEmpty(),
@@ -257,9 +253,8 @@ fun ApexPulseAppNavHost(
                     AuthenticatedMemberNavShell(
                         uid = uid,
                         userEmail = activeUser.email.orEmpty(),
-                        isBackendAdminAuthorized = resolvedAdmin || profileDoc.role.equals("ADMIN", ignoreCase = true) && false,
+                        // [ARCHIVED: Admin Portal] isBackendAdminAuthorized = resolvedAdmin
                         repository = repository,
-                        adminRepository = adminRepository,
                         authViewModel = authViewModel,
                         currentThemeMode = currentThemeMode,
                         onChangeThemeMode = onChangeThemeMode,
@@ -275,9 +270,8 @@ fun ApexPulseAppNavHost(
 private fun AuthenticatedMemberNavShell(
     uid: String,
     userEmail: String,
-    isBackendAdminAuthorized: Boolean,
     repository: MemberFirestoreRepository,
-    adminRepository: AdminFirestoreRepository,
+    // [ARCHIVED: Admin Portal] adminRepository: AdminFirestoreRepository,
     authViewModel: AuthViewModel,
     onPreviewSignOut: (() -> Unit)? = null,
     currentThemeMode: AppThemeMode,
@@ -357,7 +351,8 @@ private fun AuthenticatedMemberNavShell(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
+            // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
+            startDestination = AppRoutes.ROUTE_MEMBER_HOME,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -411,8 +406,8 @@ private fun AuthenticatedMemberNavShell(
                             profileViewModel.checkForAppUpdates(context)
                         }
                     },
-                    isAdminAuthorized = isBackendAdminAuthorized,
-                    onNavigateToAdminPreview = { navController.navigate(AppRoutes.ROUTE_ADMIN_PORTAL) },
+                    isAdminAuthorized = false,
+                    onNavigateToAdminPreview = {},
                     onLogout = {
                         if (onPreviewSignOut != null) {
                             onPreviewSignOut()
@@ -437,56 +432,9 @@ private fun AuthenticatedMemberNavShell(
                 )
             }
 
-            composable(AppRoutes.ROUTE_ADMIN_PORTAL) {
-                if (isBackendAdminAuthorized) {
-                    val adminViewModel: AdminViewModel = viewModel(
-                        key = "admin_$uid",
-                        factory = viewModelFactory { initializer { AdminViewModel(adminRepository, uid) } }
-                    )
-                    AdminPortalRootScreen(
-                        isBackendAdminAuthorized = true,
-                        adminEmail = userEmail,
-                        viewModel = adminViewModel,
-                        onSwitchToMemberView = {
-                            if (!navController.popBackStack(AppRoutes.ROUTE_MEMBER_HOME, inclusive = false)) {
-                                navController.navigate(AppRoutes.ROUTE_MEMBER_HOME) {
-                                    popUpTo(AppRoutes.ROUTE_ADMIN_PORTAL) { inclusive = true }
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
-                        onLogout = {
-                            if (onPreviewSignOut != null) {
-                                onPreviewSignOut()
-                            } else {
-                                authViewModel.signOut(context)
-                            }
-                        }
-                    )
-                } else {
-                    AdminPasscodeGate(
-                        isBackendAdminAuthorized = false,
-                        adminEmail = userEmail,
-                        passcodeError = null,
-                        onUnlockWithPasscode = {},
-                        onSwitchToMemberView = {
-                            if (!navController.popBackStack(AppRoutes.ROUTE_MEMBER_HOME, inclusive = false)) {
-                                navController.navigate(AppRoutes.ROUTE_MEMBER_HOME) {
-                                    popUpTo(AppRoutes.ROUTE_ADMIN_PORTAL) { inclusive = true }
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
-                        onLogout = {
-                            if (onPreviewSignOut != null) {
-                                onPreviewSignOut()
-                            } else {
-                                authViewModel.signOut(context)
-                            }
-                        }
-                    )
-                }
-            }
+            /* [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
+            composable(AppRoutes.ROUTE_ADMIN_PORTAL) { ... }
+            */
         }
     }
 
