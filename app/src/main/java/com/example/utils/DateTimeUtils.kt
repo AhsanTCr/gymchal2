@@ -81,4 +81,50 @@ object DateTimeUtils {
         val pattern = if (sameDay) "h:mm a" else "MMM d, h:mm a"
         return SimpleDateFormat(pattern, Locale.US).format(java.util.Date(millis))
     }
+
+    fun formatChatBubbleTime(millis: Long): String {
+        if (millis <= 0L) return ""
+        return SimpleDateFormat("h:mm a", Locale.US).format(java.util.Date(millis))
+    }
+
+    fun isSameCalendarDay(millisA: Long, millisB: Long): Boolean {
+        if (millisA <= 0L || millisB <= 0L) return false
+        val calA = Calendar.getInstance().apply { timeInMillis = millisA }
+        val calB = Calendar.getInstance().apply { timeInMillis = millisB }
+        return calA.get(Calendar.YEAR) == calB.get(Calendar.YEAR) &&
+            calA.get(Calendar.DAY_OF_YEAR) == calB.get(Calendar.DAY_OF_YEAR)
+    }
+
+    fun formatChatDateHeader(millis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        if (millis <= 0L) return ""
+        if (isSameCalendarDay(millis, nowMillis)) return "Today"
+        val yesterdayCal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        if (isSameCalendarDay(millis, yesterdayCal.timeInMillis)) return "Yesterday"
+        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val msgCal = Calendar.getInstance().apply { timeInMillis = millis }
+        val pattern = if (nowCal.get(Calendar.YEAR) == msgCal.get(Calendar.YEAR)) {
+            "EEE, MMM d"
+        } else {
+            "MMM d, yyyy"
+        }
+        return SimpleDateFormat(pattern, Locale.US).format(java.util.Date(millis))
+    }
+
+    fun formatChatHubTime(millis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        if (millis <= 0L) return ""
+        val diffMs = (nowMillis - millis).coerceAtLeast(0L)
+        if (diffMs < 60_000L) return "Now"
+        if (isSameCalendarDay(millis, nowMillis)) {
+            return SimpleDateFormat("h:mm a", Locale.US).format(java.util.Date(millis))
+        }
+        val yesterdayCal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        if (isSameCalendarDay(millis, yesterdayCal.timeInMillis)) return "Yesterday"
+        return SimpleDateFormat("MMM d", Locale.US).format(java.util.Date(millis))
+    }
 }

@@ -15,10 +15,12 @@ object AppRoutes {
     const val ROUTE_DAILY_GOALS = "daily_goals"
     const val ROUTE_MEMBER_PROFILE = "member_profile"
 
-    // Secondary Member screens (launched from Home or Profile)
+    // Secondary Member screens (launched from Home, Chat Hub, or Profile)
     const val ROUTE_QR_ATTENDANCE = "qr_attendance"
     const val ROUTE_MY_MEMBERSHIP = "my_membership"
     const val ROUTE_ANNOUNCEMENTS = "announcements"
+    const val ROUTE_CLUB_LOUNGE_ROOM = "chat_room_lounge"
+    const val ROUTE_DIRECT_CHAT_ROOM = "chat_room_direct"
 
     // [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
     // const val ROUTE_ADMIN_PORTAL = "admin_portal"

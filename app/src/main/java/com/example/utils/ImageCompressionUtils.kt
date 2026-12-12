@@ -125,6 +125,39 @@ object ImageCompressionUtils {
         }.getOrNull()
     }
 
+    /**
+     * Compresses a gallery image into a crisp <= 90 KB JPEG data URI (max ~122 KB base64)
+     * safe for Firestore chat message documents.
+     */
+    suspend fun compressChatPhotoToDataUri(context: Context, uriString: String?): String? = withContext(Dispatchers.IO) {
+        if (uriString.isNullOrBlank()) return@withContext null
+        val maxRawBytes = 90 * 1024
+        val maxDataUriChars = 122_000
+        if (uriString.startsWith("data:image/") && uriString.length <= maxDataUriChars) {
+            return@withContext uriString
+        }
+        for (targetDim in listOf(720, 540, 400)) {
+            val preview = decodeSampledPreviewBitmap(context, uriString, targetDim) ?: return@withContext null
+            try {
+                for (quality in listOf(82, 72, 62, 52, 42)) {
+                    val baos = ByteArrayOutputStream()
+                    preview.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                    val bytes = baos.toByteArray()
+                    if (bytes.size <= maxRawBytes) {
+                        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        val dataUri = "data:image/jpeg;base64,$encoded"
+                        if (dataUri.length <= maxDataUriChars) {
+                            return@withContext dataUri
+                        }
+                    }
+                }
+            } finally {
+                if (!preview.isRecycled) preview.recycle()
+            }
+        }
+        null
+    }
+
     private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
         val matrix = Matrix()
         when (orientation) {

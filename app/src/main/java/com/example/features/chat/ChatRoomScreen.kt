@@ -1,0 +1,1151 @@
+package com.example.features.chat
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.ui.components.EmptyStateView
+import com.example.ui.components.MemberAvatar
+import com.example.ui.theme.LocalGymSemanticColors
+import com.example.utils.ImageCompressionUtils
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun ChatRoomScreen(
+    viewModel: MemberChatViewModel,
+    isClubLounge: Boolean,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val semantic = LocalGymSemanticColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    BackHandler {
+        onNavigateBack()
+    }
+
+    var showRoomInfo by remember { mutableStateOf(false) }
+    var lightboxMessage by remember { mutableStateOf<ChatMessageUi?>(null) }
+    var deleteCandidate by remember { mutableStateOf<ChatMessageUi?>(null) }
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    var newWhileScrolledUp by remember { mutableIntStateOf(0) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.attachGalleryPhoto(context, uri.toString())
+        }
+    }
+
+    val roomKey = if (isClubLounge) ChatDomainUtils.ROOM_CLUB_LOUNGE else state.activeThreadId.orEmpty()
+    val messages = if (isClubLounge) state.loungeMessages else state.directMessages
+    val timeline = if (isClubLounge) state.loungeTimeline else state.directTimeline
+    val sharedPhotos = if (isClubLounge) state.loungeSharedPhotos else state.directSharedPhotos
+    val canLoadEarlier = if (isClubLounge) state.canLoadEarlierLounge else state.canLoadEarlierDirect
+    val isLoadingEarlier = if (isClubLounge) state.isLoadingEarlierLounge else state.isLoadingEarlierDirect
+    val pinnedMessageId = if (isClubLounge) state.loungePinnedMessageId else state.activeDmPinnedMessageId
+    val pinnedPreviewText = if (isClubLounge) state.loungePinnedPreviewText else state.activeDmPinnedPreviewText
+    val isMuted = if (isClubLounge) state.isLoungeMuted else state.activeDmMuted
+    val draftText = state.draftsByRoom[roomKey].orEmpty()
+
+    val listState = rememberLazyListState()
+    val isAtBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total == 0) true
+            else (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= total - 2
+        }
+    }
+
+    fun jumpToMessage(targetId: String?) {
+        if (targetId.isNullOrBlank()) return
+        val rowOffset = if (canLoadEarlier) 1 else 0
+        val timelineIndex = timeline.indexOfFirst {
+            it is ChatTimelineRow.MessageBubble && it.message.id == targetId
+        }
+        if (timelineIndex >= 0) {
+            scope.launch {
+                listState.animateScrollToItem(timelineIndex + rowOffset)
+                highlightedMessageId = targetId
+                delay(1500L)
+                if (highlightedMessageId == targetId) {
+                    highlightedMessageId = null
+                }
+            }
+        }
+    }
+
+    // Track message arrival & keep pinned to bottom when appropriate
+    var prevLastMessageId by remember(roomKey) { mutableStateOf<String?>(null) }
+    var initialScrollDone by remember(roomKey) { mutableStateOf(false) }
+
+    LaunchedEffect(roomKey, messages.size, messages.lastOrNull()?.id) {
+        val newest = messages.lastOrNull()
+        if (timeline.isNotEmpty()) {
+            if (!initialScrollDone) {
+                initialScrollDone = true
+                listState.scrollToItem(timeline.lastIndex + if (canLoadEarlier) 1 else 0)
+            } else if (newest != null && newest.id != prevLastMessageId) {
+                if (newest.isMine || isAtBottom) {
+                    listState.animateScrollToItem(timeline.lastIndex + if (canLoadEarlier) 1 else 0)
+                    newWhileScrolledUp = 0
+                    viewModel.markActiveRoomReadNow()
+                } else {
+                    newWhileScrolledUp += 1
+                }
+            }
+        }
+        prevLastMessageId = newest?.id
+    }
+
+    LaunchedEffect(isAtBottom) {
+        if (isAtBottom && newWhileScrolledUp > 0) {
+            newWhileScrolledUp = 0
+            viewModel.markActiveRoomReadNow()
+        }
+    }
+
+    LaunchedEffect(state.inRoomSearchVisible, state.inRoomMatchCursor, state.inRoomMatchMessageIds) {
+        if (state.inRoomSearchVisible && state.inRoomMatchMessageIds.isNotEmpty()) {
+            val matchId = state.inRoomMatchMessageIds.getOrNull(state.inRoomMatchCursor)
+            jumpToMessage(matchId)
+        }
+    }
+
+    val studioBrush = rememberChatStudioBackdropBrush()
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(studioBrush),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp)
+        ) {
+            // Single Top Inset Owner: Room Header
+            ChatRoomHeader(
+                isClubLounge = isClubLounge,
+                loungeOnlineCount = state.loungeOnlineCount,
+                partner = state.activeDmPartner,
+                partnerOnline = state.activeDmOnline,
+                partnerTyping = state.activeDmTyping,
+                onBack = onNavigateBack,
+                onToggleSearch = viewModel::toggleInRoomSearch,
+                onOpenInfo = { showRoomInfo = true }
+            )
+
+            // In-Chat Search Bar
+            AnimatedVisibility(visible = state.inRoomSearchVisible) {
+                InRoomSearchBar(
+                    query = state.inRoomSearchQuery,
+                    matchCount = state.inRoomMatchMessageIds.size,
+                    matchCursor = state.inRoomMatchCursor,
+                    onQueryChange = viewModel::updateInRoomSearchQuery,
+                    onStep = viewModel::stepInRoomSearchMatch,
+                    onClose = viewModel::toggleInRoomSearch
+                )
+            }
+
+            // Pinned Message Banner
+            AnimatedVisibility(visible = !pinnedPreviewText.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { jumpToMessage(pinnedMessageId) }
+                        .testTag("chat_pinned_banner"),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 1.dp
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = pinnedPreviewText.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = viewModel::unpinActiveRoomMessage,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("chat_unpin_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.chat_unpin_message),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+
+            // Dismissible Error Banner
+            state.errorMessage?.let { err ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = semantic.alertCoralContainer,
+                    border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = semantic.alertCoral,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = viewModel::clearError,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss error",
+                                tint = semantic.alertCoral,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Timeline Area + Scroll-to-Bottom Pill
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                if (state.isLoading && messages.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                } else if (timeline.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EmptyStateView(
+                            icon = Icons.Rounded.Forum,
+                            title = if (isClubLounge) "Club Lounge is Quiet" else "Start the Conversation",
+                            subtitle = if (isClubLounge) {
+                                "Drop a check-in, share today's progress card, or send a workout photo."
+                            } else {
+                                "Send a message to ${state.activeDmPartner?.memberName ?: "this member"}."
+                            }
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag(if (isClubLounge) "chat_lounge_timeline" else "chat_dm_timeline"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (canLoadEarlier) {
+                            item(key = "load_earlier_btn") {
+                                LoadEarlierMessagesButton(
+                                    isLoading = isLoadingEarlier,
+                                    onClick = {
+                                        if (isClubLounge) viewModel.loadEarlierLoungeMessages()
+                                        else viewModel.loadEarlierDirectMessages()
+                                    }
+                                )
+                            }
+                        }
+
+                        items(
+                            items = timeline,
+                            key = { it.rowKey }
+                        ) { row ->
+                            when (row) {
+                                is ChatTimelineRow.DateHeader -> {
+                                    ChatTimelineDatePill(
+                                        label = row.label,
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                                is ChatTimelineRow.UnreadDivider -> {
+                                    ChatUnreadDividerPill(
+                                        unreadCount = row.unreadCount,
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                                is ChatTimelineRow.MessageBubble -> {
+                                    ChatMessageBubbleRow(
+                                        row = row,
+                                        isDirectMessage = !isClubLounge,
+                                        isHighlighted = highlightedMessageId == row.message.id,
+                                        onSwipeReply = viewModel::startReply,
+                                        onToggleReaction = viewModel::toggleReaction,
+                                        onPinMessage = viewModel::pinMessage,
+                                        onEditMessage = viewModel::startEditMessage,
+                                        onDeleteRequest = { deleteCandidate = it },
+                                        onOpenPhoto = { lightboxMessage = it },
+                                        onJumpToMessage = { targetId -> jumpToMessage(targetId) },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating Scroll-to-Bottom Pill
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !isAtBottom && timeline.isNotEmpty(),
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 14.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            scope.launch {
+                                val lastIdx = (timeline.lastIndex + if (canLoadEarlier) 1 else 0).coerceAtLeast(0)
+                                listState.animateScrollToItem(lastIdx)
+                                newWhileScrolledUp = 0
+                                viewModel.markActiveRoomReadNow()
+                            }
+                        },
+                        shape = CircleShape,
+                        color = semantic.modalSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("chat_scroll_bottom_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDownward,
+                                contentDescription = stringResource(R.string.cd_chat_scroll_bottom),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (newWhileScrolledUp > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = newWhileScrolledUp.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Single-Owner IME + NavigationBars Composer
+            ChatComposerBar(
+                isClubLounge = isClubLounge,
+                draftText = draftText,
+                isSending = state.isSending,
+                isCompressingPhoto = state.isCompressingPhoto,
+                replyTarget = state.activeReplyTarget,
+                isEditing = state.editingMessageId != null,
+                pendingPhotoDataUri = state.pendingPhotoDataUri,
+                pendingWorkoutCardSummary = state.pendingWorkoutCardSummary,
+                onDraftChanged = viewModel::onDraftChanged,
+                onPickGalleryPhoto = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onToggleProgressCard = viewModel::toggleAttachTodayProgress,
+                onClearReply = viewModel::cancelReply,
+                onCancelEdit = viewModel::cancelEdit,
+                onClearPhoto = viewModel::clearPendingPhoto,
+                onClearProgressCard = viewModel::clearPendingWorkoutCard,
+                onSubmit = {
+                    viewModel.submitActiveMessage {
+                        scope.launch {
+                            if (timeline.isNotEmpty()) {
+                                listState.animateScrollToItem(timeline.lastIndex + if (canLoadEarlier) 1 else 0)
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    if (showRoomInfo) {
+        RoomInfoBottomSheet(
+            isClubLounge = isClubLounge,
+            onlineCount = state.loungeOnlineCount,
+            partner = state.activeDmPartner,
+            isMuted = isMuted,
+            sharedPhotos = sharedPhotos,
+            onToggleMute = viewModel::toggleActiveRoomMuted,
+            onOpenPhoto = { msg ->
+                showRoomInfo = false
+                lightboxMessage = msg
+            },
+            onDismiss = { showRoomInfo = false }
+        )
+    }
+
+    lightboxMessage?.let { photoMsg ->
+        ChatPhotoLightboxDialog(
+            message = photoMsg,
+            onDismiss = { lightboxMessage = null }
+        )
+    }
+
+    deleteCandidate?.let { candidate ->
+        DeleteMessageConfirmDialog(
+            onConfirm = {
+                viewModel.deleteActiveRoomMessage(candidate.id)
+                deleteCandidate = null
+            },
+            onDismiss = { deleteCandidate = null }
+        )
+    }
+}
+
+@Composable
+private fun ChatRoomHeader(
+    isClubLounge: Boolean,
+    loungeOnlineCount: Int,
+    partner: ChatMemberSummary?,
+    partnerOnline: Boolean,
+    partnerTyping: Boolean,
+    onBack: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onOpenInfo: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp
+    ) {
+        Column(modifier = Modifier.statusBarsPadding()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("chat_room_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back_button),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenInfo)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("chat_room_header_info"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isClubLounge) {
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Forum,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            OnlinePulseDot(
+                                isOnline = loungeOnlineCount > 0,
+                                size = 9.dp,
+                                borderColor = MaterialTheme.colorScheme.surface
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.chat_lounge_tab),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$loungeOnlineCount online • Tap for room info",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = semantic.activeGreen,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            MemberAvatar(
+                                fullName = partner?.memberName ?: "Club Member",
+                                avatarUri = partner?.avatarData,
+                                size = 40.dp
+                            )
+                            OnlinePulseDot(
+                                isOnline = partnerOnline,
+                                size = 9.dp,
+                                borderColor = MaterialTheme.colorScheme.surface
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = partner?.memberName ?: "Direct Message",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (partnerTyping) {
+                                TypingDotsIndicator()
+                            } else {
+                                val statusText = when {
+                                    partnerOnline -> "Online"
+                                    (partner?.streakDays ?: 0) > 0 -> "${partner?.streakDays}d streak • Tap for info"
+                                    else -> "Tap for member info"
+                                }
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (partnerOnline) semantic.activeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = onToggleSearch,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("chat_room_search_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.cd_chat_search),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenInfo,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("chat_room_info_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.cd_chat_room_info),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+@Composable
+private fun InRoomSearchBar(
+    query: String,
+    matchCount: Int,
+    matchCursor: Int,
+    onQueryChange: (String) -> Unit,
+    onStep: (Int) -> Unit,
+    onClose: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.chat_search_room_placeholder),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("chat_room_search_input")
+                )
+                if (query.isNotBlank()) {
+                    val countText = if (matchCount == 0) "0 / 0" else "${matchCursor + 1} / $matchCount"
+                    Text(
+                        text = countText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    IconButton(
+                        onClick = { onStep(-1) },
+                        enabled = matchCount > 0,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("chat_search_prev")
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous match")
+                    }
+                    IconButton(
+                        onClick = { onStep(1) },
+                        enabled = matchCount > 0,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("chat_search_next")
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next match")
+                    }
+                }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close search")
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+@Composable
+private fun ChatComposerBar(
+    isClubLounge: Boolean,
+    draftText: String,
+    isSending: Boolean,
+    isCompressingPhoto: Boolean,
+    replyTarget: ChatReplyTarget?,
+    isEditing: Boolean,
+    pendingPhotoDataUri: String?,
+    pendingWorkoutCardSummary: String?,
+    onDraftChanged: (String) -> Unit,
+    onPickGalleryPhoto: () -> Unit,
+    onToggleProgressCard: () -> Unit,
+    onClearReply: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onClearPhoto: () -> Unit,
+    onClearProgressCard: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    var showAttachMenu by remember { mutableStateOf(false) }
+
+    val canSend = if (isEditing) {
+        draftText.isNotBlank() && !isSending
+    } else {
+        (draftText.isNotBlank() || !pendingPhotoDataUri.isNullOrBlank() || !pendingWorkoutCardSummary.isNullOrBlank()) &&
+            !isSending && !isCompressingPhoto
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 4.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Reply Quote Preview
+            if (replyTarget != null) {
+                ComposerBannerStrip(
+                    icon = null,
+                    accent = MaterialTheme.colorScheme.primary,
+                    title = "Replying to ${replyTarget.senderName}",
+                    subtitle = replyTarget.snippet,
+                    onClear = onClearReply
+                )
+            }
+
+            // Edit Mode Preview
+            if (isEditing) {
+                ComposerBannerStrip(
+                    icon = Icons.Rounded.Edit,
+                    accent = semantic.warningAmber,
+                    title = "Editing message",
+                    subtitle = "Save changes within 10 minutes of sending",
+                    onClear = onCancelEdit
+                )
+            }
+
+            // Pending Photo Thumbnail
+            if (isCompressingPhoto || !pendingPhotoDataUri.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isCompressingPhoto) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = "Preparing compressed photo...",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (pendingPhotoDataUri != null) {
+                        val thumb = remember(pendingPhotoDataUri) {
+                            ImageCompressionUtils.decodeBase64DataUri(pendingPhotoDataUri)?.asImageBitmap()
+                        }
+                        if (thumb != null) {
+                            Image(
+                                bitmap = thumb,
+                                contentDescription = stringResource(R.string.cd_chat_photo_attachment),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Photo ready to send",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Add an optional caption below",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onClearPhoto,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove photo")
+                        }
+                    }
+                }
+            }
+
+            // Pending Today's Progress Card
+            if (!pendingWorkoutCardSummary.isNullOrBlank()) {
+                ComposerBannerStrip(
+                    icon = Icons.Rounded.FitnessCenter,
+                    accent = semantic.infoCyan,
+                    title = "Today's Progress Card Attached",
+                    subtitle = pendingWorkoutCardSummary,
+                    onClear = onClearProgressCard
+                )
+            }
+
+            // Quick Prompts in Club Lounge when composer is empty
+            if (isClubLounge && draftText.isEmpty() && !isEditing && pendingPhotoDataUri == null && pendingWorkoutCardSummary == null) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(ClubQuickPrompts) { prompt ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            onClick = { onDraftChanged(prompt) }
+                        ) {
+                            Text(
+                                text = prompt,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Main Input Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box {
+                    IconButton(
+                        onClick = { showAttachMenu = true },
+                        enabled = !isEditing,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("chat_attach_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddCircleOutline,
+                            contentDescription = stringResource(R.string.cd_chat_attach),
+                            tint = if (isEditing) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                            else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showAttachMenu,
+                        onDismissRequest = { showAttachMenu = false },
+                        containerColor = semantic.modalSurface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_gallery_photo)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            onClick = {
+                                showAttachMenu = false
+                                onPickGalleryPhoto()
+                            },
+                            modifier = Modifier.testTag("chat_attach_photo_option")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_share_progress)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.FitnessCenter,
+                                    contentDescription = null,
+                                    tint = semantic.infoCyan
+                                )
+                            },
+                            onClick = {
+                                showAttachMenu = false
+                                onToggleProgressCard()
+                            },
+                            modifier = Modifier.testTag("chat_attach_progress_option")
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = draftText,
+                    onValueChange = onDraftChanged,
+                    placeholder = {
+                        Text(
+                            text = stringResource(
+                                if (isClubLounge) R.string.chat_composer_placeholder
+                                else R.string.chat_dm_composer_placeholder
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = { if (canSend) onSubmit() }
+                    ),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("chat_message_input")
+                )
+
+                val sendBrush = if (canSend) {
+                    Brush.linearGradient(
+                        listOf(MaterialTheme.colorScheme.primary, semantic.infoCyan)
+                    )
+                } else {
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(sendBrush)
+                        .clickable(enabled = canSend, onClick = onSubmit)
+                        .testTag("chat_send_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSending) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isEditing) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = stringResource(
+                                if (isEditing) R.string.cd_chat_save_edit else R.string.cd_chat_send
+                            ),
+                            tint = if (canSend) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            if (draftText.length >= 380) {
+                Text(
+                    text = "${draftText.length} / 500",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (draftText.length >= 490) semantic.alertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .padding(end = 18.dp, bottom = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerBannerStrip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    accent: Color,
+    title: String,
+    subtitle: String,
+    onClear: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(30.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = onClear,
+            modifier = Modifier.minimumInteractiveComponentSize()
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Cancel",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}

@@ -119,9 +119,10 @@ class HomeDashboardViewModel(
 
     private val engagementStreams = combine(
         repository.observePromotionalOffers().catch { emit(emptyList()) },
-        repository.observeBroadcastNotifications().catch { emit(emptyList()) }
-    ) { offers, broadcasts ->
-        offers to broadcasts
+        repository.observeBroadcastNotifications().catch { emit(emptyList()) },
+        repository.observeMemberSettings(currentUserId).catch { emit(null) }
+    ) { offers, broadcasts, settings ->
+        Triple(offers, broadcasts, settings)
     }
 
     val uiState: StateFlow<HomeDashboardUiState> = combine(
@@ -133,6 +134,9 @@ class HomeDashboardViewModel(
         if (profileDoc == null) {
             return@combine HomeDashboardUiState(isLoading = true)
         }
+
+        val customProteinGoal = (engagement.third?.proteinGoalGrams?.toInt()
+            ?: AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS).coerceIn(40, 400)
 
         val cal = Calendar.getInstance()
         val todayKey = repository.todayDateKey(cal)
@@ -163,7 +167,7 @@ class HomeDashboardViewModel(
             avatarUri = profileDoc.avatarData,
             role = if (profileDoc.role.equals("ADMIN", ignoreCase = true)) UserRole.ADMIN else UserRole.MEMBER,
             joinedDate = profileDoc.joinedDate,
-            fitnessGoal = profileDoc.fitnessGoal ?: "Strength & ${AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS}g Daily Protein",
+            fitnessGoal = profileDoc.fitnessGoal ?: "Strength & ${customProteinGoal}g Daily Protein",
             stats = PersonalStats(
                 currentStreakDays = attendanceMetrics.currentStreakDays,
                 longestStreakDays = attendanceMetrics.longestStreakDays,
@@ -224,7 +228,7 @@ class HomeDashboardViewModel(
             leaderStreakDays = leaderStreak,
             streakDeltaToLeader = deltaToLeader,
             proteinLoggedGrams = proteinLogged,
-            proteinGoalGrams = AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS,
+            proteinGoalGrams = customProteinGoal,
             foodsLoggedCount = foodsLoggedCount,
             totalFoodsCount = NutritionAnalyticsEngine.catalogFoods.size,
             latestAnnouncement = latestAnn,

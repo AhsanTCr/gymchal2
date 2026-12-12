@@ -17,8 +17,10 @@ object DatabaseConfig {
         const val LEADERBOARD_SNAPSHOTS = "leaderboard_snapshots"
         const val GYM_QR_CONFIG = "gym_qr_config"
         const val CLUB_CHAT_MESSAGES = "club_chat_messages"
+        const val CLUB_ROOM_META = "club_room_meta"
         const val CHAT_THREADS = "chat_threads"
         const val CHAT_MESSAGES = "messages"
+        const val PRESENCE = "presence"
     }
 }
 

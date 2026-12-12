@@ -1,112 +1,120 @@
 package com.example.features.chat
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.config.AppConfig
 import com.example.database.ChatThreadDoc
 import com.example.database.ClubChatMessageDoc
+import com.example.database.ClubRoomMetaDoc
+import com.example.database.DailyFoodLogDoc
 import com.example.database.DirectChatMessageDoc
 import com.example.database.LeaderboardStatDoc
 import com.example.database.MemberFirestoreRepository
+import com.example.database.MemberPresenceDoc
+import com.example.database.MemberSettingsDoc
 import com.example.database.UserProfileDoc
 import com.example.database.toFriendlyFirestoreMessage
 import com.example.utils.DateTimeUtils
+import com.example.utils.ImageCompressionUtils
 import com.example.utils.StreakAndLeaderboardEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-enum class ChatHubTab {
-    LOUNGE,
-    DIRECT
-}
-
-data class ChatMemberSummary(
-    val userId: String,
-    val memberName: String,
-    val avatarData: String?,
-    val streakDays: Int
-)
-
-data class ChatMessageUi(
-    val id: String,
-    val senderId: String,
-    val senderName: String,
-    val avatarData: String?,
-    val senderStreakDays: Int,
-    val text: String,
-    val timestampMillis: Long,
-    val timeLabel: String,
-    val isMine: Boolean
-)
-
-data class DirectThreadUi(
-    val threadId: String,
-    val partnerUid: String,
-    val partnerName: String,
-    val partnerAvatarData: String?,
-    val partnerStreakDays: Int,
-    val lastMessageText: String,
-    val lastMessageFromMe: Boolean,
-    val updatedAtMillis: Long,
-    val updatedTimeLabel: String
-)
-
-data class MemberChatUiState(
-    val isLoading: Boolean = true,
-    val selectedTab: ChatHubTab = ChatHubTab.LOUNGE,
-    val currentUserName: String = "Club Member",
-    val currentStreakDays: Int = 0,
-    val loungeMessages: List<ChatMessageUi> = emptyList(),
-    val canLoadEarlierLounge: Boolean = false,
-    val isLoadingEarlierLounge: Boolean = false,
-    val directThreads: List<DirectThreadUi> = emptyList(),
-    val activeDmPartner: ChatMemberSummary? = null,
-    val activeThreadId: String? = null,
-    val directMessages: List<ChatMessageUi> = emptyList(),
-    val canLoadEarlierDirect: Boolean = false,
-    val isLoadingEarlierDirect: Boolean = false,
-    val availableMembers: List<ChatMemberSummary> = emptyList(),
-    val isSending: Boolean = false,
-    val errorMessage: String? = null
-)
-
-private data class ChatPaginationState(
-    val selectedTab: ChatHubTab = ChatHubTab.LOUNGE,
+private data class ChatControlState(
+    val activeRoomId: String? = null,
     val activePartner: ChatMemberSummary? = null,
+    val hubSearchQuery: String = "",
+    val draftsByRoom: Map<String, String> = emptyMap(),
+    val activeReplyTarget: ChatReplyTarget? = null,
+    val editingMessageId: String? = null,
+    val pendingPhotoDataUri: String? = null,
+    val isCompressingPhoto: Boolean = false,
+    val pendingWorkoutCardSummary: String? = null,
+    val inRoomSearchVisible: Boolean = false,
+    val inRoomSearchQuery: String = "",
+    val inRoomMatchCursor: Int = 0,
+    val loungeLastReadMillis: Long = 0L,
+    val loungeEntryFirstUnreadId: String? = null,
+    val loungeEntryUnreadCount: Int = 0,
+    val dmReadOverrides: Map<String, Long> = emptyMap(),
+    val dmEntryFirstUnreadId: String? = null,
+    val dmEntryUnreadCount: Int = 0,
     val earlierLoungeDocs: List<ClubChatMessageDoc> = emptyList(),
     val loungeExhausted: Boolean = false,
     val isLoadingEarlierLounge: Boolean = false,
     val earlierDirectByThread: Map<String, List<DirectChatMessageDoc>> = emptyMap(),
     val directExhaustedThreads: Set<String> = emptySet(),
     val isLoadingEarlierDirect: Boolean = false,
+    val inAppToast: InAppChatToast? = null,
     val isSending: Boolean = false,
     val errorMessage: String? = null
 )
 
-private data class ChatCoreStreams(
+private data class ChatSocialStreams(
     val profile: UserProfileDoc?,
     val leaderboard: List<LeaderboardStatDoc>,
     val loungeLive: List<ClubChatMessageDoc>,
-    val threads: List<ChatThreadDoc>,
-    val myAttendanceStreak: Int
+    val loungeMeta: ClubRoomMetaDoc?,
+    val threads: List<ChatThreadDoc>
+)
+
+private data class ChatContextStreams(
+    val presenceList: List<MemberPresenceDoc>,
+    val settings: MemberSettingsDoc?,
+    val streakDays: Int,
+    val todayCheckedIn: Boolean,
+    val todayLog: DailyFoodLogDoc?
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MemberChatViewModel(
     private val repository: MemberFirestoreRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val localPrefs: ChatLocalPrefs? = null
 ) : ViewModel() {
 
-    private val uiControl = MutableStateFlow(ChatPaginationState())
+    private val sessionStartMillis = System.currentTimeMillis()
+    private val seenToastMessageIds = mutableSetOf<String>()
+    private val seenThreadUpdateTimes = mutableMapOf<String, Long>()
+    private var initialSnapshotsPrimed = false
+
+    private var heartbeatJob: Job? = null
+    private var typingIdleJob: Job? = null
+    private var toastDismissJob: Job? = null
+    private var lastTypingSentAtMs = 0L
+    private var lastTypingThreadId: String? = null
+    private var lastPresenceWriteMs = 0L
+    private var isAppForeground = false
+
+    private val uiControl = MutableStateFlow(
+        ChatControlState(
+            loungeLastReadMillis = localPrefs?.getLoungeLastReadMillis(0L) ?: 0L,
+            draftsByRoom = localPrefs?.loadAllDrafts(listOf(ChatDomainUtils.ROOM_CLUB_LOUNGE)).orEmpty()
+        )
+    )
+
+    private val freshTickerFlow = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(15_000L)
+        }
+    }
 
     private val activeDirectMessagesFlow = uiControl
         .flatMapLatest { ctrl ->
@@ -127,17 +135,7 @@ class MemberChatViewModel(
             }
         }
 
-    private val myStreakFlow = repository.observeAttendanceRecords(currentUserId)
-        .catch { emit(emptyList()) }
-        .let { flow ->
-            combine(flow, repository.observeLeaderboardStats().catch { emit(emptyList()) }) { attendance, lb ->
-                val computed = StreakAndLeaderboardEngine.computeAttendanceMetrics(attendance).currentStreakDays
-                val synced = lb.firstOrNull { it.userId == currentUserId }?.currentStreakDays?.toInt() ?: 0
-                maxOf(computed, synced)
-            }
-        }
-
-    private val coreStreams = combine(
+    private val socialStreams = combine(
         repository.observeUserProfile(currentUserId).catch { emit(null) },
         repository.observeLeaderboardStats().catch { emit(emptyList()) },
         repository.observeClubChatMessages(WINDOW_LIMIT).catch { error ->
@@ -146,147 +144,558 @@ class MemberChatViewModel(
             }
             emit(emptyList())
         },
+        repository.observeClubRoomMeta().catch { emit(null) },
         repository.observeMyDirectChatThreads(currentUserId).catch { error ->
             uiControl.update {
                 it.copy(errorMessage = error.toFriendlyFirestoreMessage("Unable to load direct chats."))
             }
             emit(emptyList())
-        },
-        myStreakFlow
-    ) { profile, leaderboard, loungeLive, threads, myStreak ->
-        ChatCoreStreams(profile, leaderboard, loungeLive, threads, myStreak)
+        }
+    ) { profile, leaderboard, loungeLive, loungeMeta, threads ->
+        ChatSocialStreams(profile, leaderboard, loungeLive, loungeMeta, threads)
+    }
+
+    private val attendanceAndTodayFlow = combine(
+        repository.observeAttendanceRecords(currentUserId).catch { emit(emptyList()) },
+        repository.observeLeaderboardStats().catch { emit(emptyList()) }
+    ) { attendance, lb ->
+        val todayKey = repository.todayDateKey()
+        val checkedInToday = attendance.any { it.dateKey == todayKey }
+        val computed = StreakAndLeaderboardEngine.computeAttendanceMetrics(attendance).currentStreakDays
+        val synced = lb.firstOrNull { it.userId == currentUserId }?.currentStreakDays?.toInt() ?: 0
+        maxOf(computed, synced) to checkedInToday
+    }
+
+    private val todayFoodFlow = repository.observeFoodLogs(currentUserId)
+        .catch { emit(emptyList()) }
+        .let { flow ->
+            combine(flow, freshTickerFlow) { logs, _ ->
+                val todayKey = repository.todayDateKey()
+                logs.firstOrNull { it.dateKey == todayKey }
+            }
+        }
+
+    private val contextStreams = combine(
+        repository.observePresenceList().catch { emit(emptyList()) },
+        repository.observeMemberSettings(currentUserId).catch { emit(null) },
+        attendanceAndTodayFlow,
+        todayFoodFlow
+    ) { presenceList, settings, (streak, checkedToday), todayLog ->
+        ChatContextStreams(
+            presenceList = presenceList,
+            settings = settings,
+            streakDays = streak,
+            todayCheckedIn = checkedToday,
+            todayLog = todayLog
+        )
     }
 
     val uiState: StateFlow<MemberChatUiState> = combine(
-        coreStreams,
+        socialStreams,
+        contextStreams,
         activeDirectMessagesFlow,
-        uiControl
-    ) { core, dmLive, ctrl ->
-        val memberLookup = core.leaderboard.associateBy { it.userId }
-        val profileName = core.profile?.fullName?.ifBlank { "Club Member" } ?: "Club Member"
+        uiControl,
+        freshTickerFlow
+    ) { social, ctx, dmLive, ctrl, nowMs ->
+        val memberLookup = social.leaderboard.associateBy { it.userId }
+        val presenceLookup = ctx.presenceList.associateBy { it.userId }
+        val mutedRooms = ctx.settings?.mutedRoomIds.orEmpty().toSet()
+        val profileName = social.profile?.fullName?.ifBlank { "Club Member" } ?: "Club Member"
 
-        // Merge paginated earlier docs + live window (60 max) deduped by document ID
-        val mergedLounge = (ctrl.earlierLoungeDocs + core.loungeLive)
+        // Compute online members
+        val onlineUids = ctx.presenceList
+            .filter { ChatDomainUtils.isPresenceFreshOnline(it, nowMs) }
+            .map { it.userId }
+            .toSet()
+        val loungeOnlineCount = maxOf(
+            onlineUids.size,
+            if (isAppForeground) 1 else 0
+        )
+
+        // Merge & map Club Lounge messages
+        val mergedLounge = (ctrl.earlierLoungeDocs + social.loungeLive)
             .distinctBy { it.id }
             .sortedWith(compareBy<ClubChatMessageDoc> { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }.thenBy { it.id })
             .map { doc ->
                 val lbEntry = memberLookup[doc.senderId]
-                val millis = doc.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                val millis = doc.createdAt?.toDate()?.time ?: nowMs
+                val isMine = doc.senderId == currentUserId
                 ChatMessageUi(
                     id = doc.id,
                     senderId = doc.senderId,
                     senderName = doc.senderName.ifBlank { lbEntry?.memberName ?: "Club Member" },
-                    avatarData = lbEntry?.avatarData ?: if (doc.senderId == currentUserId) core.profile?.avatarData else null,
+                    avatarData = lbEntry?.avatarData ?: if (isMine) social.profile?.avatarData else null,
                     senderStreakDays = maxOf(
                         doc.senderStreakDays.toInt(),
                         lbEntry?.currentStreakDays?.toInt() ?: 0
                     ),
                     text = doc.text,
+                    imageData = doc.imageData,
+                    workoutCardSummary = doc.workoutCardSummary,
+                    replyToId = doc.replyToId,
+                    replyToSender = doc.replyToSender,
+                    replyToSnippet = doc.replyToSnippet,
+                    reactions = doc.reactions,
+                    myReaction = doc.reactions[currentUserId],
                     timestampMillis = millis,
-                    timeLabel = DateTimeUtils.formatChatTime(millis),
-                    isMine = doc.senderId == currentUserId
+                    timeLabel = DateTimeUtils.formatChatBubbleTime(millis),
+                    isMine = isMine,
+                    isEdited = doc.editedAt != null,
+                    isReadByPartner = false,
+                    canEdit = ChatDomainUtils.canEditMessage(isMine, millis, nowMs)
                 )
             }
 
-        val canLoadEarlierLounge = !ctrl.loungeExhausted &&
-            (core.loungeLive.size >= WINDOW_LIMIT.toInt() || ctrl.earlierLoungeDocs.isNotEmpty())
+        val loungeSearchMatches = if (ctrl.activeRoomId == ChatDomainUtils.ROOM_CLUB_LOUNGE && ctrl.inRoomSearchVisible) {
+            ChatDomainUtils.computeSearchMatchIds(mergedLounge, ctrl.inRoomSearchQuery)
+        } else {
+            emptyList()
+        }
+        val activeLoungeSearchId = loungeSearchMatches.getOrNull(ctrl.inRoomMatchCursor)
 
-        val directThreadUis = core.threads.mapNotNull { thread ->
+        val loungeTimeline = ChatDomainUtils.buildTimelineRows(
+            messages = mergedLounge,
+            isGroupChat = true,
+            firstUnreadMessageId = ctrl.loungeEntryFirstUnreadId,
+            unreadDividerCount = ctrl.loungeEntryUnreadCount,
+            searchMatchIds = loungeSearchMatches.toSet(),
+            activeSearchMatchId = activeLoungeSearchId,
+            nowMillis = nowMs
+        )
+
+        val loungeUnreadCount = if (ctrl.activeRoomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+            0
+        } else {
+            mergedLounge.count { !it.isMine && it.timestampMillis > ctrl.loungeLastReadMillis }
+        }
+
+        val latestLounge = mergedLounge.lastOrNull()
+        val loungeLatestSender = latestLounge?.let { if (it.isMine) "You" else it.senderName.substringBefore(" ") }.orEmpty()
+        val loungeLatestPreview = latestLounge?.previewSnippet ?: "Drop a check-in or say hello to the club"
+        val loungeLatestTimeLabel = latestLounge?.let { DateTimeUtils.formatChatHubTime(it.timestampMillis, nowMs) }.orEmpty()
+
+        // Map Direct Message threads
+        val directThreadUis = social.threads.mapNotNull { thread ->
             val partnerUid = thread.participantUids.firstOrNull { it != currentUserId } ?: return@mapNotNull null
+            val threadId = thread.id.ifBlank { repository.canonicalChatThreadId(currentUserId, partnerUid) }
             val lbPartner = memberLookup[partnerUid]
             val partnerName = thread.participantNames[partnerUid]
                 ?.takeIf { it.isNotBlank() }
                 ?: lbPartner?.memberName?.ifBlank { "Club Member" }
                 ?: "Club Member"
             val updatedMillis = thread.updatedAt?.toDate()?.time ?: 0L
+            val serverLastRead = thread.lastReadAtByUser[currentUserId]?.toDate()?.time ?: 0L
+            val localLastRead = ctrl.dmReadOverrides[threadId] ?: 0L
+            val effectiveMyLastRead = maxOf(serverLastRead, localLastRead)
+            val partnerLastRead = thread.lastReadAtByUser[partnerUid]?.toDate()?.time ?: 0L
+            val isUnread = ctrl.activeRoomId != threadId &&
+                thread.lastSenderId.isNotBlank() &&
+                thread.lastSenderId != currentUserId &&
+                updatedMillis > effectiveMyLastRead
+
+            val partnerTyping = ChatDomainUtils.isTypingFresh(thread.typingByUser[partnerUid], nowMs)
+            val partnerOnline = partnerUid in onlineUids
+            val isPhotoPreview = thread.lastMessageText.equals("Photo", ignoreCase = true)
+
             DirectThreadUi(
-                threadId = thread.id.ifBlank { repository.canonicalChatThreadId(currentUserId, partnerUid) },
+                threadId = threadId,
                 partnerUid = partnerUid,
                 partnerName = partnerName,
+                partnerHandle = lbPartner?.handle,
+                partnerBio = lbPartner?.bio,
                 partnerAvatarData = lbPartner?.avatarData,
                 partnerStreakDays = lbPartner?.currentStreakDays?.toInt() ?: 0,
+                partnerIsOnline = partnerOnline,
+                partnerIsTyping = partnerTyping,
                 lastMessageText = thread.lastMessageText,
+                lastMessageIsPhoto = isPhotoPreview,
                 lastMessageFromMe = thread.lastSenderId == currentUserId,
+                lastMessageReadByPartner = thread.lastSenderId == currentUserId &&
+                    updatedMillis > 0L &&
+                    partnerLastRead + 1500L >= updatedMillis,
                 updatedAtMillis = updatedMillis,
-                updatedTimeLabel = if (updatedMillis > 0L) DateTimeUtils.formatChatTime(updatedMillis) else ""
+                updatedTimeLabel = if (updatedMillis > 0L) DateTimeUtils.formatChatHubTime(updatedMillis, nowMs) else "",
+                unreadCount = if (isUnread) 1 else 0,
+                isMuted = threadId in mutedRooms
             )
+        }
+
+        val hubQuery = ctrl.hubSearchQuery.trim().lowercase()
+        val filteredDirectThreads = if (hubQuery.isEmpty()) {
+            directThreadUis
+        } else {
+            directThreadUis.filter {
+                it.partnerName.lowercase().contains(hubQuery) ||
+                    (it.partnerHandle?.lowercase()?.contains(hubQuery) == true) ||
+                    it.lastMessageText.lowercase().contains(hubQuery)
+            }
         }
 
         val activePartner = ctrl.activePartner
         val activeThreadId = activePartner?.let { repository.canonicalChatThreadId(currentUserId, it.userId) }
-        val earlierDmDocs = activeThreadId?.let { ctrl.earlierDirectByThread[it].orEmpty() }.orEmpty()
+        val activeThreadDoc = activeThreadId?.let { tid -> social.threads.firstOrNull { it.id == tid } }
+        val partnerLastReadMillis = activePartner?.userId?.let { pid ->
+            activeThreadDoc?.lastReadAtByUser?.get(pid)?.toDate()?.time ?: 0L
+        } ?: 0L
 
+        val earlierDmDocs = activeThreadId?.let { ctrl.earlierDirectByThread[it].orEmpty() }.orEmpty()
         val mergedDmMessages = (earlierDmDocs + dmLive)
             .distinctBy { it.id }
             .sortedWith(compareBy<DirectChatMessageDoc> { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }.thenBy { it.id })
             .map { doc ->
                 val lbEntry = memberLookup[doc.senderId]
-                val millis = doc.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                val millis = doc.createdAt?.toDate()?.time ?: nowMs
+                val isMine = doc.senderId == currentUserId
                 ChatMessageUi(
                     id = doc.id,
                     senderId = doc.senderId,
                     senderName = doc.senderName.ifBlank { lbEntry?.memberName ?: "Club Member" },
-                    avatarData = lbEntry?.avatarData ?: if (doc.senderId == currentUserId) core.profile?.avatarData else activePartner?.avatarData,
+                    avatarData = lbEntry?.avatarData ?: if (isMine) social.profile?.avatarData else activePartner?.avatarData,
                     senderStreakDays = lbEntry?.currentStreakDays?.toInt() ?: 0,
                     text = doc.text,
+                    imageData = doc.imageData,
+                    workoutCardSummary = doc.workoutCardSummary,
+                    replyToId = doc.replyToId,
+                    replyToSender = doc.replyToSender,
+                    replyToSnippet = doc.replyToSnippet,
+                    reactions = doc.reactions,
+                    myReaction = doc.reactions[currentUserId],
                     timestampMillis = millis,
-                    timeLabel = DateTimeUtils.formatChatTime(millis),
-                    isMine = doc.senderId == currentUserId
+                    timeLabel = DateTimeUtils.formatChatBubbleTime(millis),
+                    isMine = isMine,
+                    isEdited = doc.editedAt != null,
+                    isReadByPartner = isMine && partnerLastReadMillis + 1500L >= millis,
+                    canEdit = ChatDomainUtils.canEditMessage(isMine, millis, nowMs)
                 )
             }
 
-        val canLoadEarlierDirect = activeThreadId != null &&
-            activeThreadId !in ctrl.directExhaustedThreads &&
-            (dmLive.size >= WINDOW_LIMIT.toInt() || earlierDmDocs.isNotEmpty())
+        val dmSearchMatches = if (activeThreadId != null && ctrl.activeRoomId == activeThreadId && ctrl.inRoomSearchVisible) {
+            ChatDomainUtils.computeSearchMatchIds(mergedDmMessages, ctrl.inRoomSearchQuery)
+        } else {
+            emptyList()
+        }
+        val activeDmSearchId = dmSearchMatches.getOrNull(ctrl.inRoomMatchCursor)
 
-        val availableMembers = core.leaderboard
+        val directTimeline = ChatDomainUtils.buildTimelineRows(
+            messages = mergedDmMessages,
+            isGroupChat = false,
+            firstUnreadMessageId = ctrl.dmEntryFirstUnreadId,
+            unreadDividerCount = ctrl.dmEntryUnreadCount,
+            searchMatchIds = dmSearchMatches.toSet(),
+            activeSearchMatchId = activeDmSearchId,
+            nowMillis = nowMs
+        )
+
+        val availableMembers = social.leaderboard
             .filter { it.userId.isNotBlank() && it.userId != currentUserId }
             .distinctBy { it.userId }
             .map { stat ->
+                val presence = presenceLookup[stat.userId]
                 ChatMemberSummary(
                     userId = stat.userId,
                     memberName = stat.memberName.ifBlank { "Club Member" },
+                    handle = stat.handle?.takeIf { it.isNotBlank() },
+                    bio = stat.bio?.takeIf { it.isNotBlank() },
                     avatarData = stat.avatarData,
-                    streakDays = stat.currentStreakDays.toInt()
+                    streakDays = stat.currentStreakDays.toInt(),
+                    isOnline = ChatDomainUtils.isPresenceFreshOnline(presence, nowMs),
+                    lastActiveMillis = presence?.lastActiveAt?.toDate()?.time ?: 0L
                 )
             }
-            .sortedByDescending { it.streakDays }
+            .sortedWith(compareByDescending<ChatMemberSummary> { it.isOnline }.thenByDescending { it.streakDays })
+
+        val resolvedActivePartner = activePartner?.let { partner ->
+            availableMembers.firstOrNull { it.userId == partner.userId } ?: partner
+        }
+        val activeDmOnline = resolvedActivePartner?.isOnline == true
+        val activeDmTyping = activePartner?.userId?.let { pid ->
+            ChatDomainUtils.isTypingFresh(activeThreadDoc?.typingByUser?.get(pid), nowMs)
+        } == true
+
+        val todayProtein = ctx.todayLog?.totalProteinGrams?.toInt() ?: 0
+        val proteinGoal = ctx.settings?.proteinGoalGrams?.toInt()?.coerceIn(40, 400)
+            ?: AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS
+        val todayCard = ChatDomainUtils.buildTodayProgressCardSummary(
+            streakDays = ctx.streakDays,
+            checkedInToday = ctx.todayCheckedIn,
+            todayProteinGrams = todayProtein,
+            proteinGoalGrams = proteinGoal
+        )
+
+        val totalUnreadCount = loungeUnreadCount + directThreadUis.sumOf { it.unreadCount }
+
+        // Evaluate incoming toast triggers cleanly without emitting historical bursts on first subscribe
+        detectIncomingMessageToast(
+            ctrl = ctrl,
+            latestLounge = mergedLounge.lastOrNull(),
+            directThreads = directThreadUis,
+            memberLookup = memberLookup,
+            mutedRooms = mutedRooms
+        )
+
+        val currentSearchMatches = if (ctrl.activeRoomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+            loungeSearchMatches
+        } else {
+            dmSearchMatches
+        }
 
         MemberChatUiState(
             isLoading = false,
-            selectedTab = ctrl.selectedTab,
+            currentUserId = currentUserId,
             currentUserName = profileName,
-            currentStreakDays = core.myAttendanceStreak,
+            currentStreakDays = ctx.streakDays,
+            todayCheckedIn = ctx.todayCheckedIn,
+            todayProteinGrams = todayProtein,
+            proteinGoalGrams = proteinGoal,
+            todayProgressCardSummary = todayCard,
+            hubSearchQuery = ctrl.hubSearchQuery,
+            activeRoomId = ctrl.activeRoomId,
+            loungeOnlineCount = loungeOnlineCount,
+            totalActiveNowCount = loungeOnlineCount,
+            loungeUnreadCount = loungeUnreadCount,
+            totalUnreadCount = totalUnreadCount,
+            loungeLatestSender = loungeLatestSender,
+            loungeLatestPreview = loungeLatestPreview,
+            loungeLatestTimeLabel = loungeLatestTimeLabel,
+            isLoungeMuted = ChatDomainUtils.ROOM_CLUB_LOUNGE in mutedRooms,
+            loungePinnedMessageId = social.loungeMeta?.pinnedMessageId,
+            loungePinnedPreviewText = social.loungeMeta?.pinnedPreviewText,
             loungeMessages = mergedLounge,
-            canLoadEarlierLounge = canLoadEarlierLounge,
+            loungeTimeline = loungeTimeline,
+            loungeSharedPhotos = mergedLounge.filter { !it.imageData.isNullOrBlank() }.asReversed(),
+            canLoadEarlierLounge = !ctrl.loungeExhausted &&
+                (social.loungeLive.size >= WINDOW_LIMIT.toInt() || ctrl.earlierLoungeDocs.isNotEmpty()),
             isLoadingEarlierLounge = ctrl.isLoadingEarlierLounge,
             directThreads = directThreadUis,
-            activeDmPartner = activePartner,
+            filteredDirectThreads = filteredDirectThreads,
+            activeDmPartner = resolvedActivePartner,
             activeThreadId = activeThreadId,
+            activeDmOnline = activeDmOnline,
+            activeDmTyping = activeDmTyping,
+            activeDmMuted = activeThreadId != null && activeThreadId in mutedRooms,
+            activeDmPinnedMessageId = activeThreadDoc?.pinnedMessageId,
+            activeDmPinnedPreviewText = activeThreadDoc?.pinnedPreviewText,
             directMessages = mergedDmMessages,
-            canLoadEarlierDirect = canLoadEarlierDirect,
+            directTimeline = directTimeline,
+            directSharedPhotos = mergedDmMessages.filter { !it.imageData.isNullOrBlank() }.asReversed(),
+            canLoadEarlierDirect = activeThreadId != null &&
+                activeThreadId !in ctrl.directExhaustedThreads &&
+                (dmLive.size >= WINDOW_LIMIT.toInt() || earlierDmDocs.isNotEmpty()),
             isLoadingEarlierDirect = ctrl.isLoadingEarlierDirect,
+            draftsByRoom = ctrl.draftsByRoom,
+            activeReplyTarget = ctrl.activeReplyTarget,
+            editingMessageId = ctrl.editingMessageId,
+            pendingPhotoDataUri = ctrl.pendingPhotoDataUri,
+            isCompressingPhoto = ctrl.isCompressingPhoto,
+            pendingWorkoutCardSummary = ctrl.pendingWorkoutCardSummary,
+            inRoomSearchVisible = ctrl.inRoomSearchVisible,
+            inRoomSearchQuery = ctrl.inRoomSearchQuery,
+            inRoomMatchMessageIds = currentSearchMatches,
+            inRoomMatchCursor = if (currentSearchMatches.isEmpty()) 0 else ctrl.inRoomMatchCursor.coerceIn(0, currentSearchMatches.lastIndex),
             availableMembers = availableMembers,
+            inAppToast = ctrl.inAppToast,
             isSending = ctrl.isSending,
             errorMessage = ctrl.errorMessage
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = MemberChatUiState(isLoading = true)
+        initialValue = MemberChatUiState(isLoading = true, currentUserId = currentUserId)
     )
 
-    fun selectTab(tab: ChatHubTab) {
-        uiControl.update { it.copy(selectedTab = tab, errorMessage = null) }
+    private fun detectIncomingMessageToast(
+        ctrl: ChatControlState,
+        latestLounge: ChatMessageUi?,
+        directThreads: List<DirectThreadUi>,
+        memberLookup: Map<String, LeaderboardStatDoc>,
+        mutedRooms: Set<String>
+    ) {
+        if (!initialSnapshotsPrimed) {
+            latestLounge?.id?.let { seenToastMessageIds.add(it) }
+            directThreads.forEach { seenThreadUpdateTimes[it.threadId] = it.updatedAtMillis }
+            initialSnapshotsPrimed = true
+            return
+        }
+
+        // Check incoming DM thread updates first
+        directThreads.forEach { thread ->
+            val prevUpdated = seenThreadUpdateTimes[thread.threadId] ?: 0L
+            seenThreadUpdateTimes[thread.threadId] = thread.updatedAtMillis
+            if (!thread.lastMessageFromMe &&
+                thread.updatedAtMillis > prevUpdated &&
+                thread.updatedAtMillis > sessionStartMillis - 5_000L &&
+                ctrl.activeRoomId != thread.threadId &&
+                !thread.isMuted
+            ) {
+                val lbPartner = memberLookup[thread.partnerUid]
+                showToast(
+                    InAppChatToast(
+                        id = "dm_${thread.threadId}_${thread.updatedAtMillis}",
+                        roomId = thread.threadId,
+                        partner = ChatMemberSummary(
+                            userId = thread.partnerUid,
+                            memberName = thread.partnerName,
+                            handle = lbPartner?.handle,
+                            bio = lbPartner?.bio,
+                            avatarData = thread.partnerAvatarData,
+                            streakDays = thread.partnerStreakDays,
+                            isOnline = thread.partnerIsOnline
+                        ),
+                        senderName = thread.partnerName,
+                        roomTitle = "Direct Message",
+                        previewText = thread.lastMessageText,
+                        avatarData = thread.partnerAvatarData
+                    )
+                )
+                return
+            }
+        }
+
+        // Check incoming Club Lounge message
+        if (latestLounge != null &&
+            latestLounge.id !in seenToastMessageIds &&
+            !latestLounge.isMine &&
+            latestLounge.timestampMillis > sessionStartMillis - 5_000L &&
+            ctrl.activeRoomId != ChatDomainUtils.ROOM_CLUB_LOUNGE &&
+            ChatDomainUtils.ROOM_CLUB_LOUNGE !in mutedRooms
+        ) {
+            seenToastMessageIds.add(latestLounge.id)
+            showToast(
+                InAppChatToast(
+                    id = "lounge_${latestLounge.id}",
+                    roomId = ChatDomainUtils.ROOM_CLUB_LOUNGE,
+                    partner = null,
+                    senderName = latestLounge.senderName,
+                    roomTitle = "Club Lounge",
+                    previewText = latestLounge.previewSnippet,
+                    avatarData = latestLounge.avatarData
+                )
+            )
+        } else if (latestLounge != null) {
+            seenToastMessageIds.add(latestLounge.id)
+        }
+    }
+
+    private fun showToast(toast: InAppChatToast) {
+        toastDismissJob?.cancel()
+        uiControl.update { it.copy(inAppToast = toast) }
+        toastDismissJob = viewModelScope.launch {
+            delay(4500L)
+            uiControl.update { current ->
+                if (current.inAppToast?.id == toast.id) current.copy(inAppToast = null) else current
+            }
+        }
+    }
+
+    fun dismissToast() {
+        toastDismissJob?.cancel()
+        uiControl.update { it.copy(inAppToast = null) }
+    }
+
+    fun setForegroundActive(active: Boolean) {
+        if (isAppForeground == active) return
+        isAppForeground = active
+        heartbeatJob?.cancel()
+        if (active) {
+            heartbeatJob = viewModelScope.launch {
+                while (true) {
+                    val roomId = uiControl.value.activeRoomId
+                    runCatching { repository.updatePresenceHeartbeat(isOnline = true, activeRoomId = roomId) }
+                    lastPresenceWriteMs = System.currentTimeMillis()
+                    delay(55_000L)
+                }
+            }
+        } else {
+            val threadId = lastTypingThreadId
+            lastTypingThreadId = null
+            viewModelScope.launch(NonCancellable) {
+                if (threadId != null) {
+                    runCatching { repository.setDirectThreadTyping(threadId, false) }
+                }
+                runCatching { repository.updatePresenceHeartbeat(isOnline = false, activeRoomId = null) }
+            }
+        }
+    }
+
+    private fun pingPresenceRoomSwitch(roomId: String?) {
+        if (!isAppForeground) return
+        val now = System.currentTimeMillis()
+        if (now - lastPresenceWriteMs < 8_000L) return
+        lastPresenceWriteMs = now
+        viewModelScope.launch {
+            runCatching { repository.updatePresenceHeartbeat(isOnline = true, activeRoomId = roomId) }
+        }
+    }
+
+    fun updateHubSearchQuery(query: String) {
+        uiControl.update { it.copy(hubSearchQuery = query) }
+    }
+
+    fun openClubLoungeRoom() {
+        clearPreviousTypingIfNeeded()
+        val snapshot = uiState.value
+        val unread = snapshot.loungeMessages.filter {
+            !it.isMine && it.timestampMillis > uiControl.value.loungeLastReadMillis
+        }
+        val newestMillis = maxOf(
+            System.currentTimeMillis(),
+            snapshot.loungeMessages.lastOrNull()?.timestampMillis ?: 0L
+        )
+        localPrefs?.setLoungeLastReadMillis(newestMillis)
+        val savedDraft = localPrefs?.getDraft(ChatDomainUtils.ROOM_CLUB_LOUNGE)
+            ?: uiControl.value.draftsByRoom[ChatDomainUtils.ROOM_CLUB_LOUNGE].orEmpty()
+
+        uiControl.update {
+            it.copy(
+                activeRoomId = ChatDomainUtils.ROOM_CLUB_LOUNGE,
+                activePartner = null,
+                loungeLastReadMillis = newestMillis,
+                loungeEntryFirstUnreadId = unread.firstOrNull()?.id,
+                loungeEntryUnreadCount = unread.size,
+                activeReplyTarget = null,
+                editingMessageId = null,
+                pendingPhotoDataUri = null,
+                pendingWorkoutCardSummary = null,
+                inRoomSearchVisible = false,
+                inRoomSearchQuery = "",
+                inRoomMatchCursor = 0,
+                inAppToast = if (it.inAppToast?.roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) null else it.inAppToast,
+                draftsByRoom = it.draftsByRoom + (ChatDomainUtils.ROOM_CLUB_LOUNGE to savedDraft),
+                errorMessage = null
+            )
+        }
+        pingPresenceRoomSwitch(ChatDomainUtils.ROOM_CLUB_LOUNGE)
     }
 
     fun openDirectThread(partner: ChatMemberSummary) {
+        clearPreviousTypingIfNeeded()
+        val threadId = repository.canonicalChatThreadId(currentUserId, partner.userId)
+        val now = System.currentTimeMillis()
+        val savedDraft = localPrefs?.getDraft(threadId)
+            ?: uiControl.value.draftsByRoom[threadId].orEmpty()
+
         uiControl.update {
             it.copy(
-                selectedTab = ChatHubTab.DIRECT,
+                activeRoomId = threadId,
                 activePartner = partner,
+                dmReadOverrides = it.dmReadOverrides + (threadId to now),
+                dmEntryFirstUnreadId = null,
+                dmEntryUnreadCount = 0,
+                activeReplyTarget = null,
+                editingMessageId = null,
+                pendingPhotoDataUri = null,
+                pendingWorkoutCardSummary = null,
+                inRoomSearchVisible = false,
+                inRoomSearchQuery = "",
+                inRoomMatchCursor = 0,
+                inAppToast = if (it.inAppToast?.roomId == threadId) null else it.inAppToast,
+                draftsByRoom = it.draftsByRoom + (threadId to savedDraft),
                 errorMessage = null
             )
+        }
+        pingPresenceRoomSwitch(threadId)
+        viewModelScope.launch {
+            runCatching { repository.markDirectThreadRead(threadId) }
         }
     }
 
@@ -295,33 +704,311 @@ class MemberChatViewModel(
             ChatMemberSummary(
                 userId = thread.partnerUid,
                 memberName = thread.partnerName,
+                handle = thread.partnerHandle,
+                bio = thread.partnerBio,
                 avatarData = thread.partnerAvatarData,
-                streakDays = thread.partnerStreakDays
+                streakDays = thread.partnerStreakDays,
+                isOnline = thread.partnerIsOnline
             )
         )
     }
 
-    fun closeDirectThread() {
-        uiControl.update { it.copy(activePartner = null, errorMessage = null) }
+    fun closeActiveRoom() {
+        val leavingRoom = uiControl.value.activeRoomId
+        clearPreviousTypingIfNeeded()
+        if (leavingRoom == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+            val newest = maxOf(
+                System.currentTimeMillis(),
+                uiState.value.loungeMessages.lastOrNull()?.timestampMillis ?: 0L
+            )
+            localPrefs?.setLoungeLastReadMillis(newest)
+            uiControl.update {
+                it.copy(loungeLastReadMillis = newest)
+            }
+        } else if (leavingRoom != null) {
+            val now = System.currentTimeMillis()
+            uiControl.update {
+                it.copy(dmReadOverrides = it.dmReadOverrides + (leavingRoom to now))
+            }
+            viewModelScope.launch {
+                runCatching { repository.markDirectThreadRead(leavingRoom) }
+            }
+        }
+
+        uiControl.update {
+            it.copy(
+                activeRoomId = null,
+                activePartner = null,
+                loungeEntryFirstUnreadId = null,
+                loungeEntryUnreadCount = 0,
+                dmEntryFirstUnreadId = null,
+                dmEntryUnreadCount = 0,
+                activeReplyTarget = null,
+                editingMessageId = null,
+                pendingPhotoDataUri = null,
+                pendingWorkoutCardSummary = null,
+                inRoomSearchVisible = false,
+                inRoomSearchQuery = "",
+                inRoomMatchCursor = 0,
+                errorMessage = null
+            )
+        }
+        pingPresenceRoomSwitch(null)
     }
 
-    fun clearError() {
-        uiControl.update { it.copy(errorMessage = null) }
+    fun markActiveRoomReadNow() {
+        val roomId = uiControl.value.activeRoomId ?: return
+        val now = System.currentTimeMillis()
+        if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+            val newest = maxOf(now, uiState.value.loungeMessages.lastOrNull()?.timestampMillis ?: 0L)
+            localPrefs?.setLoungeLastReadMillis(newest)
+            uiControl.update { it.copy(loungeLastReadMillis = newest) }
+        } else {
+            uiControl.update { it.copy(dmReadOverrides = it.dmReadOverrides + (roomId to now)) }
+            viewModelScope.launch {
+                runCatching { repository.markDirectThreadRead(roomId) }
+            }
+        }
     }
 
-    fun sendLoungeMessage(rawText: String, onSuccess: () -> Unit = {}) {
-        val text = rawText.trim()
-        if (text.isEmpty() || uiControl.value.isSending) return
+    fun onDraftChanged(text: String) {
+        val roomId = uiControl.value.activeRoomId ?: return
+        val clamped = text.take(500)
+        localPrefs?.setDraft(roomId, clamped)
+        uiControl.update {
+            it.copy(draftsByRoom = it.draftsByRoom + (roomId to clamped))
+        }
+
+        if (roomId != ChatDomainUtils.ROOM_CLUB_LOUNGE && uiControl.value.editingMessageId == null) {
+            if (clamped.isNotBlank()) {
+                val now = System.currentTimeMillis()
+                if (lastTypingThreadId != roomId || now - lastTypingSentAtMs >= 3000L) {
+                    lastTypingSentAtMs = now
+                    lastTypingThreadId = roomId
+                    viewModelScope.launch {
+                        runCatching { repository.setDirectThreadTyping(roomId, true) }
+                    }
+                }
+                typingIdleJob?.cancel()
+                typingIdleJob = viewModelScope.launch {
+                    delay(4000L)
+                    if (lastTypingThreadId == roomId) {
+                        lastTypingThreadId = null
+                        runCatching { repository.setDirectThreadTyping(roomId, false) }
+                    }
+                }
+            } else {
+                clearPreviousTypingIfNeeded()
+            }
+        }
+    }
+
+    private fun clearPreviousTypingIfNeeded() {
+        typingIdleJob?.cancel()
+        val prevThread = lastTypingThreadId
+        if (prevThread != null) {
+            lastTypingThreadId = null
+            lastTypingSentAtMs = 0L
+            viewModelScope.launch {
+                runCatching { repository.setDirectThreadTyping(prevThread, false) }
+            }
+        }
+    }
+
+    fun startReply(message: ChatMessageUi) {
+        uiControl.update {
+            it.copy(
+                activeReplyTarget = ChatReplyTarget(
+                    messageId = message.id,
+                    senderName = if (message.isMine) "You" else message.senderName,
+                    snippet = message.previewSnippet
+                ),
+                editingMessageId = null
+            )
+        }
+    }
+
+    fun cancelReply() {
+        uiControl.update { it.copy(activeReplyTarget = null) }
+    }
+
+    fun startEditMessage(message: ChatMessageUi) {
+        val roomId = uiControl.value.activeRoomId ?: return
+        if (!ChatDomainUtils.canEditMessage(message.isMine, message.timestampMillis)) {
+            uiControl.update { it.copy(errorMessage = "Messages can only be edited within 10 minutes of sending.") }
+            return
+        }
+        val editableText = message.text
+        localPrefs?.setDraft(roomId, editableText)
+        uiControl.update {
+            it.copy(
+                editingMessageId = message.id,
+                activeReplyTarget = null,
+                pendingPhotoDataUri = null,
+                pendingWorkoutCardSummary = null,
+                draftsByRoom = it.draftsByRoom + (roomId to editableText)
+            )
+        }
+    }
+
+    fun cancelEdit() {
+        val roomId = uiControl.value.activeRoomId
+        if (roomId != null) {
+            localPrefs?.setDraft(roomId, "")
+        }
+        uiControl.update { state ->
+            state.copy(
+                editingMessageId = null,
+                draftsByRoom = if (roomId != null) state.draftsByRoom + (roomId to "") else state.draftsByRoom
+            )
+        }
+    }
+
+    fun attachGalleryPhoto(context: Context, uriString: String) {
+        viewModelScope.launch {
+            uiControl.update { it.copy(isCompressingPhoto = true, errorMessage = null) }
+            try {
+                val dataUri = ImageCompressionUtils.compressChatPhotoToDataUri(context, uriString)
+                if (dataUri == null) {
+                    uiControl.update {
+                        it.copy(
+                            isCompressingPhoto = false,
+                            errorMessage = "Could not process that image. Please try another photo."
+                        )
+                    }
+                } else {
+                    uiControl.update {
+                        it.copy(
+                            isCompressingPhoto = false,
+                            pendingPhotoDataUri = dataUri,
+                            editingMessageId = null
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                uiControl.update {
+                    it.copy(
+                        isCompressingPhoto = false,
+                        errorMessage = "Failed to load selected photo."
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPendingPhoto() {
+        uiControl.update { it.copy(pendingPhotoDataUri = null) }
+    }
+
+    fun toggleAttachTodayProgress() {
+        val summary = uiState.value.todayProgressCardSummary
+        uiControl.update { state ->
+            val next = if (state.pendingWorkoutCardSummary == null) summary else null
+            state.copy(pendingWorkoutCardSummary = next, editingMessageId = null)
+        }
+    }
+
+    fun clearPendingWorkoutCard() {
+        uiControl.update { it.copy(pendingWorkoutCardSummary = null) }
+    }
+
+    fun submitActiveMessage(onSuccess: () -> Unit = {}) {
+        val ctrl = uiControl.value
+        val roomId = ctrl.activeRoomId ?: return
+        if (ctrl.isSending) return
+        val draft = ctrl.draftsByRoom[roomId].orEmpty().trim()
+        val editMsgId = ctrl.editingMessageId
         val snapshot = uiState.value
+
+        if (editMsgId != null) {
+            if (draft.isEmpty()) return
+            viewModelScope.launch {
+                uiControl.update { it.copy(isSending = true, errorMessage = null) }
+                try {
+                    val result = if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+                        repository.editClubChatMessage(editMsgId, draft)
+                    } else {
+                        repository.editDirectMessage(roomId, editMsgId, draft)
+                    }
+                    result.onSuccess {
+                        localPrefs?.setDraft(roomId, "")
+                        uiControl.update {
+                            it.copy(
+                                editingMessageId = null,
+                                draftsByRoom = it.draftsByRoom + (roomId to "")
+                            )
+                        }
+                        onSuccess()
+                    }.onFailure { err ->
+                        uiControl.update {
+                            it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to edit message."))
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } finally {
+                    uiControl.update { it.copy(isSending = false) }
+                }
+            }
+            return
+        }
+
+        val photoData = ctrl.pendingPhotoDataUri
+        val workoutCard = ctrl.pendingWorkoutCardSummary
+        if (draft.isEmpty() && photoData.isNullOrBlank() && workoutCard.isNullOrBlank()) return
+
+        val reply = ctrl.activeReplyTarget
+        clearPreviousTypingIfNeeded()
+
         viewModelScope.launch {
             uiControl.update { it.copy(isSending = true, errorMessage = null) }
             try {
-                val result = repository.sendClubChatMessage(
-                    senderName = snapshot.currentUserName,
-                    senderStreakDays = snapshot.currentStreakDays,
-                    text = text
-                )
+                val result = if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+                    repository.sendClubChatMessage(
+                        senderName = snapshot.currentUserName,
+                        senderStreakDays = snapshot.currentStreakDays,
+                        text = draft,
+                        replyToId = reply?.messageId,
+                        replyToSender = reply?.senderName,
+                        replyToSnippet = reply?.snippet,
+                        imageData = photoData,
+                        workoutCardSummary = workoutCard
+                    )
+                } else {
+                    val partner = ctrl.activePartner ?: return@launch
+                    repository.sendDirectMessage(
+                        partnerUid = partner.userId,
+                        partnerName = partner.memberName,
+                        senderName = snapshot.currentUserName,
+                        text = draft,
+                        replyToId = reply?.messageId,
+                        replyToSender = reply?.senderName,
+                        replyToSnippet = reply?.snippet,
+                        imageData = photoData,
+                        workoutCardSummary = workoutCard
+                    )
+                }
+
                 result.onSuccess {
+                    localPrefs?.setDraft(roomId, "")
+                    val now = System.currentTimeMillis()
+                    if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+                        localPrefs?.setLoungeLastReadMillis(now)
+                    }
+                    uiControl.update {
+                        it.copy(
+                            draftsByRoom = it.draftsByRoom + (roomId to ""),
+                            activeReplyTarget = null,
+                            pendingPhotoDataUri = null,
+                            pendingWorkoutCardSummary = null,
+                            loungeLastReadMillis = if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) now else it.loungeLastReadMillis,
+                            dmReadOverrides = if (roomId != ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+                                it.dmReadOverrides + (roomId to now)
+                            } else it.dmReadOverrides
+                        )
+                    }
                     onSuccess()
                 }.onFailure { err ->
                     uiControl.update {
@@ -336,32 +1023,103 @@ class MemberChatViewModel(
         }
     }
 
-    fun sendDirectMessage(rawText: String, onSuccess: () -> Unit = {}) {
-        val partner = uiControl.value.activePartner ?: return
-        val text = rawText.trim()
-        if (text.isEmpty() || uiControl.value.isSending) return
-        val snapshot = uiState.value
+    fun toggleReaction(message: ChatMessageUi, emoji: String) {
+        val roomId = uiControl.value.activeRoomId ?: return
+        val nextEmoji = if (message.myReaction == emoji) null else emoji
         viewModelScope.launch {
-            uiControl.update { it.copy(isSending = true, errorMessage = null) }
-            try {
-                val result = repository.sendDirectMessage(
-                    partnerUid = partner.userId,
-                    partnerName = partner.memberName,
-                    senderName = snapshot.currentUserName,
-                    text = text
-                )
-                result.onSuccess {
-                    onSuccess()
-                }.onFailure { err ->
-                    uiControl.update {
-                        it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to send direct message."))
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                uiControl.update { it.copy(isSending = false) }
+            val result = if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+                repository.toggleClubChatReaction(message.id, nextEmoji)
+            } else {
+                repository.toggleDirectMessageReaction(roomId, message.id, nextEmoji)
             }
+            result.onFailure { err ->
+                uiControl.update {
+                    it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to update reaction."))
+                }
+            }
+        }
+    }
+
+    fun pinMessage(message: ChatMessageUi) {
+        val roomId = uiControl.value.activeRoomId ?: return
+        val senderLabel = if (message.isMine) uiState.value.currentUserName else message.senderName
+        val preview = "$senderLabel: ${message.previewSnippet}".take(180)
+        viewModelScope.launch {
+            val result = if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+                repository.pinClubChatMessage(message.id, preview, uiState.value.currentUserName)
+            } else {
+                repository.pinDirectMessage(roomId, message.id, preview)
+            }
+            result.onFailure { err ->
+                uiControl.update {
+                    it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to pin message."))
+                }
+            }
+        }
+    }
+
+    fun unpinActiveRoomMessage() {
+        val roomId = uiControl.value.activeRoomId ?: return
+        viewModelScope.launch {
+            val result = if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+                repository.pinClubChatMessage(null, null, null)
+            } else {
+                repository.pinDirectMessage(roomId, null, null)
+            }
+            result.onFailure { err ->
+                uiControl.update {
+                    it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to unpin message."))
+                }
+            }
+        }
+    }
+
+    fun toggleActiveRoomMuted() {
+        val roomId = uiControl.value.activeRoomId ?: return
+        val currentlyMuted = if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+            uiState.value.isLoungeMuted
+        } else {
+            uiState.value.activeDmMuted
+        }
+        viewModelScope.launch {
+            repository.setRoomMuted(roomId, !currentlyMuted).onFailure { err ->
+                uiControl.update {
+                    it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to update mute setting."))
+                }
+            }
+        }
+    }
+
+    fun toggleInRoomSearch() {
+        uiControl.update {
+            val nextVisible = !it.inRoomSearchVisible
+            it.copy(
+                inRoomSearchVisible = nextVisible,
+                inRoomSearchQuery = if (nextVisible) it.inRoomSearchQuery else "",
+                inRoomMatchCursor = 0
+            )
+        }
+    }
+
+    fun updateInRoomSearchQuery(query: String) {
+        uiControl.update { it.copy(inRoomSearchQuery = query, inRoomMatchCursor = 0) }
+    }
+
+    fun stepInRoomSearchMatch(delta: Int) {
+        val matches = uiState.value.inRoomMatchMessageIds
+        if (matches.isEmpty()) return
+        uiControl.update { state ->
+            val next = (state.inRoomMatchCursor + delta + matches.size) % matches.size
+            state.copy(inRoomMatchCursor = next)
+        }
+    }
+
+    fun deleteActiveRoomMessage(messageId: String) {
+        val roomId = uiControl.value.activeRoomId ?: return
+        if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+            deleteLoungeMessage(messageId)
+        } else {
+            deleteDirectMessage(messageId)
         }
     }
 
@@ -470,6 +1228,17 @@ class MemberChatViewModel(
                 uiControl.update { it.copy(isLoadingEarlierDirect = false) }
             }
         }
+    }
+
+    fun clearError() {
+        uiControl.update { it.copy(errorMessage = null) }
+    }
+
+    override fun onCleared() {
+        heartbeatJob?.cancel()
+        typingIdleJob?.cancel()
+        toastDismissJob?.cancel()
+        super.onCleared()
     }
 
     companion object {

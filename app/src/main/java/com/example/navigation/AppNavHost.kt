@@ -4,6 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import com.example.config.AppConfig
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -55,7 +63,11 @@ import com.example.features.attendance.QrAttendanceViewModel
 import com.example.features.auth.AuthViewModel
 import com.example.features.auth.LoginScreen
 import com.example.features.auth.RegisterScreen
-import com.example.features.chat.MemberChatScreen
+import com.example.features.chat.ChatDomainUtils
+import com.example.features.chat.ChatInAppNotificationToast
+import com.example.features.chat.ChatLocalPrefs
+import com.example.features.chat.ChatRoomScreen
+import com.example.features.chat.ChatsHubScreen
 import com.example.features.chat.MemberChatViewModel
 import com.example.features.leaderboard.LeaderboardScreen
 import com.example.features.leaderboard.LeaderboardViewModel
@@ -279,11 +291,13 @@ private fun AuthenticatedMemberNavShell(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in AppRoutes.bottomBarRoutes
     val appUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+    val chatPrefs = remember(appContext, uid) { ChatLocalPrefs(appContext, uid) }
 
     // Authenticated ViewModels strictly scoped to the verified Google user UID
     val homeViewModel: HomeDashboardViewModel = viewModel(
@@ -296,8 +310,29 @@ private fun AuthenticatedMemberNavShell(
     )
     val chatViewModel: MemberChatViewModel = viewModel(
         key = "chat_$uid",
-        factory = viewModelFactory { initializer { MemberChatViewModel(repository, uid) } }
+        factory = viewModelFactory { initializer { MemberChatViewModel(repository, uid, chatPrefs) } }
     )
+    val chatUiState by chatViewModel.uiState.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, chatViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> chatViewModel.setForegroundActive(true)
+                Lifecycle.Event.ON_STOP -> chatViewModel.setForegroundActive(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            chatViewModel.setForegroundActive(true)
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            chatViewModel.setForegroundActive(false)
+        }
+    }
+
     val qrAttendanceViewModel: QrAttendanceViewModel = viewModel(
         key = "qr_$uid",
         factory = viewModelFactory { initializer { QrAttendanceViewModel(repository, uid) } }
@@ -333,61 +368,113 @@ private fun AuthenticatedMemberNavShell(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        contentWindowInsets = if (showBottomBar) WindowInsets.statusBars else WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            AnimatedVisibility(
-                visible = showBottomBar,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(150))
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = if (showBottomBar) WindowInsets.statusBars else WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                AnimatedVisibility(
+                    visible = showBottomBar,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(150))
+                ) {
+                    MemberBottomBar(
+                        currentRoute = currentRoute,
+                        onNavigate = ::navigateToMemberTab,
+                        chatUnreadCount = chatUiState.totalUnreadCount
+                    )
+                }
+            }
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
+                startDestination = AppRoutes.ROUTE_MEMBER_HOME,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                enterTransition = { fadeIn(animationSpec = tween(220)) },
+                exitTransition = { fadeOut(animationSpec = tween(180)) }
             ) {
-                MemberBottomBar(
-                    currentRoute = currentRoute,
-                    onNavigate = ::navigateToMemberTab
-                )
-            }
-        }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
-            startDestination = AppRoutes.ROUTE_MEMBER_HOME,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            enterTransition = { fadeIn(animationSpec = tween(220)) },
-            exitTransition = { fadeOut(animationSpec = tween(180)) }
-        ) {
-            composable(AppRoutes.ROUTE_MEMBER_HOME) {
-                MemberHomeScreen(
-                    viewModel = homeViewModel,
-                    onNavigateToQrAttendance = { navController.navigate(AppRoutes.ROUTE_QR_ATTENDANCE) },
-                    onNavigateToMembership = { navController.navigate(AppRoutes.ROUTE_MY_MEMBERSHIP) },
-                    onNavigateToGoals = { navigateToMemberTab(AppRoutes.ROUTE_DAILY_GOALS) },
-                    onNavigateToLeaderboard = { navigateToMemberTab(AppRoutes.ROUTE_LEADERBOARD) },
-                    onNavigateToAnnouncements = { navController.navigate(AppRoutes.ROUTE_ANNOUNCEMENTS) },
-                    onNavigateToProfile = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_PROFILE) },
-                    updateState = appUpdateState,
-                    onNavigateToAppUpdates = { AppUpdateManager.openUpdateDialog() },
-                    onDismissUpdateBanner = { AppUpdateManager.dismissHomeBanner() }
-                )
-            }
+                composable(AppRoutes.ROUTE_MEMBER_HOME) {
+                    MemberHomeScreen(
+                        viewModel = homeViewModel,
+                        onNavigateToQrAttendance = { navController.navigate(AppRoutes.ROUTE_QR_ATTENDANCE) },
+                        onNavigateToMembership = { navController.navigate(AppRoutes.ROUTE_MY_MEMBERSHIP) },
+                        onNavigateToGoals = { navigateToMemberTab(AppRoutes.ROUTE_DAILY_GOALS) },
+                        onNavigateToLeaderboard = { navigateToMemberTab(AppRoutes.ROUTE_LEADERBOARD) },
+                        onNavigateToAnnouncements = { navController.navigate(AppRoutes.ROUTE_ANNOUNCEMENTS) },
+                        onNavigateToProfile = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_PROFILE) },
+                        updateState = appUpdateState,
+                        onNavigateToAppUpdates = { AppUpdateManager.openUpdateDialog() },
+                        onDismissUpdateBanner = { AppUpdateManager.dismissHomeBanner() }
+                    )
+                }
 
-            composable(AppRoutes.ROUTE_LEADERBOARD) {
-                LeaderboardScreen(viewModel = leaderboardViewModel)
-            }
+                composable(AppRoutes.ROUTE_LEADERBOARD) {
+                    LeaderboardScreen(viewModel = leaderboardViewModel)
+                }
 
-            composable(AppRoutes.ROUTE_MEMBER_CHAT) {
-                MemberChatScreen(viewModel = chatViewModel)
-            }
+                composable(AppRoutes.ROUTE_MEMBER_CHAT) {
+                    ChatsHubScreen(
+                        viewModel = chatViewModel,
+                        onOpenClubLounge = {
+                            chatViewModel.openClubLoungeRoom()
+                            navController.navigate(AppRoutes.ROUTE_CLUB_LOUNGE_ROOM) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenDirectThread = { thread ->
+                            chatViewModel.openDirectThreadFromRow(thread)
+                            navController.navigate(AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenNewDirectPartner = { member ->
+                            chatViewModel.openDirectThread(member)
+                            navController.navigate(AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
 
-            composable(AppRoutes.ROUTE_QR_ATTENDANCE) {
-                QrAttendanceScreen(
-                    viewModel = qrAttendanceViewModel,
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
+                composable(
+                    route = AppRoutes.ROUTE_CLUB_LOUNGE_ROOM,
+                    enterTransition = { slideInHorizontally(tween(240)) { it } + fadeIn(tween(200)) },
+                    popExitTransition = { slideOutHorizontally(tween(240)) { it } + fadeOut(tween(180)) }
+                ) {
+                    ChatRoomScreen(
+                        viewModel = chatViewModel,
+                        isClubLounge = true,
+                        onNavigateBack = {
+                            chatViewModel.closeActiveRoom()
+                            navController.popBackStack()
+                        }
+                    )
+                }
+
+                composable(
+                    route = AppRoutes.ROUTE_DIRECT_CHAT_ROOM,
+                    enterTransition = { slideInHorizontally(tween(240)) { it } + fadeIn(tween(200)) },
+                    popExitTransition = { slideOutHorizontally(tween(240)) { it } + fadeOut(tween(180)) }
+                ) {
+                    ChatRoomScreen(
+                        viewModel = chatViewModel,
+                        isClubLounge = false,
+                        onNavigateBack = {
+                            chatViewModel.closeActiveRoom()
+                            navController.popBackStack()
+                        }
+                    )
+                }
+
+                composable(AppRoutes.ROUTE_QR_ATTENDANCE) {
+                    QrAttendanceScreen(
+                        viewModel = qrAttendanceViewModel,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
 
             composable(AppRoutes.ROUTE_DAILY_GOALS) {
                 DailyGoalsScreen(viewModel = nutritionViewModel)
@@ -435,6 +522,42 @@ private fun AuthenticatedMemberNavShell(
             /* [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
             composable(AppRoutes.ROUTE_ADMIN_PORTAL) { ... }
             */
+            }
+        }
+
+        val activeToast = chatUiState.inAppToast
+        AnimatedVisibility(
+            visible = activeToast != null,
+            enter = slideInVertically(tween(220)) { -it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            if (activeToast != null) {
+                ChatInAppNotificationToast(
+                    toast = activeToast,
+                    onTap = {
+                        chatViewModel.dismissToast()
+                        val wasInRoom = currentRoute == AppRoutes.ROUTE_CLUB_LOUNGE_ROOM ||
+                            currentRoute == AppRoutes.ROUTE_DIRECT_CHAT_ROOM
+                        val targetRoute = if (activeToast.roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE) {
+                            chatViewModel.openClubLoungeRoom()
+                            AppRoutes.ROUTE_CLUB_LOUNGE_ROOM
+                        } else if (activeToast.partner != null) {
+                            chatViewModel.openDirectThread(activeToast.partner)
+                            AppRoutes.ROUTE_DIRECT_CHAT_ROOM
+                        } else {
+                            AppRoutes.ROUTE_MEMBER_CHAT
+                        }
+                        navController.navigate(targetRoute) {
+                            if (wasInRoom && currentRoute != null) {
+                                popUpTo(currentRoute) { inclusive = true }
+                            }
+                            launchSingleTop = true
+                        }
+                    },
+                    onDismiss = { chatViewModel.dismissToast() }
+                )
+            }
         }
     }
 

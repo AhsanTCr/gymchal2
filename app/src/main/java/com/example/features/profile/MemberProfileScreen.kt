@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -152,17 +153,19 @@ fun MemberProfileScreen(
         Toast.makeText(context, "Referral code copied", Toast.LENGTH_SHORT).show()
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
+        val horizontalPad = if (maxWidth < 360.dp) 14.dp else 18.dp
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Gradient Cover Banner + Centered Overlapping Avatar Ring Hero

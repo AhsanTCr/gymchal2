@@ -344,6 +344,8 @@ class MemberFirestoreRepository(
             if (lbSnap != null && lbSnap.exists()) {
                 val lbUpdates = buildMap<String, Any> {
                     put("memberName", normalizedName)
+                    if (normalizedHandle != null) put("handle", normalizedHandle)
+                    if (normalizedBio != null) put("bio", normalizedBio)
                     if (!avatarData.isNullOrBlank()) put("avatarData", avatarData)
                     put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp())
                 }
@@ -750,8 +752,13 @@ class MemberFirestoreRepository(
         dateLabel: String,
         servingsByFood: Map<String, Int>,
         allLogsMapForScore: Map<String, DailyFoodLogDoc>,
-        memberNameForLeaderboard: String
+        memberNameForLeaderboard: String,
+        waterGlasses: Int? = null,
+        proteinGoalGrams: Int = AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS
     ) {
+        val preservedWater = (waterGlasses?.toLong()
+            ?: allLogsMapForScore[dateKey]?.waterGlasses
+            ?: 0L).coerceIn(0L, 24L)
         if (isPausedGuestSession) {
             val (protein, calories, foodsCount) = NutritionAnalyticsEngine.calculateTotals(servingsByFood)
             val takenIds = servingsByFood.filterValues { it > 0 }.keys.sorted()
@@ -765,7 +772,8 @@ class MemberFirestoreRepository(
                 servingsByFood = servingsLongMap,
                 totalProteinGrams = protein.toLong(),
                 totalCalories = calories.toLong(),
-                foodsCount = foodsCount.toLong()
+                foodsCount = foodsCount.toLong(),
+                waterGlasses = preservedWater
             )
             guestFoodLogsFlow.update { current ->
                 (current.filterNot { it.dateKey == dateKey } + doc).sortedByDescending { it.dateKey }
@@ -787,7 +795,8 @@ class MemberFirestoreRepository(
             servingsByFood = servingsLongMap,
             totalProteinGrams = protein.toLong(),
             totalCalories = calories.toLong(),
-            foodsCount = foodsCount.toLong()
+            foodsCount = foodsCount.toLong(),
+            waterGlasses = preservedWater
         )
 
         val docRef = firestore.collection("users").document(uid)
@@ -804,7 +813,10 @@ class MemberFirestoreRepository(
 
         // Sync updated healthy habits score to public leaderboard
         val updatedMap = allLogsMapForScore.toMutableMap().apply { put(dateKey, doc) }
-        val newHabitsScore = NutritionAnalyticsEngine.calculateHealthyHabitsScore(updatedMap)
+        val newHabitsScore = NutritionAnalyticsEngine.calculateHealthyHabitsScore(
+            logsByDateKey = updatedMap,
+            goalGrams = proteinGoalGrams.coerceIn(40, 400)
+        )
         val lbRef = firestore.collection("leaderboard_stats").document(uid)
         val lbSnap = runCatching { lbRef.get().await() }.getOrNull()
         if (lbSnap != null && lbSnap.exists()) {
@@ -834,6 +846,59 @@ class MemberFirestoreRepository(
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.CREATE, lbRef.path) { auth }
             }
+        }
+    }
+
+    suspend fun saveDailyWaterGlasses(
+        dateKey: String,
+        dateLabel: String,
+        waterGlasses: Int,
+        currentTodayLog: DailyFoodLogDoc?
+    ) {
+        val clampedWater = waterGlasses.coerceIn(0, 24).toLong()
+        if (isPausedGuestSession) {
+            val base = currentTodayLog ?: DailyFoodLogDoc(
+                id = dateKey,
+                userId = AppConfig.PREVIEW_GUEST_UID,
+                dateKey = dateKey,
+                dateLabel = dateLabel
+            )
+            val updated = base.copy(waterGlasses = clampedWater)
+            guestFoodLogsFlow.update { current ->
+                (current.filterNot { it.dateKey == dateKey } + updated).sortedByDescending { it.dateKey }
+            }
+            return
+        }
+        val firestore = requireDb()
+        val uid = requireUserId()
+        val docRef = firestore.collection("users").document(uid)
+            .collection("food_logs").document(dateKey)
+
+        try {
+            val existsOnServer = currentTodayLog != null ||
+                (runCatching { docRef.get().await().exists() }.getOrDefault(false))
+            if (existsOnServer) {
+                docRef.update(
+                    mapOf(
+                        "waterGlasses" to clampedWater,
+                        "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val initialDoc = DailyFoodLogDoc(
+                    id = dateKey,
+                    userId = uid,
+                    dateKey = dateKey,
+                    dateLabel = dateLabel,
+                    waterGlasses = clampedWater
+                )
+                docRef.set(initialDoc.toWriteMap()).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path) { auth }
+            throw e
         }
     }
 
@@ -1191,11 +1256,17 @@ class MemberFirestoreRepository(
     suspend fun sendClubChatMessage(
         senderName: String,
         senderStreakDays: Int,
-        text: String
+        text: String,
+        replyToId: String? = null,
+        replyToSender: String? = null,
+        replyToSnippet: String? = null,
+        imageData: String? = null,
+        workoutCardSummary: String? = null
     ): Result<Unit> {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || trimmed.length > 500) {
-            return Result.failure(IllegalArgumentException("Message must be 1 to 500 characters."))
+        val hasAttachment = !imageData.isNullOrBlank() || !workoutCardSummary.isNullOrBlank()
+        if ((trimmed.isEmpty() && !hasAttachment) || trimmed.length > 500) {
+            return Result.failure(IllegalArgumentException("Message must be 1 to 500 characters or attach media."))
         }
         val path = DatabaseConfig.Collections.CLUB_CHAT_MESSAGES
         return try {
@@ -1208,7 +1279,12 @@ class MemberFirestoreRepository(
                 senderId = uid,
                 senderName = sanitizeChatDisplayName(senderName),
                 senderStreakDays = senderStreakDays.coerceIn(0, 3660).toLong(),
-                text = trimmed
+                text = trimmed,
+                replyToId = replyToId?.takeIf { it.isNotBlank() }?.take(128),
+                replyToSender = replyToSender?.takeIf { it.isNotBlank() }?.take(80),
+                replyToSnippet = replyToSnippet?.takeIf { it.isNotBlank() }?.take(160),
+                imageData = imageData?.takeIf { it.isNotBlank() },
+                workoutCardSummary = workoutCardSummary?.takeIf { it.isNotBlank() }?.take(220)
             ).toCreateMap(expiresAtDate)
             docRef.set(payload).await()
             Result.success(Unit)
@@ -1216,6 +1292,109 @@ class MemberFirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun editClubChatMessage(messageId: String, newText: String): Result<Unit> {
+        val trimmed = newText.trim()
+        if (trimmed.isEmpty() || trimmed.length > 500) {
+            return Result.failure(IllegalArgumentException("Edited text must be 1 to 500 characters."))
+        }
+        val path = "${DatabaseConfig.Collections.CLUB_CHAT_MESSAGES}/$messageId"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            firestore.collection(DatabaseConfig.Collections.CLUB_CHAT_MESSAGES)
+                .document(messageId)
+                .update(
+                    mapOf(
+                        "text" to trimmed,
+                        "editedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleClubChatReaction(messageId: String, emoji: String?): Result<Unit> {
+        val path = "${DatabaseConfig.Collections.CLUB_CHAT_MESSAGES}/$messageId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val docRef = firestore.collection(DatabaseConfig.Collections.CLUB_CHAT_MESSAGES).document(messageId)
+            val updateValue: Any = if (emoji.isNullOrBlank()) {
+                com.google.firebase.firestore.FieldValue.delete()
+            } else {
+                emoji.take(16)
+            }
+            docRef.update("reactions.$uid", updateValue).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    fun observeClubRoomMeta(): Flow<ClubRoomMetaDoc?> {
+        val path = "${DatabaseConfig.Collections.CLUB_ROOM_META}/lounge"
+        return flow {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
+                emit(null)
+                return@flow
+            }
+            requireUserId()
+            emitAll(
+                firestore.collection(DatabaseConfig.Collections.CLUB_ROOM_META)
+                    .document("lounge")
+                    .snapshots()
+                    .map { snap ->
+                        if (snap.exists()) {
+                            snap.toObject(ClubRoomMetaDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                        } else {
+                            null
+                        }
+                    }
+                    .handleSnapshotErrors(OperationType.GET, path, null)
+            )
+        }
+    }
+
+    suspend fun pinClubChatMessage(
+        messageId: String?,
+        previewText: String?,
+        pinnedByName: String?
+    ): Result<Unit> {
+        val path = "${DatabaseConfig.Collections.CLUB_ROOM_META}/lounge"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val docRef = firestore.collection(DatabaseConfig.Collections.CLUB_ROOM_META).document("lounge")
+            val payload = buildMap<String, Any> {
+                put("roomId", "lounge")
+                if (!messageId.isNullOrBlank()) {
+                    put("pinnedMessageId", messageId.take(128))
+                    put("pinnedPreviewText", (previewText ?: "Pinned message").take(200))
+                    put("pinnedByUid", uid)
+                    if (!pinnedByName.isNullOrBlank()) put("pinnedByName", sanitizeChatDisplayName(pinnedByName))
+                }
+                put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp())
+            }
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path) { auth }
             Result.failure(e)
         }
     }
@@ -1317,11 +1496,17 @@ class MemberFirestoreRepository(
         partnerUid: String,
         partnerName: String,
         senderName: String,
-        text: String
+        text: String,
+        replyToId: String? = null,
+        replyToSender: String? = null,
+        replyToSnippet: String? = null,
+        imageData: String? = null,
+        workoutCardSummary: String? = null
     ): Result<Unit> {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || trimmed.length > 500) {
-            return Result.failure(IllegalArgumentException("Message must be 1 to 500 characters."))
+        val hasAttachment = !imageData.isNullOrBlank() || !workoutCardSummary.isNullOrBlank()
+        if ((trimmed.isEmpty() && !hasAttachment) || trimmed.length > 500) {
+            return Result.failure(IllegalArgumentException("Message must be 1 to 500 characters or attach media."))
         }
         if (partnerUid.isBlank()) {
             return Result.failure(IllegalArgumentException("Invalid recipient."))
@@ -1342,25 +1527,53 @@ class MemberFirestoreRepository(
             val msgRef = threadRef.collection(DatabaseConfig.Collections.CHAT_MESSAGES).document(msgId)
             val expiresAtDate = Date(System.currentTimeMillis() + 90L * 24 * 60 * 60 * 1000)
 
-            val threadPayload = ChatThreadDoc(
-                participantUids = participants,
-                participantNames = mapOf(
-                    uid to safeSenderName,
-                    partnerUid to safePartnerName
-                ),
-                lastMessageText = trimmed.take(200),
-                lastSenderId = uid
-            ).toWriteMap()
+            val threadPreview = when {
+                trimmed.isNotEmpty() -> trimmed
+                !imageData.isNullOrBlank() -> "Photo"
+                else -> "Workout Progress"
+            }.take(200)
 
             val msgPayload = DirectChatMessageDoc(
                 participantUids = participants,
                 senderId = uid,
                 senderName = safeSenderName,
-                text = trimmed
+                text = trimmed,
+                replyToId = replyToId?.takeIf { it.isNotBlank() }?.take(128),
+                replyToSender = replyToSender?.takeIf { it.isNotBlank() }?.take(80),
+                replyToSnippet = replyToSnippet?.takeIf { it.isNotBlank() }?.take(160),
+                imageData = imageData?.takeIf { it.isNotBlank() },
+                workoutCardSummary = workoutCardSummary?.takeIf { it.isNotBlank() }?.take(220)
             ).toCreateMap(expiresAtDate)
 
+            val existingThread = runCatching { threadRef.get().await() }.getOrNull()
             firestore.batch().apply {
-                set(threadRef, threadPayload)
+                if (existingThread != null && existingThread.exists()) {
+                    update(
+                        threadRef,
+                        mapOf(
+                            "participantNames" to mapOf(
+                                uid to safeSenderName,
+                                partnerUid to safePartnerName
+                            ),
+                            "lastMessageText" to threadPreview,
+                            "lastSenderId" to uid,
+                            "lastReadAtByUser.$uid" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                            "typingByUser.$uid" to com.google.firebase.firestore.FieldValue.delete(),
+                            "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                        )
+                    )
+                } else {
+                    val threadPayload = ChatThreadDoc(
+                        participantUids = participants,
+                        participantNames = mapOf(
+                            uid to safeSenderName,
+                            partnerUid to safePartnerName
+                        ),
+                        lastMessageText = threadPreview,
+                        lastSenderId = uid
+                    ).toCreateMap(uid)
+                    set(threadRef, threadPayload)
+                }
                 set(msgRef, msgPayload)
             }.commit().await()
             Result.success(Unit)
@@ -1368,6 +1581,150 @@ class MemberFirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, basePath) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun editDirectMessage(
+        threadId: String,
+        messageId: String,
+        newText: String
+    ): Result<Unit> {
+        val trimmed = newText.trim()
+        if (trimmed.isEmpty() || trimmed.length > 500) {
+            return Result.failure(IllegalArgumentException("Edited text must be 1 to 500 characters."))
+        }
+        val path = "${DatabaseConfig.Collections.CHAT_THREADS}/$threadId/${DatabaseConfig.Collections.CHAT_MESSAGES}/$messageId"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            firestore.collection(DatabaseConfig.Collections.CHAT_THREADS)
+                .document(threadId)
+                .collection(DatabaseConfig.Collections.CHAT_MESSAGES)
+                .document(messageId)
+                .update(
+                    mapOf(
+                        "text" to trimmed,
+                        "editedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleDirectMessageReaction(
+        threadId: String,
+        messageId: String,
+        emoji: String?
+    ): Result<Unit> {
+        val path = "${DatabaseConfig.Collections.CHAT_THREADS}/$threadId/${DatabaseConfig.Collections.CHAT_MESSAGES}/$messageId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val docRef = firestore.collection(DatabaseConfig.Collections.CHAT_THREADS)
+                .document(threadId)
+                .collection(DatabaseConfig.Collections.CHAT_MESSAGES)
+                .document(messageId)
+            val updateValue: Any = if (emoji.isNullOrBlank()) {
+                com.google.firebase.firestore.FieldValue.delete()
+            } else {
+                emoji.take(16)
+            }
+            docRef.update("reactions.$uid", updateValue).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markDirectThreadRead(threadId: String): Result<Unit> {
+        if (isPausedGuestSession) return Result.success(Unit)
+        val path = "${DatabaseConfig.Collections.CHAT_THREADS}/$threadId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            firestore.collection(DatabaseConfig.Collections.CHAT_THREADS)
+                .document(threadId)
+                .update("lastReadAtByUser.$uid", com.google.firebase.firestore.FieldValue.serverTimestamp())
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if ((e as? FirebaseFirestoreException)?.code != FirebaseFirestoreException.Code.NOT_FOUND) {
+                handleFirestoreError(e, OperationType.UPDATE, path) { auth }
+            }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setDirectThreadTyping(threadId: String, isTyping: Boolean): Result<Unit> {
+        if (isPausedGuestSession) return Result.success(Unit)
+        val path = "${DatabaseConfig.Collections.CHAT_THREADS}/$threadId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val value: Any = if (isTyping) {
+                com.google.firebase.firestore.FieldValue.serverTimestamp()
+            } else {
+                com.google.firebase.firestore.FieldValue.delete()
+            }
+            firestore.collection(DatabaseConfig.Collections.CHAT_THREADS)
+                .document(threadId)
+                .update("typingByUser.$uid", value)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Silently ignore NOT_FOUND before first message is sent in a new DM
+            if ((e as? FirebaseFirestoreException)?.code != FirebaseFirestoreException.Code.NOT_FOUND) {
+                handleFirestoreError(e, OperationType.UPDATE, path) { auth }
+            }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun pinDirectMessage(
+        threadId: String,
+        messageId: String?,
+        previewText: String?
+    ): Result<Unit> {
+        val path = "${DatabaseConfig.Collections.CHAT_THREADS}/$threadId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val updates: Map<String, Any?> = if (!messageId.isNullOrBlank()) {
+                mapOf(
+                    "pinnedMessageId" to messageId.take(128),
+                    "pinnedPreviewText" to (previewText ?: "Pinned message").take(200),
+                    "pinnedByUid" to uid
+                )
+            } else {
+                mapOf(
+                    "pinnedMessageId" to null,
+                    "pinnedPreviewText" to null,
+                    "pinnedByUid" to null
+                )
+            }
+            firestore.collection(DatabaseConfig.Collections.CHAT_THREADS)
+                .document(threadId)
+                .update(updates)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path) { auth }
             Result.failure(e)
         }
     }
@@ -1388,6 +1745,91 @@ class MemberFirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    // --- Presence & Muted Chat Rooms ---
+
+    fun observePresenceList(): Flow<List<MemberPresenceDoc>> {
+        val path = DatabaseConfig.Collections.PRESENCE
+        return flow {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
+                emit(emptyList())
+                return@flow
+            }
+            requireUserId()
+            emitAll(
+                firestore.collection(path)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(MemberPresenceDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    }
+                    .handleSnapshotErrors(OperationType.LIST, path, null)
+            )
+        }
+    }
+
+    suspend fun updatePresenceHeartbeat(isOnline: Boolean, activeRoomId: String? = null): Result<Unit> {
+        if (isPausedGuestSession) return Result.success(Unit)
+        val firestore = db ?: return Result.success(Unit)
+        val uid = auth?.currentUser?.uid ?: return Result.success(Unit)
+        val path = "${DatabaseConfig.Collections.PRESENCE}/$uid"
+        return try {
+            val docRef = firestore.collection(DatabaseConfig.Collections.PRESENCE).document(uid)
+            val payload = MemberPresenceDoc(
+                userId = uid,
+                isOnline = isOnline,
+                activeRoomId = activeRoomId
+            ).toWriteMap()
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setRoomMuted(roomId: String, muted: Boolean): Result<Unit> {
+        val cleanRoomId = roomId.trim().take(128)
+        if (cleanRoomId.isBlank()) return Result.success(Unit)
+        if (isPausedGuestSession) {
+            val current = guestSettingsFlow.value ?: MemberSettingsDoc(userId = AppConfig.PREVIEW_GUEST_UID)
+            val next = if (muted) {
+                (current.mutedRoomIds + cleanRoomId).distinct().take(100)
+            } else {
+                current.mutedRoomIds.filterNot { it == cleanRoomId }
+            }
+            guestSettingsFlow.value = current.copy(mutedRoomIds = next)
+            return Result.success(Unit)
+        }
+        val uid = requireUserId()
+        val path = "users/$uid/settings/notifications"
+        return try {
+            val firestore = requireDb()
+            val settingsRef = firestore.collection("users").document(uid)
+                .collection("settings").document("notifications")
+            val snap = runCatching { settingsRef.get().await() }.getOrNull()
+            val current = if (snap != null && snap.exists()) {
+                snap.toObject(MemberSettingsDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?: MemberSettingsDoc(userId = uid)
+            } else {
+                MemberSettingsDoc(userId = uid)
+            }
+            val nextMuted = if (muted) {
+                (current.mutedRoomIds + cleanRoomId).distinct().take(100)
+            } else {
+                current.mutedRoomIds.filterNot { it == cleanRoomId }
+            }
+            settingsRef.set(current.copy(userId = uid, mutedRoomIds = nextMuted).toWriteMap()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path) { auth }
             Result.failure(e)
         }
     }

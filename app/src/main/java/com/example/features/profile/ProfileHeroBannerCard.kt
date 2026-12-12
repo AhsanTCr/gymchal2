@@ -1,6 +1,7 @@
 package com.example.features.profile
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -26,10 +27,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
@@ -46,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +64,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -72,6 +78,7 @@ import com.example.models.MemberProfile
 import com.example.ui.components.MemberAvatar
 import com.example.ui.components.RoleBadge
 import com.example.ui.theme.LocalGymSemanticColors
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -89,7 +96,15 @@ fun ProfileHeroBannerCard(
     onDismissStatus: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val haptic = LocalHapticFeedback.current
     var showProfileMenu by remember { mutableStateOf(false) }
+    var referralCopiedRecently by remember { mutableStateOf(false) }
+    LaunchedEffect(referralCopiedRecently) {
+        if (referralCopiedRecently) {
+            delay(1600L)
+            referralCopiedRecently = false
+        }
+    }
 
     val ambientTransition = rememberInfiniteTransition(label = "hero_ambient")
     val haloAngle by ambientTransition.animateFloat(
@@ -245,6 +260,7 @@ fun ProfileHeroBannerCard(
                                     leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
                                     onClick = {
                                         showProfileMenu = false
+                                        referralCopiedRecently = true
                                         onCopyReferral()
                                     },
                                     modifier = Modifier.testTag("profile_menu_copy_referral")
@@ -327,6 +343,7 @@ fun ProfileHeroBannerCard(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
                             border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                            shadowElevation = 4.dp,
                             modifier = Modifier.size(32.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -344,7 +361,7 @@ fun ProfileHeroBannerCard(
                 // Name + Optional @handle + Role/Code chips
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
                         text = member.fullName,
@@ -355,9 +372,10 @@ fun ProfileHeroBannerCard(
                         textAlign = TextAlign.Center
                     )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         if (member.handle.isNotBlank()) {
                             Surface(
@@ -368,16 +386,29 @@ fun ProfileHeroBannerCard(
                                     text = "@${member.handle}",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .widthIn(max = 200.dp)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
                         }
                         RoleBadge(role = member.role)
-                        Text(
-                            text = member.memberCode,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = member.memberCode,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
 
                     if (member.bio.isNotBlank()) {
@@ -404,12 +435,28 @@ fun ProfileHeroBannerCard(
                         HeroDetailPill(icon = Icons.Rounded.Phone, label = member.phone)
                     }
                     if (referralCode.isNotBlank()) {
+                        val refContainer by animateColorAsState(
+                            targetValue = if (referralCopiedRecently) semantic.activeGreenContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            animationSpec = tween(220),
+                            label = "referral_pill_bg"
+                        )
+                        val refBorder by animateColorAsState(
+                            targetValue = if (referralCopiedRecently) semantic.activeGreen.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
+                            animationSpec = tween(220),
+                            label = "referral_pill_border"
+                        )
                         Surface(
-                            onClick = onCopyReferral,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                referralCopiedRecently = true
+                                onCopyReferral()
+                            },
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.testTag("profile_referral_pill")
+                            color = refContainer,
+                            border = BorderStroke(1.dp, refBorder),
+                            modifier = Modifier
+                                .widthIn(max = 260.dp)
+                                .testTag("profile_referral_pill")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -417,15 +464,17 @@ fun ProfileHeroBannerCard(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
+                                    imageVector = if (referralCopiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                                     contentDescription = "Copy referral code",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "$referralCode • ${member.stats.referralsCount}",
+                                    text = if (referralCopiedRecently) "Copied $referralCode" else "$referralCode • ${member.stats.referralsCount}",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -482,7 +531,8 @@ private fun HeroDetailPill(
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.widthIn(max = 260.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),

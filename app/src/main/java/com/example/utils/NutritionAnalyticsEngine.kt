@@ -115,6 +115,10 @@ object NutritionAnalyticsEngine {
         return results
     }
 
+    fun countLoggedFoodDays(logsByDateKey: Map<String, DailyFoodLogDoc>): Int {
+        return logsByDateKey.values.count { it.foodsCount > 0L || it.totalProteinGrams > 0L }
+    }
+
     fun buildChartPoints(
         period: NutritionChartPeriod,
         logsByDateKey: Map<String, DailyFoodLogDoc>,
@@ -128,36 +132,40 @@ object NutritionAnalyticsEngine {
                 val totalLogged = todayLog?.totalProteinGrams?.toInt() ?: 0
                 if (totalLogged <= 0) {
                     listOf(
-                        NutritionChartPoint("8AM", 0, goalGrams, DataSourceType.MISSING),
-                        NutritionChartPoint("12PM", 0, goalGrams, DataSourceType.MISSING),
-                        NutritionChartPoint("4PM", 0, goalGrams, DataSourceType.MISSING),
-                        NutritionChartPoint("8PM", 0, goalGrams, DataSourceType.MISSING)
+                        NutritionChartPoint("8AM", 0, goalGrams, DataSourceType.MISSING, "Today • 8:00 AM"),
+                        NutritionChartPoint("12PM", 0, goalGrams, DataSourceType.MISSING, "Today • 12:00 PM"),
+                        NutritionChartPoint("4PM", 0, goalGrams, DataSourceType.MISSING, "Today • 4:00 PM"),
+                        NutritionChartPoint("Now", 0, goalGrams, DataSourceType.MISSING, "Today • Current")
                     )
                 } else {
-                    // Cumulative breakdown across day checkpoints based on actual logged food count
                     val q1 = (totalLogged * 0.25f).roundToInt()
                     val q2 = (totalLogged * 0.55f).roundToInt()
                     val q3 = (totalLogged * 0.80f).roundToInt()
                     listOf(
-                        NutritionChartPoint("8AM", q1, goalGrams, DataSourceType.LOGGED),
-                        NutritionChartPoint("12PM", q2, goalGrams, DataSourceType.LOGGED),
-                        NutritionChartPoint("4PM", q3, goalGrams, DataSourceType.LOGGED),
-                        NutritionChartPoint("Now", totalLogged, goalGrams, DataSourceType.LOGGED)
+                        NutritionChartPoint("8AM", q1, goalGrams, DataSourceType.LOGGED, "Today • 8:00 AM"),
+                        NutritionChartPoint("12PM", q2, goalGrams, DataSourceType.LOGGED, "Today • 12:00 PM"),
+                        NutritionChartPoint("4PM", q3, goalGrams, DataSourceType.LOGGED, "Today • 4:00 PM"),
+                        NutritionChartPoint("Now", totalLogged, goalGrams, DataSourceType.LOGGED, "Today • Current")
                     )
                 }
             }
             NutritionChartPeriod.WEEKLY -> {
-                val dayKeys = (6 downTo 0).map { offset ->
+                val daySpecs = (6 downTo 0).map { offset ->
                     val cal = (todayCalendar.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -offset) }
-                    dateKeyFormat.format(cal.time) to if (offset == 0) "Today" else shortWeekdayFormat.format(cal.time)
+                    val key = dateKeyFormat.format(cal.time)
+                    val axisLabel = if (offset == 0) "Today" else shortWeekdayFormat.format(cal.time)
+                    val detail = if (offset == 0) "Today • ${displayLabelFormat.format(cal.time)}"
+                    else "${shortWeekdayFormat.format(cal.time)} • ${displayLabelFormat.format(cal.time)}"
+                    Triple(key, axisLabel, detail)
                 }
-                val resolved = resolveDailySeriesWithMissingRules(dayKeys.map { it.first }, logsByDateKey, goalGrams)
+                val resolved = resolveDailySeriesWithMissingRules(daySpecs.map { it.first }, logsByDateKey, goalGrams)
                 resolved.mapIndexed { idx, (_, grams, source) ->
                     NutritionChartPoint(
-                        label = dayKeys[idx].second,
+                        label = daySpecs[idx].second,
                         proteinGrams = grams,
                         goalGrams = goalGrams,
-                        source = source
+                        source = source,
+                        detailLabel = daySpecs[idx].third
                     )
                 }
             }
@@ -171,7 +179,7 @@ object NutritionAnalyticsEngine {
                     val slice = resolved.subList(weekIdx * 7, (weekIdx + 1) * 7)
                     val trackedOrEstimated = slice.filter { it.third != DataSourceType.MISSING }
                     if (trackedOrEstimated.isEmpty()) {
-                        NutritionChartPoint("Wk ${weekIdx + 1}", 0, goalGrams, DataSourceType.MISSING)
+                        NutritionChartPoint("Wk ${weekIdx + 1}", 0, goalGrams, DataSourceType.MISSING, "Week ${weekIdx + 1} avg")
                     } else {
                         val avg = trackedOrEstimated.map { it.second }.average().roundToInt()
                         val source = if (slice.all { it.third == DataSourceType.LOGGED }) {
@@ -181,7 +189,7 @@ object NutritionAnalyticsEngine {
                         } else {
                             DataSourceType.LOGGED
                         }
-                        NutritionChartPoint("Wk ${weekIdx + 1}", avg, goalGrams, source)
+                        NutritionChartPoint("Wk ${weekIdx + 1}", avg, goalGrams, source, "Week ${weekIdx + 1} avg")
                     }
                 }
             }

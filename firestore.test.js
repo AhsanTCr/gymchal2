@@ -463,7 +463,7 @@ test("Phase 3 Admin permissions: Verified admin can verify payments, query colle
   await assertSucceeds(aliceDb.collection("notifications_broadcast").get());
 });
 
-test("Member Chat: Club Lounge enforces zero-avatar schema, 500-char limit, TTL expiresAt, and owner-only delete", async () => {
+test("Member Chat: Club Lounge enforces schema, media bounds, reactions, 10-min edit window, and owner-only delete", async () => {
   const unauthDb = getDb(testEnv.unauthenticatedContext());
   const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID));
   const bobDb = getDb(testEnv.authenticatedContext(BOB_UID));
@@ -471,7 +471,7 @@ test("Member Chat: Club Lounge enforces zero-avatar schema, 500-char limit, TTL 
 
   await assertFails(unauthDb.collection("club_chat_messages").get());
 
-  // Avatar duplication or past expiresAt must be rejected
+  // Avatar duplication, oversized imageData, or past expiresAt must be rejected
   await assertFails(
     aliceDb.collection("club_chat_messages").doc("msg_bad_avatar").set({
       senderId: ALICE_UID,
@@ -479,6 +479,17 @@ test("Member Chat: Club Lounge enforces zero-avatar schema, 500-char limit, TTL 
       senderStreakDays: 4,
       avatarData: "data:image/jpeg;base64,abc",
       text: "Hello!",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_bad_image").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 4,
+      text: "",
+      imageData: "data:image/jpeg;base64," + "x".repeat(126000),
       createdAt: serverTimestamp(),
       expiresAt: futureExpiry,
     })
@@ -494,13 +505,30 @@ test("Member Chat: Club Lounge enforces zero-avatar schema, 500-char limit, TTL 
     })
   );
 
-  // Valid Club Lounge message succeeds
+  // Valid rich Club Lounge message with quote & workout summary succeeds
   await assertSucceeds(
     aliceDb.collection("club_chat_messages").doc("msg_1").set({
       senderId: ALICE_UID,
       senderName: "Alice Vance",
       senderStreakDays: 4,
       text: "Just checked in!",
+      replyToId: "msg_prev",
+      replyToSender: "Bob Stone",
+      replyToSnippet: "See you at 7!",
+      workoutCardSummary: "4d streak • Checked in today • 90% protein",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+
+  // Photo-only message (empty text allowed only when imageData present) succeeds
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_photo").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 4,
+      text: "",
+      imageData: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
       createdAt: serverTimestamp(),
       expiresAt: futureExpiry,
     })
@@ -511,13 +539,76 @@ test("Member Chat: Club Lounge enforces zero-avatar schema, 500-char limit, TTL 
     bobDb.collection("club_chat_messages").orderBy("createdAt", "asc").limitToLast(60).get()
   );
 
-  // Update is forbidden; Bob cannot delete Alice's message; Alice can delete her own
-  await assertFails(aliceDb.collection("club_chat_messages").doc("msg_1").update({ text: "Edited" }));
+  // Reactions: Alice & Bob can each set only their own reaction UID key
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_1").update({
+      [`reactions.${ALICE_UID}`]: "🔥",
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("club_chat_messages").doc("msg_1").update({
+      [`reactions.${BOB_UID}`]: "💪",
+    })
+  );
+  // Bob cannot overwrite Alice's reaction
+  await assertFails(
+    bobDb.collection("club_chat_messages").doc("msg_1").update({
+      [`reactions.${ALICE_UID}`]: "😂",
+    })
+  );
+
+  // Edit: missing editedAt fails; Bob cannot edit Alice's message; Alice can edit within 10 minutes
+  await assertFails(aliceDb.collection("club_chat_messages").doc("msg_1").update({ text: "Edited without ts" }));
+  await assertFails(
+    bobDb.collection("club_chat_messages").doc("msg_1").update({
+      text: "Hijacked",
+      editedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_1").update({
+      text: "Just checked in at Main Floor!",
+      editedAt: serverTimestamp(),
+    })
+  );
+
+  // Old message (> 10 minutes ago) cannot be edited by sender
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const oldTime = new Date(Date.now() - 12 * 60 * 1000);
+    await getDb(context).collection("club_chat_messages").doc("msg_old").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 4,
+      text: "Old message",
+      createdAt: oldTime,
+      expiresAt: futureExpiry,
+    });
+  });
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_old").update({
+      text: "Too late edit",
+      editedAt: serverTimestamp(),
+    })
+  );
+
+  // Shared Club Lounge pin metadata succeeds for members
+  await assertSucceeds(
+    bobDb.collection("club_room_meta").doc("lounge").set({
+      roomId: "lounge",
+      pinnedMessageId: "msg_1",
+      pinnedPreviewText: "Just checked in at Main Floor!",
+      pinnedByUid: BOB_UID,
+      pinnedByName: "Bob Stone",
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Bob cannot delete Alice's message; Alice can delete her own
   await assertFails(bobDb.collection("club_chat_messages").doc("msg_1").delete());
   await assertSucceeds(aliceDb.collection("club_chat_messages").doc("msg_1").delete());
 });
 
-test("Member Chat: 1-on-1 Direct Messages enforce participant isolation and deterministic thread ID", async () => {
+test("Member Chat: 1-on-1 Direct Messages enforce participant isolation, read ticks, typing, pins, reactions & edits", async () => {
   const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID));
   const bobDb = getDb(testEnv.authenticatedContext(BOB_UID));
   const charlieDb = getDb(testEnv.authenticatedContext("charlie_789"));
@@ -530,6 +621,7 @@ test("Member Chat: 1-on-1 Direct Messages enforce participant isolation and dete
       participantNames: { [ALICE_UID]: "Alice Vance", [BOB_UID]: "Bob Stone" },
       lastMessageText: "Leg day at 6pm?",
       lastSenderId: ALICE_UID,
+      lastReadAtByUser: { [ALICE_UID]: serverTimestamp() },
       updatedAt: serverTimestamp(),
     })
   );
@@ -551,6 +643,42 @@ test("Member Chat: 1-on-1 Direct Messages enforce participant isolation and dete
     bobDb.collection("chat_threads").doc(threadId).collection("messages").orderBy("createdAt", "asc").limitToLast(60).get()
   );
 
+  // Bob can update ONLY his own read cursor and typing flag
+  await assertSucceeds(
+    bobDb.collection("chat_threads").doc(threadId).update({
+      [`lastReadAtByUser.${BOB_UID}`]: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("chat_threads").doc(threadId).update({
+      [`lastReadAtByUser.${ALICE_UID}`]: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("chat_threads").doc(threadId).update({
+      [`typingByUser.${BOB_UID}`]: serverTimestamp(),
+    })
+  );
+  // Pin & reaction & 10-min edit
+  await assertSucceeds(
+    bobDb.collection("chat_threads").doc(threadId).update({
+      pinnedMessageId: "dm_1",
+      pinnedPreviewText: "Leg day at 6pm?",
+      pinnedByUid: BOB_UID,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("chat_threads").doc(threadId).collection("messages").doc("dm_1").update({
+      [`reactions.${BOB_UID}`]: "👍",
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chat_threads").doc(threadId).collection("messages").doc("dm_1").update({
+      text: "Leg day at 6:30pm?",
+      editedAt: serverTimestamp(),
+    })
+  );
+
   // Non-participant Charlie cannot read, list, or write to Alice-Bob thread
   await assertFails(charlieDb.collection("chat_threads").doc(threadId).get());
   await assertFails(charlieDb.collection("chat_threads").doc(threadId).collection("messages").get());
@@ -566,4 +694,124 @@ test("Member Chat: 1-on-1 Direct Messages enforce participant isolation and dete
   );
 });
 
+test("Member Presence & Muted Chat Rooms: owner-only writes, signed-in presence reads, and bounded lists", async () => {
+  const unauthDb = getDb(testEnv.unauthenticatedContext());
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID));
 
+  await assertFails(unauthDb.collection("presence").get());
+
+  await assertSucceeds(
+    aliceDb.collection("presence").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      isOnline: true,
+      activeRoomId: "lounge",
+      lastActiveAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(bobDb.collection("presence").get());
+  await assertFails(
+    bobDb.collection("presence").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      isOnline: false,
+      lastActiveAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // MemberSettings supports mutedRoomIds list within bounds
+  const settingsDoc = aliceDb.collection("users").doc(ALICE_UID).collection("settings").doc("notifications");
+  await assertSucceeds(
+    settingsDoc.set({
+      userId: ALICE_UID,
+      attendanceReminders: true,
+      nutritionGoalReminders: true,
+      membershipExpiryAlerts: true,
+      gymAnnouncements: true,
+      leaderboardUpdates: false,
+      mutedRoomIds: ["lounge"],
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test("Nutrition overhaul: food_logs waterGlasses and custom member nutrition targets validate bounds", async () => {
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID));
+  const foodDoc = aliceDb.collection("users").doc(ALICE_UID).collection("food_logs").doc("2026-12-12");
+
+  // Water-only day create succeeds with foodsCount=0 and valid waterGlasses
+  await assertSucceeds(
+    foodDoc.set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-12",
+      dateLabel: "Dec 12, 2026",
+      takenFoodIds: [],
+      servingsByFood: {},
+      totalProteinGrams: 0,
+      totalCalories: 0,
+      foodsCount: 0,
+      waterGlasses: 5,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Partial update of waterGlasses + foods succeeds
+  await assertSucceeds(
+    foodDoc.update({
+      takenFoodIds: ["f_eggs"],
+      servingsByFood: { f_eggs: 2 },
+      totalProteinGrams: 36,
+      totalCalories: 420,
+      foodsCount: 1,
+      waterGlasses: 8,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Out-of-bounds waterGlasses (<0 or >24) must fail
+  await assertFails(foodDoc.update({ waterGlasses: 25, updatedAt: serverTimestamp() }));
+  await assertFails(foodDoc.update({ waterGlasses: -1, updatedAt: serverTimestamp() }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("food_logs").doc("2026-12-12").get());
+
+  // Custom nutrition targets inside MemberSettings
+  const settingsDoc = aliceDb.collection("users").doc(ALICE_UID).collection("settings").doc("notifications");
+  await assertSucceeds(
+    settingsDoc.set({
+      userId: ALICE_UID,
+      attendanceReminders: true,
+      nutritionGoalReminders: true,
+      membershipExpiryAlerts: true,
+      gymAnnouncements: true,
+      leaderboardUpdates: false,
+      morningFuelEnabled: true,
+      postWorkoutProteinEnabled: true,
+      eveningCheckInEnabled: false,
+      proteinGoalGrams: 180,
+      dailyFoodTarget: 6,
+      waterGoalGlasses: 10,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Out-of-bounds nutrition targets must be rejected
+  await assertFails(
+    settingsDoc.update({
+      proteinGoalGrams: 450,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    settingsDoc.update({
+      dailyFoodTarget: 15,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    settingsDoc.update({
+      waterGoalGlasses: 2,
+      updatedAt: serverTimestamp(),
+    })
+  );
+});

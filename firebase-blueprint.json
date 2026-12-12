@@ -105,13 +105,14 @@
         "totalProteinGrams": { "type": "integer" },
         "totalCalories": { "type": "integer" },
         "foodsCount": { "type": "integer" },
+        "waterGlasses": { "type": "integer", "description": "Optional daily water glasses logged (0-24)" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "dateKey", "dateLabel", "takenFoodIds", "totalProteinGrams", "totalCalories", "foodsCount", "updatedAt"]
     },
     "MemberSettings": {
       "title": "MemberSettings",
-      "description": "Member notification and nutrition reminder preferences.",
+      "description": "Member notification, nutrition reminder, and custom daily fuel target preferences.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -123,6 +124,10 @@
         "morningFuelEnabled": { "type": "boolean" },
         "postWorkoutProteinEnabled": { "type": "boolean" },
         "eveningCheckInEnabled": { "type": "boolean" },
+        "proteinGoalGrams": { "type": "integer" },
+        "dailyFoodTarget": { "type": "integer" },
+        "waterGoalGlasses": { "type": "integer" },
+        "mutedRoomIds": { "type": "array", "description": "Optional list of muted chat room IDs" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "attendanceReminders", "nutritionGoalReminders", "membershipExpiryAlerts", "gymAnnouncements", "leaderboardUpdates", "updatedAt"]
@@ -134,6 +139,8 @@
       "properties": {
         "userId": { "type": "string" },
         "memberName": { "type": "string" },
+        "handle": { "type": "string", "description": "Optional public athlete @handle" },
+        "bio": { "type": "string", "description": "Optional short public athlete motto or bio" },
         "avatarData": { "type": "string" },
         "currentStreakDays": { "type": "integer" },
         "longestStreakDays": { "type": "integer" },
@@ -305,44 +312,90 @@
     },
     "ClubChatMessage": {
       "title": "ClubChatMessage",
-      "description": "Lean Club Lounge chat message without duplicated avatar payloads, supporting TTL expiration.",
+      "description": "Rich Club Lounge message with quoted replies, compressed photo, workout card, reactions, edit timestamp, and 30D TTL.",
       "type": "object",
       "properties": {
         "senderId": { "type": "string" },
         "senderName": { "type": "string" },
         "senderStreakDays": { "type": "integer" },
         "text": { "type": "string" },
+        "replyToId": { "type": "string" },
+        "replyToSender": { "type": "string" },
+        "replyToSnippet": { "type": "string" },
+        "imageData": { "type": "string", "description": "Optional compressed <= 90KB JPEG base64 data URI" },
+        "workoutCardSummary": { "type": "string", "description": "Optional compact today's progress summary snapshot" },
+        "reactions": { "type": "object", "description": "Map of reacting member UID to single emoji" },
+        "editedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "expiresAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "senderName", "senderStreakDays", "text", "createdAt", "expiresAt"]
     },
+    "ClubRoomMeta": {
+      "title": "ClubRoomMeta",
+      "description": "Shared room metadata (such as pinned message banner) for Club Lounge.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "pinnedMessageId": { "type": "string" },
+        "pinnedPreviewText": { "type": "string" },
+        "pinnedByUid": { "type": "string" },
+        "pinnedByName": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "updatedAt"]
+    },
     "ChatThread": {
       "title": "ChatThread",
-      "description": "1-on-1 direct message thread metadata scoped to two participant UIDs.",
+      "description": "1-on-1 direct message thread metadata with read cursors, typing indicator, and pinned banner.",
       "type": "object",
       "properties": {
         "participantUids": { "type": "array" },
         "participantNames": { "type": "object" },
         "lastMessageText": { "type": "string" },
         "lastSenderId": { "type": "string" },
+        "lastReadAtByUser": { "type": "object" },
+        "typingByUser": { "type": "object" },
+        "pinnedMessageId": { "type": "string" },
+        "pinnedPreviewText": { "type": "string" },
+        "pinnedByUid": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["participantUids", "participantNames", "lastMessageText", "lastSenderId", "updatedAt"]
     },
     "DirectChatMessage": {
       "title": "DirectChatMessage",
-      "description": "Lean 1-on-1 direct message with denormalized participantUids and TTL expiration.",
+      "description": "Rich 1-on-1 direct message with quoted replies, compressed photo, workout card, reactions, edit timestamp, and 90D TTL.",
       "type": "object",
       "properties": {
         "participantUids": { "type": "array" },
         "senderId": { "type": "string" },
         "senderName": { "type": "string" },
         "text": { "type": "string" },
+        "replyToId": { "type": "string" },
+        "replyToSender": { "type": "string" },
+        "replyToSnippet": { "type": "string" },
+        "imageData": { "type": "string", "description": "Optional compressed <= 90KB JPEG base64 data URI" },
+        "workoutCardSummary": { "type": "string", "description": "Optional compact today's progress summary snapshot" },
+        "reactions": { "type": "object", "description": "Map of reacting participant UID to single emoji" },
+        "editedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "expiresAt": { "type": "string", "format": "date-time" }
       },
       "required": ["participantUids", "senderId", "senderName", "text", "createdAt", "expiresAt"]
+    },
+    "MemberPresence": {
+      "title": "MemberPresence",
+      "description": "Lightweight non-PII online presence heartbeat for Club Lounge online counter & DM online dots.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "isOnline": { "type": "boolean" },
+        "activeRoomId": { "type": "string" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "isOnline", "lastActiveAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -372,7 +425,7 @@
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/MemberSettings" },
-      "description": "Notification and reminder preferences"
+      "description": "Notification, reminder, and muted chat room preferences"
     },
     "/leaderboard_stats/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardStat" },
@@ -422,6 +475,10 @@
       "schema": { "$ref": "#/entities/ClubChatMessage" },
       "description": "Windowed Club Lounge chat messages with TTL retention"
     },
+    "/club_room_meta/{roomId}": {
+      "schema": { "$ref": "#/entities/ClubRoomMeta" },
+      "description": "Club Lounge pinned message metadata"
+    },
     "/chat_threads/{threadId}": {
       "schema": { "$ref": "#/entities/ChatThread" },
       "description": "1-on-1 direct message threads scoped to two member UIDs"
@@ -429,6 +486,10 @@
     "/chat_threads/{threadId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/DirectChatMessage" },
       "description": "Windowed 1-on-1 direct messages with TTL retention"
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/MemberPresence" },
+      "description": "Non-PII foreground online presence heartbeat"
     }
   }
 }

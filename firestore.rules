@@ -114,7 +114,8 @@ service cloud.firestore {
              (!('servingsByFood' in data) || data.servingsByFood is map) &&
              data.totalProteinGrams is int && data.totalProteinGrams >= 0 && data.totalProteinGrams <= 1000 &&
              data.totalCalories is int && data.totalCalories >= 0 && data.totalCalories <= 12000 &&
-             data.foodsCount is int && data.foodsCount >= 0 && data.foodsCount <= 40;
+             data.foodsCount is int && data.foodsCount >= 0 && data.foodsCount <= 40 &&
+             (!('waterGlasses' in data) || (data.waterGlasses is int && data.waterGlasses >= 0 && data.waterGlasses <= 24));
     }
 
     function isValidMemberSettings(data) {
@@ -126,12 +127,22 @@ service cloud.firestore {
              data.leaderboardUpdates is bool &&
              (!('morningFuelEnabled' in data) || data.morningFuelEnabled is bool) &&
              (!('postWorkoutProteinEnabled' in data) || data.postWorkoutProteinEnabled is bool) &&
-             (!('eveningCheckInEnabled' in data) || data.eveningCheckInEnabled is bool);
+             (!('eveningCheckInEnabled' in data) || data.eveningCheckInEnabled is bool) &&
+             (!('proteinGoalGrams' in data) || (data.proteinGoalGrams is int && data.proteinGoalGrams >= 40 && data.proteinGoalGrams <= 400)) &&
+             (!('dailyFoodTarget' in data) || (data.dailyFoodTarget is int && data.dailyFoodTarget >= 1 && data.dailyFoodTarget <= 12)) &&
+             (!('waterGoalGlasses' in data) || (data.waterGoalGlasses is int && data.waterGoalGlasses >= 4 && data.waterGoalGlasses <= 16)) &&
+             (!('mutedRoomIds' in data) || (
+               data.mutedRoomIds is list &&
+               data.mutedRoomIds.size() <= 100 &&
+               (data.mutedRoomIds.size() == 0 || data.mutedRoomIds[0] is string)
+             ));
     }
 
     function isValidLeaderboardStat(data) {
       return data.userId is string && data.userId.size() <= 128 &&
              data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 80 &&
+             (!('handle' in data) || data.handle == null || (data.handle is string && data.handle.size() <= 30 && (data.handle.size() == 0 || data.handle.matches('^[a-z0-9_]{2,30}$')))) &&
+             (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 90)) &&
              (!('avatarData' in data) || data.avatarData == null || (data.avatarData is string && data.avatarData.size() <= 120000)) &&
              data.currentStreakDays is int && data.currentStreakDays >= 0 && data.currentStreakDays <= 3660 &&
              data.longestStreakDays is int && data.longestStreakDays >= 0 && data.longestStreakDays <= 3660 &&
@@ -215,13 +226,55 @@ service cloud.firestore {
              (!('details' in data) || data.details == null || (data.details is string && data.details.size() <= 600));
     }
 
+    function isValidOptionalChatFields(data) {
+      return (!('replyToId' in data) || data.replyToId == null || (data.replyToId is string && data.replyToId.size() <= 128)) &&
+             (!('replyToSender' in data) || data.replyToSender == null || (data.replyToSender is string && data.replyToSender.size() <= 80)) &&
+             (!('replyToSnippet' in data) || data.replyToSnippet == null || (data.replyToSnippet is string && data.replyToSnippet.size() <= 160)) &&
+             (!('imageData' in data) || data.imageData == null || (data.imageData is string && data.imageData.size() <= 125000)) &&
+             (!('workoutCardSummary' in data) || data.workoutCardSummary == null || (data.workoutCardSummary is string && data.workoutCardSummary.size() <= 220)) &&
+             (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 100)) &&
+             (!('editedAt' in data) || data.editedAt == null || isValidTimestamp(data.editedAt));
+    }
+
+    function hasMessageBodyOrMedia(data) {
+      return (data.text is string && data.text.size() >= 1 && data.text.size() <= 500) ||
+             (data.text is string && data.text.size() <= 500 && (
+               ('imageData' in data && data.imageData is string && data.imageData.size() > 0) ||
+               ('workoutCardSummary' in data && data.workoutCardSummary is string && data.workoutCardSummary.size() > 0)
+             ));
+    }
+
+    function isCallerReactionOnlyMutation() {
+      let prevReactions = ('reactions' in existing() && existing().reactions is map) ? existing().reactions : {};
+      return incoming().diff(existing()).affectedKeys().hasOnly(['reactions']) &&
+             incoming().reactions is map &&
+             incoming().reactions.size() <= 100 &&
+             incoming().reactions.diff(prevReactions).affectedKeys().hasOnly([request.auth.uid]) &&
+             (
+               !(request.auth.uid in incoming().reactions) ||
+               (incoming().reactions[request.auth.uid] is string &&
+                incoming().reactions[request.auth.uid].size() >= 1 &&
+                incoming().reactions[request.auth.uid].size() <= 16)
+             );
+    }
+
     function isValidClubChatMessage(data) {
       return data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
              data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 80 &&
              data.senderStreakDays is int && data.senderStreakDays >= 0 && data.senderStreakDays <= 3660 &&
-             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             hasMessageBodyOrMedia(data) &&
+             isValidOptionalChatFields(data) &&
              isValidTimestamp(data.createdAt) &&
-             data.expiresAt is timestamp && data.expiresAt >= request.time;
+             data.expiresAt is timestamp;
+    }
+
+    function isValidClubRoomMeta(data) {
+      return data.roomId == 'lounge' &&
+             (!('pinnedMessageId' in data) || data.pinnedMessageId == null || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128)) &&
+             (!('pinnedPreviewText' in data) || data.pinnedPreviewText == null || (data.pinnedPreviewText is string && data.pinnedPreviewText.size() <= 200)) &&
+             (!('pinnedByUid' in data) || data.pinnedByUid == null || (data.pinnedByUid is string && data.pinnedByUid.size() <= 128)) &&
+             (!('pinnedByName' in data) || data.pinnedByName == null || (data.pinnedByName is string && data.pinnedByName.size() <= 80)) &&
+             isValidTimestamp(data.updatedAt);
     }
 
     function isValidChatThread(data, threadId) {
@@ -234,6 +287,11 @@ service cloud.firestore {
              data.participantNames.size() <= 2 &&
              data.lastMessageText is string && data.lastMessageText.size() >= 1 && data.lastMessageText.size() <= 200 &&
              data.lastSenderId is string && data.lastSenderId in data.participantUids &&
+             (!('lastReadAtByUser' in data) || (data.lastReadAtByUser is map && data.lastReadAtByUser.size() <= 2)) &&
+             (!('typingByUser' in data) || (data.typingByUser is map && data.typingByUser.size() <= 2)) &&
+             (!('pinnedMessageId' in data) || data.pinnedMessageId == null || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128)) &&
+             (!('pinnedPreviewText' in data) || data.pinnedPreviewText == null || (data.pinnedPreviewText is string && data.pinnedPreviewText.size() <= 200)) &&
+             (!('pinnedByUid' in data) || data.pinnedByUid == null || (data.pinnedByUid is string && data.pinnedByUid.size() <= 128)) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -245,9 +303,18 @@ service cloud.firestore {
              threadId == (data.participantUids[0] + '_' + data.participantUids[1]) &&
              data.senderId is string && data.senderId in data.participantUids &&
              data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 80 &&
-             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             hasMessageBodyOrMedia(data) &&
+             isValidOptionalChatFields(data) &&
              isValidTimestamp(data.createdAt) &&
-             data.expiresAt is timestamp && data.expiresAt >= request.time;
+             data.expiresAt is timestamp;
+    }
+
+    function isValidMemberPresence(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.isOnline is bool &&
+             (!('activeRoomId' in data) || data.activeRoomId == null || (data.activeRoomId is string && data.activeRoomId.size() <= 256)) &&
+             isValidTimestamp(data.lastActiveAt) &&
+             isValidTimestamp(data.updatedAt);
     }
 
     function isThreadIdForCaller(threadId) {
@@ -386,7 +453,7 @@ service cloud.firestore {
                          incoming().userId == request.auth.uid &&
                          incoming().dateKey == dateKey &&
                          incoming().keys().hasAll(['userId', 'dateKey', 'dateLabel', 'takenFoodIds', 'totalProteinGrams', 'totalCalories', 'foodsCount', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'dateKey', 'dateLabel', 'takenFoodIds', 'servingsByFood', 'totalProteinGrams', 'totalCalories', 'foodsCount', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dateKey', 'dateLabel', 'takenFoodIds', 'servingsByFood', 'totalProteinGrams', 'totalCalories', 'foodsCount', 'waterGlasses', 'updatedAt']) &&
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidDailyFoodLog(incoming());
 
@@ -395,7 +462,7 @@ service cloud.firestore {
                          incoming().dateKey == existing().dateKey &&
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidDailyFoodLog(incoming()) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['takenFoodIds', 'servingsByFood', 'totalProteinGrams', 'totalCalories', 'foodsCount', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['takenFoodIds', 'servingsByFood', 'totalProteinGrams', 'totalCalories', 'foodsCount', 'waterGlasses', 'updatedAt']);
 
         allow delete: if false;
       }
@@ -431,7 +498,7 @@ service cloud.firestore {
                         incoming().verifiedReferralsCount == 0 &&
                         incoming().isMonthlyWinner == false &&
                         incoming().keys().hasAll(['userId', 'memberName', 'currentStreakDays', 'longestStreakDays', 'monthlyVisits', 'weeklyTargetMetWeeks', 'healthyHabitsScore', 'verifiedReferralsCount', 'isMonthlyWinner', 'monthKey', 'updatedAt']) &&
-                        incoming().keys().hasOnly(['userId', 'memberName', 'avatarData', 'currentStreakDays', 'longestStreakDays', 'monthlyVisits', 'weeklyTargetMetWeeks', 'healthyHabitsScore', 'verifiedReferralsCount', 'isMonthlyWinner', 'monthKey', 'updatedAt']) &&
+                        incoming().keys().hasOnly(['userId', 'memberName', 'handle', 'bio', 'avatarData', 'currentStreakDays', 'longestStreakDays', 'monthlyVisits', 'weeklyTargetMetWeeks', 'healthyHabitsScore', 'verifiedReferralsCount', 'isMonthlyWinner', 'monthKey', 'updatedAt']) &&
                         isValidTimestamp(incoming().updatedAt))
                     );
 
@@ -444,7 +511,7 @@ service cloud.firestore {
                         incoming().currentStreakDays <= existing().currentStreakDays + 3 &&
                         incoming().monthlyVisits <= existing().monthlyVisits + 1 &&
                         isValidTimestamp(incoming().updatedAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'avatarData', 'currentStreakDays', 'longestStreakDays', 'monthlyVisits', 'weeklyTargetMetWeeks', 'healthyHabitsScore', 'monthKey', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'handle', 'bio', 'avatarData', 'currentStreakDays', 'longestStreakDays', 'monthlyVisits', 'weeklyTargetMetWeeks', 'healthyHabitsScore', 'monthKey', 'updatedAt']))
                     );
 
       allow delete: if false;
@@ -548,19 +615,44 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // --- Club Lounge Chat (Lean messages, no avatar payloads, TTL retention) ---
+    // --- Club Lounge Chat (Rich messages, zero avatar duplication, TTL retention) ---
     match /club_chat_messages/{messageId} {
       allow get, list: if isSignedIn();
       allow create: if isValidId(messageId) &&
                        isSignedIn() &&
                        incoming().senderId == request.auth.uid &&
+                       !('editedAt' in incoming()) &&
+                       incoming().expiresAt >= request.time &&
                        incoming().keys().hasAll(['senderId', 'senderName', 'senderStreakDays', 'text', 'createdAt', 'expiresAt']) &&
-                       incoming().keys().hasOnly(['senderId', 'senderName', 'senderStreakDays', 'text', 'createdAt', 'expiresAt']) &&
+                       incoming().keys().hasOnly(['senderId', 'senderName', 'senderStreakDays', 'text', 'replyToId', 'replyToSender', 'replyToSnippet', 'imageData', 'workoutCardSummary', 'reactions', 'createdAt', 'expiresAt']) &&
                        isValidClubChatMessage(incoming());
-      allow update: if false;
+      allow update: if isValidId(messageId) &&
+                       isSignedIn() &&
+                       isValidClubChatMessage(incoming()) &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().expiresAt == existing().expiresAt && (
+                         isCallerReactionOnlyMutation() ||
+                         (existing().senderId == request.auth.uid &&
+                          request.time <= existing().createdAt + duration.value(10, 'm') &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAt']) &&
+                          isValidTimestamp(incoming().editedAt))
+                       );
       allow delete: if isValidId(messageId) &&
                        isSignedIn() &&
                        (existing().senderId == request.auth.uid || isAdmin());
+    }
+
+    // --- Club Lounge Shared Metadata (Pinned Banner) ---
+    match /club_room_meta/{roomId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if roomId == 'lounge' &&
+                               isSignedIn() &&
+                               incoming().keys().hasAll(['roomId', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['roomId', 'pinnedMessageId', 'pinnedPreviewText', 'pinnedByUid', 'pinnedByName', 'updatedAt']) &&
+                               (!('pinnedByUid' in incoming()) || incoming().pinnedByUid == null || incoming().pinnedByUid == request.auth.uid) &&
+                               isValidClubRoomMeta(incoming());
+      allow delete: if isAdmin();
     }
 
     // --- 1-on-1 Direct Message Threads & Windowed Messages ---
@@ -574,16 +666,31 @@ service cloud.firestore {
                        request.auth.uid in incoming().participantUids &&
                        incoming().lastSenderId == request.auth.uid &&
                        incoming().keys().hasAll(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'lastReadAtByUser', 'typingByUser', 'pinnedMessageId', 'pinnedPreviewText', 'pinnedByUid', 'updatedAt']) &&
                        isValidChatThread(incoming(), threadId);
       allow update: if isValidId(threadId) &&
                        isSignedIn() &&
                        request.auth.uid in existing().participantUids &&
                        incoming().participantUids == existing().participantUids &&
-                       incoming().lastSenderId == request.auth.uid &&
-                       incoming().keys().hasAll(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'updatedAt']) &&
-                       isValidChatThread(incoming(), threadId);
+                       isValidChatThread(incoming(), threadId) && (
+                         // Action 1: Send new message / update thread summary
+                         (incoming().lastSenderId == request.auth.uid &&
+                          isValidTimestamp(incoming().updatedAt) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['participantNames', 'lastMessageText', 'lastSenderId', 'lastReadAtByUser', 'typingByUser', 'updatedAt'])) ||
+                         // Action 2: Mark caller's read cursor
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['lastReadAtByUser']) &&
+                          incoming().lastReadAtByUser is map &&
+                          incoming().lastReadAtByUser.diff(('lastReadAtByUser' in existing() && existing().lastReadAtByUser is map) ? existing().lastReadAtByUser : {}).affectedKeys().hasOnly([request.auth.uid]) &&
+                          isValidTimestamp(incoming().lastReadAtByUser[request.auth.uid])) ||
+                         // Action 3: Update caller's typing heartbeat
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['typingByUser']) &&
+                          incoming().typingByUser is map &&
+                          incoming().typingByUser.diff(('typingByUser' in existing() && existing().typingByUser is map) ? existing().typingByUser : {}).affectedKeys().hasOnly([request.auth.uid]) &&
+                          (!(request.auth.uid in incoming().typingByUser) || isValidTimestamp(incoming().typingByUser[request.auth.uid]))) ||
+                         // Action 4: Pin or unpin a message in this thread
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['pinnedMessageId', 'pinnedPreviewText', 'pinnedByUid']) &&
+                          (!('pinnedByUid' in incoming()) || incoming().pinnedByUid == null || incoming().pinnedByUid == request.auth.uid))
+                       );
       allow delete: if false;
 
       match /messages/{messageId} {
@@ -595,15 +702,48 @@ service cloud.firestore {
                          isSignedIn() &&
                          request.auth.uid in incoming().participantUids &&
                          incoming().senderId == request.auth.uid &&
+                         !('editedAt' in incoming()) &&
+                         incoming().expiresAt >= request.time &&
                          incoming().keys().hasAll(['participantUids', 'senderId', 'senderName', 'text', 'createdAt', 'expiresAt']) &&
-                         incoming().keys().hasOnly(['participantUids', 'senderId', 'senderName', 'text', 'createdAt', 'expiresAt']) &&
+                         incoming().keys().hasOnly(['participantUids', 'senderId', 'senderName', 'text', 'replyToId', 'replyToSender', 'replyToSnippet', 'imageData', 'workoutCardSummary', 'reactions', 'createdAt', 'expiresAt']) &&
                          isValidDirectChatMessage(incoming(), threadId);
-        allow update: if false;
+        allow update: if isValidId(threadId) &&
+                         isValidId(messageId) &&
+                         isSignedIn() &&
+                         request.auth.uid in existing().participantUids &&
+                         isValidDirectChatMessage(incoming(), threadId) &&
+                         incoming().participantUids == existing().participantUids &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().expiresAt == existing().expiresAt && (
+                           isCallerReactionOnlyMutation() ||
+                           (existing().senderId == request.auth.uid &&
+                            request.time <= existing().createdAt + duration.value(10, 'm') &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAt']) &&
+                            isValidTimestamp(incoming().editedAt))
+                         );
         allow delete: if isValidId(threadId) &&
                          isValidId(messageId) &&
                          isSignedIn() &&
                          (existing().senderId == request.auth.uid || isAdmin());
       }
+    }
+
+    // --- Member Online Presence (Non-PII heartbeat for Club Lounge online counter & DM online dots) ---
+    match /presence/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'isOnline', 'lastActiveAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'isOnline', 'activeRoomId', 'lastActiveAt', 'updatedAt']) &&
+                       isValidMemberPresence(incoming());
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'activeRoomId', 'lastActiveAt', 'updatedAt']) &&
+                       isValidMemberPresence(incoming());
+      allow delete: if isValidId(userId) && isOwner(userId);
     }
   }
 }

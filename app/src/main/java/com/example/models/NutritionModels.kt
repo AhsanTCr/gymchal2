@@ -33,11 +33,30 @@ data class HealthyFoodItem(
     val servingsCount: Int = if (isTakenToday) 1 else 0
 )
 
+enum class NutritionGoalPreset(
+    val label: String,
+    val subtitle: String,
+    val proteinGoalGrams: Int,
+    val dailyFoodTarget: Int,
+    val waterGoalGlasses: Int
+) {
+    LEAN_CUT("Lean Cut", "160g • 5 meals • 10 cups", 160, 5, 10),
+    BALANCED("Balanced", "140g • 6 meals • 8 cups", 140, 6, 8),
+    MUSCLE_GAIN("Muscle Gain", "190g • 7 meals • 10 cups", 190, 7, 10)
+}
+
+data class NutritionTargets(
+    val proteinGoalGrams: Int,
+    val dailyFoodTarget: Int,
+    val waterGoalGlasses: Int
+)
+
 data class NutritionChartPoint(
     val label: String,
     val proteinGrams: Int,
     val goalGrams: Int,
-    val source: DataSourceType
+    val source: DataSourceType,
+    val detailLabel: String = label
 )
 
 data class FoodLogHistoryItem(

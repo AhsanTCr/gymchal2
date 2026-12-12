@@ -4,7 +4,13 @@ import com.example.config.AppConfig
 import com.example.database.AttendanceRecordDoc
 import com.example.database.DailyFoodLogDoc
 import com.example.database.LeaderboardStatDoc
+import com.example.database.MemberPresenceDoc
+import com.example.database.MemberSettingsDoc
 import com.example.database.MembershipRecordDoc
+import com.example.features.chat.ChatDomainUtils
+import com.example.features.chat.ChatMessageUi
+import com.example.features.chat.ChatTimelineRow
+import com.google.firebase.Timestamp
 // [ARCHIVED: Admin Portal]
 // import com.example.integration.StandardGymSyncBridge
 // import com.example.models.AdminOverviewPeriod
@@ -13,6 +19,7 @@ import com.example.models.LeaderboardCategory
 // import com.example.models.MemberActivitySegment
 import com.example.models.MembershipStatus
 import com.example.models.NutritionChartPeriod
+import com.example.models.NutritionGoalPreset
 // import com.example.services.SampleGymData
 // import com.example.utils.AdminAnalyticsEngine
 import com.example.utils.AvatarUtils
@@ -501,5 +508,113 @@ class GymArchitectureTest {
 
         AppUpdateManager.clearManualFeedback()
         assertFalse(AppUpdateManager.state.value.showManualFeedback)
+    }
+
+    @Test
+    fun `water-only logs do not count toward 3-day food trend threshold and write maps clamp rule bounds`() {
+        val logsWithWaterOnly = mapOf(
+            "2026-12-10" to DailyFoodLogDoc(dateKey = "2026-12-10", foodsCount = 0L, totalProteinGrams = 0L, waterGlasses = 8L),
+            "2026-12-11" to DailyFoodLogDoc(dateKey = "2026-12-11", foodsCount = 3L, totalProteinGrams = 92L, waterGlasses = 6L),
+            "2026-12-12" to DailyFoodLogDoc(dateKey = "2026-12-12", foodsCount = 2L, totalProteinGrams = 60L, waterGlasses = 4L)
+        )
+        assertEquals(2, NutritionAnalyticsEngine.countLoggedFoodDays(logsWithWaterOnly))
+
+        val threeFoodDays = logsWithWaterOnly + (
+            "2026-12-09" to DailyFoodLogDoc(dateKey = "2026-12-09", foodsCount = 4L, totalProteinGrams = 110L, waterGlasses = 7L)
+        )
+        assertEquals(3, NutritionAnalyticsEngine.countLoggedFoodDays(threeFoodDays))
+
+        val customGoal = NutritionGoalPreset.MUSCLE_GAIN.proteinGoalGrams
+        NutritionChartPeriod.entries.forEach { period ->
+            val pts = NutritionAnalyticsEngine.buildChartPoints(
+                period = period,
+                logsByDateKey = threeFoodDays,
+                goalGrams = customGoal
+            )
+            assertTrue(pts.isNotEmpty())
+            assertTrue(pts.all { it.goalGrams == customGoal && it.detailLabel.isNotBlank() })
+        }
+
+        val clampedFoodMap = DailyFoodLogDoc(waterGlasses = 99L).toWriteMap()
+        assertEquals(24L, clampedFoodMap["waterGlasses"])
+
+        val clampedSettingsMap = MemberSettingsDoc(
+            proteinGoalGrams = 500L,
+            dailyFoodTarget = 20L,
+            waterGoalGlasses = 1L
+        ).toWriteMap()
+        assertEquals(400L, clampedSettingsMap["proteinGoalGrams"])
+        assertEquals(12L, clampedSettingsMap["dailyFoodTarget"])
+        assertEquals(4L, clampedSettingsMap["waterGoalGlasses"])
+    }
+
+    @Test
+    fun `chat domain helpers validate presence freshness typing window and 10 minute edit limit`() {
+        val now = 1_765_000_000_000L
+        val freshPresence = MemberPresenceDoc(
+            userId = "u1",
+            isOnline = true,
+            lastActiveAt = Timestamp(java.util.Date(now - 60_000L))
+        )
+        val stalePresence = MemberPresenceDoc(
+            userId = "u2",
+            isOnline = true,
+            lastActiveAt = Timestamp(java.util.Date(now - 240_000L))
+        )
+        val offlinePresence = MemberPresenceDoc(
+            userId = "u3",
+            isOnline = false,
+            lastActiveAt = Timestamp(java.util.Date(now - 5_000L))
+        )
+
+        assertTrue(ChatDomainUtils.isPresenceFreshOnline(freshPresence, now))
+        assertFalse(ChatDomainUtils.isPresenceFreshOnline(stalePresence, now))
+        assertFalse(ChatDomainUtils.isPresenceFreshOnline(offlinePresence, now))
+
+        assertTrue(ChatDomainUtils.isTypingFresh(Timestamp(java.util.Date(now - 4_000L)), now))
+        assertFalse(ChatDomainUtils.isTypingFresh(Timestamp(java.util.Date(now - 12_000L)), now))
+
+        assertTrue(ChatDomainUtils.canEditMessage(isMine = true, createdAtMillis = now - 5 * 60_000L, nowMillis = now))
+        assertFalse(ChatDomainUtils.canEditMessage(isMine = true, createdAtMillis = now - 11 * 60_000L, nowMillis = now))
+        assertFalse(ChatDomainUtils.canEditMessage(isMine = false, createdAtMillis = now - 1_000L, nowMillis = now))
+    }
+
+    @Test
+    fun `chat timeline groups consecutive messages inserts unread divider and supports workout cards and search`() {
+        val base = 1_765_000_000_000L
+        val messages = listOf(
+            ChatMessageUi(id = "m1", senderId = "u2", senderName = "Elena", avatarData = null, senderStreakDays = 7, text = "Morning leg day!", timestampMillis = base),
+            ChatMessageUi(id = "m2", senderId = "u2", senderName = "Elena", avatarData = null, senderStreakDays = 7, text = "Starting squats now", timestampMillis = base + 60_000L),
+            ChatMessageUi(id = "m3", senderId = "u1", senderName = "Jordan", avatarData = null, senderStreakDays = 10, text = "On my way!", timestampMillis = base + 120_000L, isMine = true)
+        )
+
+        val rows = ChatDomainUtils.buildTimelineRows(
+            messages = messages,
+            isGroupChat = true,
+            firstUnreadMessageId = "m2",
+            unreadDividerCount = 1,
+            nowMillis = base + 180_000L
+        )
+        assertTrue(rows[0] is ChatTimelineRow.DateHeader)
+        assertTrue(rows[1] is ChatTimelineRow.MessageBubble)
+        assertTrue(rows[2] is ChatTimelineRow.UnreadDivider)
+        assertEquals(1, (rows[2] as ChatTimelineRow.UnreadDivider).unreadCount)
+        assertTrue(rows[3] is ChatTimelineRow.MessageBubble)
+        assertTrue((rows[3] as ChatTimelineRow.MessageBubble).showSenderHeader)
+
+        val cardRaw = ChatDomainUtils.buildTodayProgressCardSummary(
+            streakDays = 14,
+            checkedInToday = true,
+            todayProteinGrams = 105,
+            proteinGoalGrams = 140
+        )
+        val parsed = ChatDomainUtils.parseWorkoutCardSummary(cardRaw)!!
+        assertEquals(14, parsed.streakDays)
+        assertTrue(parsed.checkedInToday)
+        assertEquals(75, parsed.proteinPercent)
+        assertEquals("105/140g", parsed.proteinSummary)
+
+        val matches = ChatDomainUtils.computeSearchMatchIds(messages, "squats")
+        assertEquals(listOf("m2"), matches)
     }
 }

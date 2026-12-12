@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import java.util.Date
 
@@ -183,6 +184,7 @@ data class AttendanceRecordDoc(
     )
 }
 
+@Keep
 @IgnoreExtraProperties
 data class DailyFoodLogDoc(
     @DocumentId val id: String = "",
@@ -194,6 +196,7 @@ data class DailyFoodLogDoc(
     val totalProteinGrams: Long = 0L,
     val totalCalories: Long = 0L,
     val foodsCount: Long = 0L,
+    val waterGlasses: Long = 0L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun toWriteMap(): Map<String, Any> = mapOf(
@@ -205,10 +208,12 @@ data class DailyFoodLogDoc(
         "totalProteinGrams" to totalProteinGrams,
         "totalCalories" to totalCalories,
         "foodsCount" to foodsCount,
+        "waterGlasses" to waterGlasses.coerceIn(0L, 24L),
         "updatedAt" to FieldValue.serverTimestamp()
     )
 }
 
+@Keep
 @IgnoreExtraProperties
 data class MemberSettingsDoc(
     @DocumentId val id: String = "",
@@ -221,27 +226,38 @@ data class MemberSettingsDoc(
     val morningFuelEnabled: Boolean = true,
     val postWorkoutProteinEnabled: Boolean = true,
     val eveningCheckInEnabled: Boolean = false,
+    val proteinGoalGrams: Long = com.example.config.AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS.toLong(),
+    val dailyFoodTarget: Long = com.example.config.AppConfig.DEFAULT_FOOD_TARGET_COUNT.toLong(),
+    val waterGoalGlasses: Long = com.example.config.AppConfig.DEFAULT_WATER_GOAL_GLASSES.toLong(),
+    val mutedRoomIds: List<String> = emptyList(),
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun toWriteMap(): Map<String, Any> = mapOf(
-        "userId" to userId,
-        "attendanceReminders" to attendanceReminders,
-        "nutritionGoalReminders" to nutritionGoalReminders,
-        "membershipExpiryAlerts" to membershipExpiryAlerts,
-        "gymAnnouncements" to gymAnnouncements,
-        "leaderboardUpdates" to leaderboardUpdates,
-        "morningFuelEnabled" to morningFuelEnabled,
-        "postWorkoutProteinEnabled" to postWorkoutProteinEnabled,
-        "eveningCheckInEnabled" to eveningCheckInEnabled,
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+    fun toWriteMap(): Map<String, Any> = buildMap {
+        put("userId", userId)
+        put("attendanceReminders", attendanceReminders)
+        put("nutritionGoalReminders", nutritionGoalReminders)
+        put("membershipExpiryAlerts", membershipExpiryAlerts)
+        put("gymAnnouncements", gymAnnouncements)
+        put("leaderboardUpdates", leaderboardUpdates)
+        put("morningFuelEnabled", morningFuelEnabled)
+        put("postWorkoutProteinEnabled", postWorkoutProteinEnabled)
+        put("eveningCheckInEnabled", eveningCheckInEnabled)
+        put("proteinGoalGrams", proteinGoalGrams.coerceIn(40L, 400L))
+        put("dailyFoodTarget", dailyFoodTarget.coerceIn(1L, 12L))
+        put("waterGoalGlasses", waterGoalGlasses.coerceIn(4L, 16L))
+        put("mutedRoomIds", mutedRoomIds.distinct().take(100))
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class LeaderboardStatDoc(
     @DocumentId val id: String = "",
     val userId: String = "",
     val memberName: String = "",
+    val handle: String? = null,
+    val bio: String? = null,
     val avatarData: String? = null,
     val currentStreakDays: Long = 0L,
     val longestStreakDays: Long = 0L,
@@ -256,6 +272,8 @@ data class LeaderboardStatDoc(
     fun toCreateMap(): Map<String, Any> = buildMap {
         put("userId", userId)
         put("memberName", memberName)
+        if (!handle.isNullOrBlank()) put("handle", handle)
+        if (!bio.isNullOrBlank()) put("bio", bio)
         if (!avatarData.isNullOrBlank()) put("avatarData", avatarData)
         put("currentStreakDays", currentStreakDays)
         put("longestStreakDays", longestStreakDays)
@@ -271,6 +289,8 @@ data class LeaderboardStatDoc(
     fun toAdminWriteMap(): Map<String, Any> = buildMap {
         put("userId", userId)
         put("memberName", memberName)
+        if (!handle.isNullOrBlank()) put("handle", handle)
+        if (!bio.isNullOrBlank()) put("bio", bio)
         if (!avatarData.isNullOrBlank()) put("avatarData", avatarData)
         put("currentStreakDays", currentStreakDays)
         put("longestStreakDays", longestStreakDays)
@@ -551,18 +571,43 @@ data class ClubChatMessageDoc(
     val senderName: String = "",
     val senderStreakDays: Long = 0L,
     val text: String = "",
+    val replyToId: String? = null,
+    val replyToSender: String? = null,
+    val replyToSnippet: String? = null,
+    val imageData: String? = null,
+    val workoutCardSummary: String? = null,
+    val reactions: Map<String, String> = emptyMap(),
+    val editedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     val expiresAt: Timestamp? = null
 ) {
-    fun toCreateMap(expiresAtDate: Date): Map<String, Any> = mapOf(
-        "senderId" to senderId,
-        "senderName" to senderName,
-        "senderStreakDays" to senderStreakDays,
-        "text" to text,
-        "createdAt" to FieldValue.serverTimestamp(),
-        "expiresAt" to Timestamp(expiresAtDate)
-    )
+    fun toCreateMap(expiresAtDate: Date): Map<String, Any> = buildMap {
+        put("senderId", senderId)
+        put("senderName", senderName)
+        put("senderStreakDays", senderStreakDays)
+        put("text", text)
+        if (!replyToId.isNullOrBlank()) put("replyToId", replyToId.take(128))
+        if (!replyToSender.isNullOrBlank()) put("replyToSender", replyToSender.take(80))
+        if (!replyToSnippet.isNullOrBlank()) put("replyToSnippet", replyToSnippet.take(160))
+        if (!imageData.isNullOrBlank()) put("imageData", imageData)
+        if (!workoutCardSummary.isNullOrBlank()) put("workoutCardSummary", workoutCardSummary.take(220))
+        if (reactions.isNotEmpty()) put("reactions", reactions)
+        put("createdAt", FieldValue.serverTimestamp())
+        put("expiresAt", Timestamp(expiresAtDate))
+    }
 }
+
+@Keep
+@IgnoreExtraProperties
+data class ClubRoomMetaDoc(
+    @DocumentId val id: String = "",
+    val roomId: String = "lounge",
+    val pinnedMessageId: String? = null,
+    val pinnedPreviewText: String? = null,
+    val pinnedByUid: String? = null,
+    val pinnedByName: String? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
 
 @Keep
 @IgnoreExtraProperties
@@ -572,13 +617,19 @@ data class ChatThreadDoc(
     val participantNames: Map<String, String> = emptyMap(),
     val lastMessageText: String = "",
     val lastSenderId: String = "",
+    val lastReadAtByUser: Map<String, Timestamp> = emptyMap(),
+    val typingByUser: Map<String, Timestamp> = emptyMap(),
+    val pinnedMessageId: String? = null,
+    val pinnedPreviewText: String? = null,
+    val pinnedByUid: String? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun toWriteMap(): Map<String, Any> = mapOf(
+    fun toCreateMap(senderUid: String): Map<String, Any> = mapOf(
         "participantUids" to participantUids,
         "participantNames" to participantNames,
         "lastMessageText" to lastMessageText,
         "lastSenderId" to lastSenderId,
+        "lastReadAtByUser" to mapOf(senderUid to FieldValue.serverTimestamp()),
         "updatedAt" to FieldValue.serverTimestamp()
     )
 }
@@ -591,15 +642,49 @@ data class DirectChatMessageDoc(
     val senderId: String = "",
     val senderName: String = "",
     val text: String = "",
+    val replyToId: String? = null,
+    val replyToSender: String? = null,
+    val replyToSnippet: String? = null,
+    val imageData: String? = null,
+    val workoutCardSummary: String? = null,
+    val reactions: Map<String, String> = emptyMap(),
+    val editedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     val expiresAt: Timestamp? = null
 ) {
-    fun toCreateMap(expiresAtDate: Date): Map<String, Any> = mapOf(
-        "participantUids" to participantUids,
-        "senderId" to senderId,
-        "senderName" to senderName,
-        "text" to text,
-        "createdAt" to FieldValue.serverTimestamp(),
-        "expiresAt" to Timestamp(expiresAtDate)
-    )
+    fun toCreateMap(expiresAtDate: Date): Map<String, Any> = buildMap {
+        put("participantUids", participantUids)
+        put("senderId", senderId)
+        put("senderName", senderName)
+        put("text", text)
+        if (!replyToId.isNullOrBlank()) put("replyToId", replyToId.take(128))
+        if (!replyToSender.isNullOrBlank()) put("replyToSender", replyToSender.take(80))
+        if (!replyToSnippet.isNullOrBlank()) put("replyToSnippet", replyToSnippet.take(160))
+        if (!imageData.isNullOrBlank()) put("imageData", imageData)
+        if (!workoutCardSummary.isNullOrBlank()) put("workoutCardSummary", workoutCardSummary.take(220))
+        if (reactions.isNotEmpty()) put("reactions", reactions)
+        put("createdAt", FieldValue.serverTimestamp())
+        put("expiresAt", Timestamp(expiresAtDate))
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class MemberPresenceDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    @get:PropertyName("isOnline")
+    @PropertyName("isOnline")
+    val isOnline: Boolean = false,
+    val activeRoomId: String? = null,
+    @ServerTimestamp val lastActiveAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toWriteMap(): Map<String, Any> = buildMap {
+        put("userId", userId)
+        put("isOnline", isOnline)
+        if (!activeRoomId.isNullOrBlank()) put("activeRoomId", activeRoomId.take(256))
+        put("lastActiveAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
 }

@@ -28,9 +28,10 @@ object AppConfig {
     const val DEFAULT_GYM_LONGITUDE = -122.4194
     const val DEFAULT_ALLOWED_RADIUS_METERS = 500.0
 
-    // Default daily member nutrition & attendance goals
+    // Default daily member nutrition, hydration & attendance goals
     const val DEFAULT_PROTEIN_GOAL_GRAMS = 140
     const val DEFAULT_FOOD_TARGET_COUNT = 7
+    const val DEFAULT_WATER_GOAL_GLASSES = 8
     const val DEFAULT_WEEKLY_ATTENDANCE_TARGET = 3
     const val DEFAULT_CONSISTENCY_WEEKS_BADGE = 4
 

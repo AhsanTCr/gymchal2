@@ -28,8 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.features.profile.StudioModalSurface
 import com.example.models.NotificationPreferences
+import com.example.ui.components.StudioModalSurface
 import com.example.ui.theme.LocalGymSemanticColors
 
 @Composable

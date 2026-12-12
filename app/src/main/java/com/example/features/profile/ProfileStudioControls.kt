@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,7 +59,6 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +70,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -92,45 +94,32 @@ fun AppearanceStudioCard(
     onChangeThemeMode: (AppThemeMode) -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
     val modes = remember { AppThemeMode.entries }
     val listState = rememberLazyListState()
 
     var previewedIndex by remember { mutableStateOf<Int?>(null) }
-    var lastManualInteractionTime by remember { mutableLongStateOf(0L) }
+    var userInteracted by remember { mutableStateOf(false) }
 
-    // Pause auto-preview immediately when user scrolls/touches the swatch carousel
+    // Cancel spotlight immediately when user scrolls or touches the swatch carousel
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) {
             previewedIndex = null
-            lastManualInteractionTime = System.currentTimeMillis()
+            userInteracted = true
         }
     }
 
-    // 5s hold on active theme -> 2s preview spotlight cycle -> pauses when user scrolls or taps
-    LaunchedEffect(currentThemeMode, lastManualInteractionTime) {
+    // Gentle single spotlight sweep on adjacent theme without fighting user scroll
+    LaunchedEffect(currentThemeMode, userInteracted) {
         previewedIndex = null
-        delay(5000L)
+        if (userInteracted) return@LaunchedEffect
         val activeIdx = modes.indexOf(currentThemeMode).coerceAtLeast(0)
-        var step = 1
-        while (true) {
-            if (!listState.isScrollInProgress) {
-                val candidateIdx = (activeIdx + step) % modes.size
-                if (candidateIdx != activeIdx) {
-                    previewedIndex = candidateIdx
-                    runCatching { listState.animateScrollToItem(candidateIdx) }
-                    delay(2000L)
-                    previewedIndex = null
-                    if (!listState.isScrollInProgress) {
-                        runCatching { listState.animateScrollToItem(activeIdx) }
-                    }
-                    delay(2000L)
-                }
-                step = (step + 1) % modes.size
-                if (step == 0) step = 1
-            } else {
-                previewedIndex = null
-                delay(1200L)
-            }
+        delay(2800L)
+        if (!listState.isScrollInProgress && !userInteracted) {
+            val candidateIdx = (activeIdx + 1) % modes.size
+            previewedIndex = candidateIdx
+            delay(2000L)
+            previewedIndex = null
         }
     }
 
@@ -153,9 +142,10 @@ fun AppearanceStudioCard(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -168,7 +158,9 @@ fun AppearanceStudioCard(
                     Text(
                         text = stringResource(R.string.profile_theme_studio),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -207,7 +199,8 @@ fun AppearanceStudioCard(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -229,18 +222,19 @@ fun AppearanceStudioCard(
                             isPreviewed -> palette.primary
                             else -> MaterialTheme.colorScheme.outlineVariant
                         },
-                        animationSpec = tween(durationMillis = 400),
+                        animationSpec = tween(durationMillis = 350),
                         label = "swatch_border_${mode.name}"
                     )
                     val borderWidth by animateDpAsState(
                         targetValue = if (isSelected || isPreviewed) 2.dp else 1.dp,
-                        animationSpec = tween(durationMillis = 400),
+                        animationSpec = tween(durationMillis = 350),
                         label = "swatch_width_${mode.name}"
                     )
 
                     Surface(
                         onClick = {
-                            lastManualInteractionTime = System.currentTimeMillis()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            userInteracted = true
                             previewedIndex = null
                             onChangeThemeMode(mode)
                         },
@@ -337,7 +331,8 @@ fun AppearanceStudioCard(
                                         text = mode.label,
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         color = palette.ink,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = if (isPreviewed) "Preview" else mode.studioTitle,
@@ -488,7 +483,9 @@ fun ProfileUtilityAndUpdateSection(
                     Spacer(modifier = Modifier.size(10.dp))
                     Text(
                         text = "Checking for updates...",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 } else {
                     Icon(
@@ -503,7 +500,9 @@ fun ProfileUtilityAndUpdateSection(
                         } else {
                             "Check for Updates (v${updateInfo.installedVersion})"
                         },
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -542,7 +541,9 @@ fun ProfileUtilityAndUpdateSection(
                         Text(
                             text = updateActionMessage.orEmpty(),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = if (isFailed) semantic.alertCoral else semantic.activeGreen
+                            color = if (isFailed) semantic.alertCoral else semantic.activeGreen,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -591,12 +592,16 @@ private fun StudioActionRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Icon(
@@ -621,63 +626,115 @@ fun SessionControlCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "SIGNED IN ACCOUNT",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = email.ifBlank { "Google Account Session" },
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isUltraNarrow = maxWidth < 320.dp
+            val accountText = email.ifBlank { "Google Account Session" }
 
-            Surface(
-                onClick = onSignOutClick,
-                shape = CircleShape,
-                color = semantic.alertCoralContainer,
-                border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.4f)),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("profile_logout_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+            if (isUltraNarrow) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = stringResource(R.string.profile_sign_out),
-                        tint = semantic.alertCoral,
-                        modifier = Modifier.size(16.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "SIGNED IN ACCOUNT",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = accountText,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    SignOutPillButton(
+                        alertCoral = semantic.alertCoral,
+                        alertCoralContainer = semantic.alertCoralContainer,
+                        onSignOutClick = onSignOutClick
                     )
-                    Text(
-                        text = stringResource(R.string.profile_sign_out),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = semantic.alertCoral
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "SIGNED IN ACCOUNT",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = accountText,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    SignOutPillButton(
+                        alertCoral = semantic.alertCoral,
+                        alertCoralContainer = semantic.alertCoralContainer,
+                        onSignOutClick = onSignOutClick
                     )
                 }
             }
         }
     }
 }
+
+@Composable
+private fun SignOutPillButton(
+    alertCoral: Color,
+    alertCoralContainer: Color,
+    onSignOutClick: () -> Unit
+) {
+    Surface(
+        onClick = onSignOutClick,
+        shape = CircleShape,
+        color = alertCoralContainer,
+        border = BorderStroke(1.dp, alertCoral.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("profile_logout_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                contentDescription = stringResource(R.string.profile_sign_out),
+                tint = alertCoral,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = stringResource(R.string.profile_sign_out),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = alertCoral,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
