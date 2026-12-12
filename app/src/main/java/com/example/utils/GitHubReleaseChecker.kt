@@ -403,7 +403,7 @@ object GitHubReleaseChecker {
             val rawHref = unescapeHtml(match.groupValues[1]).trim()
             if (rawHref.isBlank()) continue
             val fullUrl = when {
-                rawHref.startsWith("http://") || rawHref.startsWith("https://") -> rawHref
+                rawHref.startsWith("https://") -> rawHref
                 rawHref.startsWith("/") -> "https://github.com$rawHref"
                 else -> "https://github.com/$rawHref"
             }
