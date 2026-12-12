@@ -47,7 +47,24 @@ object GymAuthManager {
     }
 
     private fun resolveDefaultWebClientId(context: Context): String? {
-        return runCatching { context.getString(R.string.default_web_client_id) }
+        val ctxResId = runCatching {
+            context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        }.getOrDefault(0)
+        if (ctxResId != 0) {
+            val value = runCatching { context.getString(ctxResId).trim() }.getOrNull()
+            if (!value.isNullOrBlank()) return value
+        }
+
+        val appCtx = context.applicationContext
+        val appResId = runCatching {
+            appCtx.resources.getIdentifier("default_web_client_id", "string", appCtx.packageName)
+        }.getOrDefault(0)
+        if (appResId != 0) {
+            val value = runCatching { appCtx.getString(appResId).trim() }.getOrNull()
+            if (!value.isNullOrBlank()) return value
+        }
+
+        return runCatching { context.getString(R.string.default_web_client_id).trim() }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
     }

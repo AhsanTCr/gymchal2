@@ -98,7 +98,7 @@ jobs:
               eff_major, eff_minor, eff_patch = (base_major, base_minor, base_patch + 1)
 
           eff_version = f"{eff_major}.{eff_minor}.{eff_patch}"
-          eff_code = max(base_code + 1, run_num)
+          eff_code = max(base_code + run_num, len(tag_set) + base_code + 1)
 
           selected_tag = f"v{eff_version}"
           release_title = f"GymChal v{eff_version}"
@@ -121,72 +121,78 @@ jobs:
       - name: Configure Google Services
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_BASE64: ${{ secrets.GOOGLE_SERVICES_BASE64 }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            if printf '%s' "$GOOGLE_SERVICES_JSON" | base64 --decode > /tmp/google-services.json 2>/dev/null \
+          GS_INPUT="${GOOGLE_SERVICES_JSON:-$GOOGLE_SERVICES_BASE64}"
+          if [ -n "$GS_INPUT" ]; then
+            if printf '%s' "$GS_INPUT" | tr -d '[:space:]' | base64 --decode > /tmp/google-services.json 2>/dev/null \
               && python3 -m json.tool /tmp/google-services.json >/dev/null 2>&1; then
               cp /tmp/google-services.json app/google-services.json
-              echo "Configured app/google-services.json from base64 GOOGLE_SERVICES_JSON secret."
-            elif printf '%s' "$GOOGLE_SERVICES_JSON" > /tmp/google-services.json \
+              echo "Configured app/google-services.json from base64 secret."
+            elif printf '%s' "$GS_INPUT" > /tmp/google-services.json \
               && python3 -m json.tool /tmp/google-services.json >/dev/null 2>&1; then
               cp /tmp/google-services.json app/google-services.json
-              echo "Configured app/google-services.json from raw GOOGLE_SERVICES_JSON secret."
+              echo "Configured app/google-services.json from raw JSON secret."
             else
-              echo "::error::GOOGLE_SERVICES_JSON secret is set, but it is neither valid JSON nor valid base64-encoded JSON."
+              echo "::error::GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_BASE64 secret is set, but it is neither valid JSON nor valid base64-encoded JSON."
               exit 1
             fi
           elif [ -f "app/google-services.json" ]; then
             echo "Using repository app/google-services.json."
           else
-            echo "::warning::app/google-services.json is missing and secrets.GOOGLE_SERVICES_JSON is not set. Google Sign-In and Firestore will NOT work in the built APK until you add GOOGLE_SERVICES_JSON."
+            echo "::warning::app/google-services.json is missing and secrets.GOOGLE_SERVICES_JSON is not set. Google Sign-In and Firestore will NOT work in the built APK."
           fi
 
       - name: Configure Release Signing and Verify Firebase SHA-1
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ALT_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ALT_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           LEGACY_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           LEGACY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ALT_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         shell: bash
         run: |
           set -euo pipefail
           STORE_FILE="/tmp/release-keystore.jks"
-          USING_PERSISTENT_KEYSTORE="false"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
-            RESOLVED_STORE_PASSWORD="${RELEASE_STORE_PASSWORD:-$LEGACY_STORE_PASSWORD}"
+          USING_CUSTOM_KEYSTORE="false"
+          EFFECTIVE_B64="${KEYSTORE_BASE64:-$ALT_KEYSTORE_BASE64}"
+          rm -f "$STORE_FILE"
+
+          if [ -n "$EFFECTIVE_B64" ]; then
+            printf '%s' "$EFFECTIVE_B64" | tr -d '[:space:]' | base64 --decode > "$STORE_FILE"
+            RESOLVED_STORE_PASSWORD="${RELEASE_STORE_PASSWORD:-${ALT_STORE_PASSWORD:-$LEGACY_STORE_PASSWORD}}"
             RESOLVED_KEY_PASSWORD="${RELEASE_KEY_PASSWORD:-$LEGACY_KEY_PASSWORD}"
             if [ -z "$RESOLVED_STORE_PASSWORD" ] || [ -z "$RESOLVED_KEY_PASSWORD" ]; then
-              echo "::error::KEYSTORE_BASE64 is set, so RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD secrets must also be configured."
+              echo "::error::Custom keystore secret is set, so RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD secrets must also be configured."
               exit 1
             fi
-            USING_PERSISTENT_KEYSTORE="true"
-            echo "Decoded persistent release keystore to $STORE_FILE."
+            USING_CUSTOM_KEYSTORE="true"
+            echo "Decoded persistent custom release keystore to $STORE_FILE."
+          elif [ -f "debug.keystore" ]; then
+            cp debug.keystore "$STORE_FILE"
+            RESOLVED_STORE_PASSWORD="android"
+            RESOLVED_KEY_PASSWORD="android"
+            echo "Using repository canonical debug.keystore so updates never conflict and Firebase SHA-1 matches."
+          elif [ -f "debug.keystore.base64" ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > "$STORE_FILE"
+            RESOLVED_STORE_PASSWORD="android"
+            RESOLVED_KEY_PASSWORD="android"
+            echo "Decoded canonical debug.keystore.base64 to $STORE_FILE so updates never conflict and Firebase SHA-1 matches."
           else
-            echo "::warning::secrets.KEYSTORE_BASE64 is NOT set. Using an ephemeral CI keystore — Google Sign-In will fail on this APK because its SHA-1 changes on every build. Run the 'Generate Release Keystore' workflow and add KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD, and KEY_ALIAS secrets."
-            rm -f "$STORE_FILE"
-            RESOLVED_STORE_PASSWORD="ci-ephemeral-password"
-            RESOLVED_KEY_PASSWORD="ci-ephemeral-password"
-            keytool -genkeypair -v \
-              -keystore "$STORE_FILE" \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 365 \
-              -alias upload \
-              -storepass "$RESOLVED_STORE_PASSWORD" \
-              -keypass "$RESOLVED_KEY_PASSWORD" \
-              -dname "CN=GymChal CI, OU=Mobile, O=GymChal, L=San Francisco, S=CA, C=US"
+            echo "::error::No release keystore secret and no debug.keystore / debug.keystore.base64 found."
+            exit 1
           fi
 
           # Auto-detect key alias if KEY_ALIAS secret wasn't set
           DETECTED_ALIAS=$(keytool -list -keystore "$STORE_FILE" -storepass "$RESOLVED_STORE_PASSWORD" | awk -F',' '/PrivateKeyEntry/{print $1; exit}' | xargs || true)
-          RESOLVED_ALIAS="${RELEASE_KEY_ALIAS:-$DETECTED_ALIAS}"
-          RESOLVED_ALIAS="${RESOLVED_ALIAS:-upload}"
+          RESOLVED_ALIAS="${RELEASE_KEY_ALIAS:-${ALT_KEY_ALIAS:-$DETECTED_ALIAS}}"
+          RESOLVED_ALIAS="${RESOLVED_ALIAS:-androiddebugkey}"
 
           KEYTOOL_INFO=$(keytool -list -v -keystore "$STORE_FILE" -storepass "$RESOLVED_STORE_PASSWORD" -alias "$RESOLVED_ALIAS" 2>/dev/null || keytool -list -v -keystore "$STORE_FILE" -storepass "$RESOLVED_STORE_PASSWORD")
           SHA1_FP=$(printf '%s\n' "$KEYTOOL_INFO" | awk -F': ' '/^\s*SHA1:/{print $2; exit}' | tr -d '[:space:]')
@@ -199,7 +205,7 @@ jobs:
 
           {
             echo "### Release Signing & Google Sign-In Check"
-            echo "- Persistent keystore configured: \`$USING_PERSISTENT_KEYSTORE\` (alias: \`$RESOLVED_ALIAS\`)"
+            echo "- Signing mode: \`$([ "$USING_CUSTOM_KEYSTORE" = "true" ] && echo "Custom persistent secret" || echo "Canonical project keystore (debug.keystore.base64)")\` (alias: \`$RESOLVED_ALIAS\`)"
             echo "- Release SHA-1: \`$SHA1_FP\`"
             echo "- Release SHA-256: \`$SHA256_FP\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -221,6 +227,7 @@ jobs:
             echo "STORE_PASSWORD=$RESOLVED_STORE_PASSWORD"
             echo "KEY_PASSWORD=$RESOLVED_KEY_PASSWORD"
             echo "KEY_ALIAS=$RESOLVED_ALIAS"
+            echo "EXPECTED_CERT_SHA1=$SHA1_PLAIN"
           } >> "$GITHUB_ENV"
 
       - name: Build Release APK with Gradle
@@ -232,6 +239,17 @@ jobs:
             ./gradlew assembleRelease --no-daemon --stacktrace
           else
             gradle assembleRelease --no-daemon --stacktrace
+          fi
+
+          APK_CHECK=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' ! -name '*unsigned*' | head -n1)
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APK_CHECK" ] && [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            CERT_INFO=$("$APKSIGNER" verify --print-certs "$APK_CHECK")
+            echo "$CERT_INFO"
+            if [ -n "${EXPECTED_CERT_SHA1:-}" ] && ! echo "$CERT_INFO" | tr -d ':' | grep -qi "$EXPECTED_CERT_SHA1"; then
+              echo "::error::Built APK certificate does not match expected signing SHA-1 ($EXPECTED_CERT_SHA1)!"
+              exit 1
+            fi
           fi
 
       - name: Upload Release APK Artifact
