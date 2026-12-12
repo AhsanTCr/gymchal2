@@ -252,7 +252,7 @@ fun MemberHomeScreen(
                                         color = semantic.infoCyan
                                     )
                                     Text(
-                                        text = "GymChal v$relVersion is available on GitHub",
+                                        text = "GymChal v$relVersion ready • Open playstore.bolt.host",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,

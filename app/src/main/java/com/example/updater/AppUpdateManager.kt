@@ -35,6 +35,8 @@ data class AppUpdateManagerState(
     val installedVersionCode: Long = AppConfig.INSTALLED_BUILD_NUMBER.toLong(),
     val githubRepo: String = AppConfig.DEFAULT_GITHUB_REPO,
     val release: GitHubReleaseResult? = null,
+    val storefrontUrl: String = AppConfig.PLAYSTORE_UPDATE_URL,
+    val isInAppStorefrontOpen: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val bannerDismissed: Boolean = false,
@@ -51,8 +53,9 @@ data class AppUpdateManagerState(
         }
 
     val releasePageUrl: String
-        get() = release?.releasePageUrl?.takeIf { it.isNotBlank() }
-            ?: "https://github.com/${githubRepo.ifBlank { AppConfig.DEFAULT_GITHUB_REPO }}/releases/latest"
+        get() = storefrontUrl.takeIf { it.isNotBlank() }
+            ?: release?.releasePageUrl?.takeIf { it.isNotBlank() }
+            ?: AppConfig.PLAYSTORE_UPDATE_URL
 
     val shouldShowAutoUpdateDialog: Boolean
         get() {
@@ -64,9 +67,10 @@ data class AppUpdateManagerState(
 }
 
 /**
- * Checks GitHub Releases for newer GymChal version metadata and opens the
- * official release webpage in the device browser when requested by the user.
- * Never downloads or installs APK binaries inside the app.
+ * Checks GitHub Releases for newer GymChal version metadata and directs users
+ * to the GymChal storefront (https://playstore.bolt.host) either inside the app
+ * or externally in the device browser. Never requests RESTRICTED install permissions
+ * or executes downloaded binaries inside the app.
  */
 object AppUpdateManager {
 
@@ -84,7 +88,21 @@ object AppUpdateManager {
     }
 
     fun openUpdateDialog() {
-        _state.update { it.copy(dialogDismissedForTag = null) }
+        _state.update { it.copy(dialogDismissedForTag = null, errorMessage = null) }
+    }
+
+    fun openInAppStorefront() {
+        _state.update { state ->
+            state.copy(
+                isInAppStorefrontOpen = true,
+                dialogDismissedForTag = state.releaseKey ?: state.dialogDismissedForTag,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun closeInAppStorefront() {
+        _state.update { it.copy(isInAppStorefrontOpen = false) }
     }
 
     fun checkForUpdates(context: Context, force: Boolean = true) {
@@ -102,6 +120,7 @@ object AppUpdateManager {
                     installedVersion = installedVer,
                     installedVersionCode = installedCode,
                     githubRepo = AppConfig.DEFAULT_GITHUB_REPO,
+                    storefrontUrl = AppConfig.PLAYSTORE_UPDATE_URL,
                     errorMessage = null,
                     statusMessage = "Checking ${AppConfig.DEFAULT_GITHUB_REPO} releases...",
                     hasCheckedLaunch = true
@@ -138,7 +157,7 @@ object AppUpdateManager {
                                 release = release,
                                 bannerDismissed = false,
                                 dialogDismissedForTag = if (force) null else it.dialogDismissedForTag,
-                                statusMessage = "GymChal v${release.version} is available on GitHub.",
+                                statusMessage = "GymChal v${release.version} is available via playstore.bolt.host.",
                                 errorMessage = null
                             )
                         }
@@ -148,10 +167,15 @@ object AppUpdateManager {
         }
     }
 
-    fun openReleaseInBrowser(context: Context): Boolean {
-        val targetUrl = _state.value.releasePageUrl
+    fun openStorefrontInBrowser(
+        context: Context,
+        targetUrl: String = _state.value.storefrontUrl
+    ): Boolean {
+        val safeUrl = targetUrl.trim().takeIf {
+            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+        } ?: AppConfig.PLAYSTORE_UPDATE_URL
         return runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
                 if (context !is Activity) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -161,11 +185,13 @@ object AppUpdateManager {
             true
         }.getOrElse {
             _state.update { state ->
-                state.copy(errorMessage = "No browser app found to open $targetUrl.")
+                state.copy(errorMessage = "No browser app found to open $safeUrl.")
             }
             false
         }
     }
+
+    fun openReleaseInBrowser(context: Context): Boolean = openStorefrontInBrowser(context)
 
     fun dismissHomeBanner() {
         _state.update { it.copy(bannerDismissed = true) }

@@ -197,18 +197,32 @@ jobs:
           KEYTOOL_INFO=$(keytool -list -v -keystore "$STORE_FILE" -storepass "$RESOLVED_STORE_PASSWORD" -alias "$RESOLVED_ALIAS" 2>/dev/null || keytool -list -v -keystore "$STORE_FILE" -storepass "$RESOLVED_STORE_PASSWORD")
           SHA1_FP=$(printf '%s\n' "$KEYTOOL_INFO" | awk -F': ' '/^\s*SHA1:/{print $2; exit}' | tr -d '[:space:]')
           SHA256_FP=$(printf '%s\n' "$KEYTOOL_INFO" | awk -F': ' '/^\s*SHA256:/{print $2; exit}' | tr -d '[:space:]')
+          OWNER_DN=$(printf '%s\n' "$KEYTOOL_INFO" | awk -F': ' '/^\s*Owner:/{print $2; exit}')
           SHA1_PLAIN=$(printf '%s' "$SHA1_FP" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          IS_ANDROID_DEBUG_CERT="false"
+          if echo "$OWNER_DN" | grep -qi "Android Debug"; then
+            IS_ANDROID_DEBUG_CERT="true"
+          fi
 
           echo "Signing alias: $RESOLVED_ALIAS"
+          echo "Signing owner: ${OWNER_DN:-unknown}"
           echo "Signing SHA-1: $SHA1_FP"
           echo "Signing SHA-256: $SHA256_FP"
 
           {
-            echo "### Release Signing & Google Sign-In Check"
-            echo "- Signing mode: \`$([ "$USING_CUSTOM_KEYSTORE" = "true" ] && echo "Custom persistent secret" || echo "Canonical project keystore (debug.keystore.base64)")\` (alias: \`$RESOLVED_ALIAS\`)"
+            echo "### Release Signing, Play Protect & Google Sign-In Check"
+            echo "- Signing mode: \`$([ "$USING_CUSTOM_KEYSTORE" = "true" ] && echo "Custom persistent secret" || echo "Fallback debug keystore (CN=Android Debug)")\` (alias: \`$RESOLVED_ALIAS\`)"
+            echo "- Certificate owner: \`${OWNER_DN:-unknown}\`"
             echo "- Release SHA-1: \`$SHA1_FP\`"
             echo "- Release SHA-256: \`$SHA256_FP\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$USING_CUSTOM_KEYSTORE" != "true" ] || [ "$IS_ANDROID_DEBUG_CERT" = "true" ]; then
+            echo "::warning::This APK is signed with a public Android Debug certificate (CN=Android Debug). Google Play Protect shows 'Install anyway' popups on debug-signed APKs. Generate a private .jks release keystore and configure KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD, and KEY_ALIAS in GitHub Secrets."
+            echo "- Play Protect status: **Debug certificate detected (\`CN=Android Debug\`)** — configure \`KEYSTORE_BASE64\` secret with a private release \`.jks\` keystore and distribute via Play Console or Play Protect Appeal." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Play Protect status: Signed with private custom release certificate (\`${OWNER_DN:-custom}\`)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           if [ -f "app/google-services.json" ]; then
             if [ -n "$SHA1_PLAIN" ] && grep -qi "$SHA1_PLAIN" app/google-services.json; then
@@ -230,15 +244,15 @@ jobs:
             echo "EXPECTED_CERT_SHA1=$SHA1_PLAIN"
           } >> "$GITHUB_ENV"
 
-      - name: Build Release APK with Gradle
+      - name: Build Release APK and AAB with Gradle
         shell: bash
         run: |
           set -euo pipefail
           if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
             chmod +x ./gradlew
-            ./gradlew assembleRelease --no-daemon --stacktrace
+            ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
           else
-            gradle assembleRelease --no-daemon --stacktrace
+            gradle assembleRelease bundleRelease --no-daemon --stacktrace
           fi
 
           APK_CHECK=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' ! -name '*unsigned*' | head -n1)
@@ -257,6 +271,12 @@ jobs:
         with:
           name: GymChal-Release-APK
           path: app/build/outputs/apk/release/*.apk
+
+      - name: Upload Play Console AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GymChal-Release-AAB
+          path: app/build/outputs/bundle/release/*.aab
 
       - name: Prepare GitHub Release Assets
         id: release_meta

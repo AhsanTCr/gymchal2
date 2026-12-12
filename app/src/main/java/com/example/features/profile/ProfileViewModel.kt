@@ -201,7 +201,8 @@ class ProfileViewModel(
             )
         }
         val resolvedRepo = updater.githubRepo.ifBlank { AppConfig.DEFAULT_GITHUB_REPO }
-        val resolvedDownloadUrl = gh?.releasePageUrl ?: gh?.downloadUrl ?: remote?.downloadUrl?.takeIf { it.isNotBlank() }
+        val resolvedDownloadUrl = remote?.downloadUrl?.takeIf { it.isNotBlank() }
+            ?: AppConfig.PLAYSTORE_UPDATE_URL
 
         val updateState = when (updater.stage) {
             AppUpdateStage.CHECKING -> UpdateAvailabilityState.CHECKING

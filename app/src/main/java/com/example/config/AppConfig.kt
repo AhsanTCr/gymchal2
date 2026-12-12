@@ -9,6 +9,7 @@ object AppConfig {
     const val GYM_NAME = "GymChal Performance Club"
     const val GYM_LOCATION = "Downtown Athletic District"
     const val GITHUB_RELEASES_REPO = "AhsanTCr/GymChal"
+    const val PLAYSTORE_UPDATE_URL = "https://playstore.bolt.host"
     val INSTALLED_VERSION: String
         get() = com.example.BuildConfig.VERSION_NAME
     val INSTALLED_BUILD_NUMBER: Int

@@ -16,11 +16,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,15 +33,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.ui.theme.LocalGymSemanticColors
 
 /**
- * Informational release modal presenting newer GitHub release notes and opening
- * the release webpage in the user's web browser.
+ * Informational release modal triggered when GitHub Releases reports a newer
+ * GymChal build, opening https://playstore.bolt.host inside the app or outside
+ * in the user's browser.
  */
 @Composable
 fun AutoUpdateDialog(
@@ -139,7 +144,7 @@ fun AutoUpdateDialog(
                     }
                 } else {
                     Text(
-                        text = "A newer release of GymChal is available on GitHub Releases.",
+                        text = "A newer release of GymChal was detected on GitHub. Open playstore.bolt.host to get v${release.version}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -163,32 +168,58 @@ fun AutoUpdateDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            if (AppUpdateManager.openReleaseInBrowser(context)) {
-                                onDismiss()
-                            }
+                            AppUpdateManager.openInAppStorefront()
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("auto_update_open_browser_button"),
+                            .testTag("auto_update_open_storefront_button"),
                         shape = MaterialTheme.shapes.medium
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            imageVector = Icons.Rounded.Storefront,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text("View Release in Browser")
+                        Text(stringResource(R.string.updater_open_in_app))
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (AppUpdateManager.openStorefrontInBrowser(context)) {
+                                    onDismiss()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("auto_update_open_browser_button"),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(
+                                text = stringResource(R.string.updater_open_outside),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
                         TextButton(
                             onClick = onDismiss,
-                            modifier = Modifier.testTag("auto_update_later_button")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("auto_update_later_button")
                         ) {
                             Text("Later")
                         }

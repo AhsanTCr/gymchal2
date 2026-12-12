@@ -73,6 +73,7 @@ import com.example.services.GymAuthManager
 import com.example.ui.theme.AppThemeMode
 import com.example.updater.AppUpdateManager
 import com.example.updater.AutoUpdateDialog
+import com.example.updater.InAppStorefrontDialog
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
@@ -153,6 +154,14 @@ fun ApexPulseAppNavHost(
             AutoUpdateDialog(
                 state = unauthenticatedUpdateState,
                 onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() }
+            )
+        }
+        if (unauthenticatedUpdateState.isInAppStorefrontOpen) {
+            InAppStorefrontDialog(
+                initialUrl = unauthenticatedUpdateState.storefrontUrl,
+                latestVersion = unauthenticatedUpdateState.release?.version,
+                onOpenOutside = { url -> AppUpdateManager.openStorefrontInBrowser(context, url) },
+                onDismiss = { AppUpdateManager.closeInAppStorefront() }
             )
         }
         return
@@ -485,6 +494,15 @@ private fun AuthenticatedMemberNavShell(
         AutoUpdateDialog(
             state = appUpdateState,
             onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() }
+        )
+    }
+
+    if (appUpdateState.isInAppStorefrontOpen) {
+        InAppStorefrontDialog(
+            initialUrl = appUpdateState.storefrontUrl,
+            latestVersion = appUpdateState.release?.version,
+            onOpenOutside = { url -> AppUpdateManager.openStorefrontInBrowser(context, url) },
+            onDismiss = { AppUpdateManager.closeInAppStorefront() }
         )
     }
 }

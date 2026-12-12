@@ -19,4 +19,11 @@
     <string name="cd_chat_send">Send message</string>
     <string name="cd_chat_delete">Delete message</string>
     <string name="cd_chat_new_dm">Start new direct message</string>
+    <string name="updater_title">GymChal Storefront</string>
+    <string name="updater_subtitle">playstore.bolt.host</string>
+    <string name="updater_open_in_app">Open Storefront (In App)</string>
+    <string name="updater_open_outside">Open Outside</string>
+    <string name="cd_updater_close">Close storefront</string>
+    <string name="cd_updater_refresh">Refresh storefront</string>
+    <string name="cd_updater_open_outside">Open in external browser</string>
 </resources>

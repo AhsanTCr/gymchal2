@@ -16,6 +16,7 @@ import com.example.services.SampleGymData
 import com.example.utils.AdminAnalyticsEngine
 import com.example.utils.AvatarUtils
 import com.example.utils.DateTimeUtils
+import com.example.updater.AppUpdateManager
 import com.example.updater.AppUpdateManagerState
 import com.example.updater.AppUpdateStage
 import com.example.utils.GitHubReleaseChecker
@@ -430,5 +431,21 @@ class GymArchitectureTest {
         assertEquals("GymChal v1.0.13+0.61", meta.title)
         assertEquals("2026-12-11", meta.updatedDate)
         assertEquals("1.0.13", GitHubReleaseChecker.extractActualVersion(meta.tagName))
+    }
+
+    @Test
+    fun `updater routes available updates to playstore bolt host and toggles in-app storefront`() {
+        assertEquals("https://playstore.bolt.host", AppConfig.PLAYSTORE_UPDATE_URL)
+
+        val defaultState = AppUpdateManagerState()
+        assertEquals("https://playstore.bolt.host", defaultState.storefrontUrl)
+        assertEquals("https://playstore.bolt.host", defaultState.releasePageUrl)
+        assertFalse(defaultState.isInAppStorefrontOpen)
+
+        AppUpdateManager.openInAppStorefront()
+        assertTrue(AppUpdateManager.state.value.isInAppStorefrontOpen)
+
+        AppUpdateManager.closeInAppStorefront()
+        assertFalse(AppUpdateManager.state.value.isInAppStorefrontOpen)
     }
 }
