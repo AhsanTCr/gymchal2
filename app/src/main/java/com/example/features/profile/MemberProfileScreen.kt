@@ -3,63 +3,30 @@ package com.example.features.profile
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.AddAPhoto
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.CardMembership
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FitnessCenter
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,25 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.features.notifications.NotificationPreferencesDialog
 import com.example.features.notifications.NotificationsViewModel
-import com.example.models.UpdateAvailabilityState
 import com.example.ui.components.EmptyStateView
-import com.example.ui.components.MemberAvatar
-import com.example.ui.components.MembershipStatusBadge
-import com.example.ui.components.MetricStatCard
-import com.example.ui.components.RoleBadge
-import com.example.ui.components.SectionHeader
 import com.example.ui.theme.AppThemeMode
-import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManager
 import com.example.updater.AppUpdateStage
 import kotlinx.coroutines.delay
@@ -108,25 +63,52 @@ fun MemberProfileScreen(
     val notifPrefs by notificationsViewModel.preferences.collectAsStateWithLifecycle()
     val notifStatus by notificationsViewModel.statusMessage.collectAsStateWithLifecycle()
     val updaterState by AppUpdateManager.state.collectAsStateWithLifecycle()
-    val semantic = LocalGymSemanticColors.current
     val context = LocalContext.current
 
     var showNotificationDialog by remember { mutableStateOf(false) }
     var showAttendanceHistoryDialog by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
-    var showProfileMenu by remember { mutableStateOf(false) }
+    var showSignOutConfirmDialog by remember { mutableStateOf(false) }
+    var showAvatarLightbox by remember { mutableStateOf(false) }
+    var pendingCropImageUri by remember { mutableStateOf<String?>(null) }
+    var cropSavePending by remember { mutableStateOf(false) }
+
+    var sectionsRevealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { sectionsRevealed = true }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri ->
-            uri?.let { profileViewModel.updateProfilePhoto(context, it.toString()) }
+            uri?.let { pendingCropImageUri = it.toString() }
         }
     )
 
+    val launchPhotoPicker = {
+        photoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    LaunchedEffect(state.isSavingProfile, cropSavePending) {
+        if (cropSavePending && !state.isSavingProfile) {
+            cropSavePending = false
+            pendingCropImageUri = null
+        }
+    }
+
     LaunchedEffect(state.profileStatusMessage) {
         if (!state.profileStatusMessage.isNullOrBlank()) {
-            delay(3000)
+            delay(3000L)
             profileViewModel.clearProfileMessage()
+        }
+    }
+
+    LaunchedEffect(updaterState.stage, updaterState.showManualFeedback) {
+        if (updaterState.showManualFeedback &&
+            (updaterState.stage == AppUpdateStage.UP_TO_DATE || updaterState.stage == AppUpdateStage.FAILED)
+        ) {
+            delay(3500L)
+            profileViewModel.clearManualUpdateMessage()
         }
     }
 
@@ -140,7 +122,7 @@ fun MemberProfileScreen(
                 .background(MaterialTheme.colorScheme.background),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator()
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         return
     }
@@ -162,6 +144,14 @@ fun MemberProfileScreen(
         return
     }
 
+    val copyReferralToClipboard = {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(
+            ClipData.newPlainText("GymChal Referral", state.referralCode)
+        )
+        Toast.makeText(context, "Referral code copied", Toast.LENGTH_SHORT).show()
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -175,433 +165,149 @@ fun MemberProfileScreen(
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Clean Profile Hero Card with Three-Dots Action Menu
+            // 1. Gradient Cover Banner + Centered Overlapping Avatar Ring Hero
             item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            MemberAvatar(
-                                fullName = member.fullName,
-                                avatarUri = member.avatarUri,
-                                size = 68.dp,
-                                borderColor = MaterialTheme.colorScheme.primary
-                            )
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = member.fullName,
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    RoleBadge(role = member.role)
-                                    Text(
-                                        text = member.memberCode,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Box {
-                                IconButton(
-                                    onClick = { showProfileMenu = true },
-                                    modifier = Modifier.testTag("profile_more_menu_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = "Profile options",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = showProfileMenu,
-                                    onDismissRequest = { showProfileMenu = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Change Photo") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.AddAPhoto, contentDescription = null)
-                                        },
-                                        onClick = {
-                                            showProfileMenu = false
-                                            photoPickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("profile_menu_change_photo")
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Edit Profile") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.Edit, contentDescription = null)
-                                        },
-                                        onClick = {
-                                            showProfileMenu = false
-                                            showEditProfileDialog = true
-                                        },
-                                        modifier = Modifier.testTag("profile_menu_edit_details")
-                                    )
-                                    if (state.referralCode.isNotBlank()) {
-                                        DropdownMenuItem(
-                                            text = { Text("Copy Referral Code") },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.ContentCopy, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                showProfileMenu = false
-                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                clipboard?.setPrimaryClip(
-                                                    ClipData.newPlainText("GymChal Referral", state.referralCode)
-                                                )
-                                            },
-                                            modifier = Modifier.testTag("profile_menu_copy_referral")
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        AnimatedVisibility(visible = !state.profileStatusMessage.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = semantic.infoCyanContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = state.profileStatusMessage.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = semantic.infoCyan,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = { profileViewModel.clearProfileMessage() },
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .testTag("profile_status_dismiss_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Dismiss",
-                                            tint = semantic.infoCyan,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        ProfileInfoRow(icon = Icons.Rounded.Phone, value = member.phone)
-                        ProfileInfoRow(icon = Icons.Rounded.Email, value = member.email)
-                        ProfileInfoRow(icon = Icons.Rounded.FitnessCenter, value = member.fitnessGoal)
-                        if (state.referralCode.isNotBlank()) {
-                            ProfileInfoRow(
-                                icon = Icons.Rounded.CardGiftcard,
-                                value = "${state.referralCode} • ${member.stats.referralsCount} referrals"
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 2. Membership Information Summary Card
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_membership_card"),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    onClick = onNavigateToMembership
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CardMembership,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Column {
-                                Text(
-                                    text = membership.planName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Renews ${membership.nextRenewalDate}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            MembershipStatusBadge(status = membership.status)
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Open My Membership",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. Personal Statistics Grid
-            item {
-                SectionHeader(title = "Personal Statistics")
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        MetricStatCard(
-                            label = "Active Streak",
-                            value = "${member.stats.currentStreakDays}d",
-                            caption = "Best: ${member.stats.longestStreakDays}d",
-                            icon = Icons.Rounded.LocalFireDepartment,
-                            accentColor = semantic.warningAmber,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricStatCard(
-                            label = "Total Workouts",
-                            value = "${member.stats.totalWorkouts}",
-                            caption = "${member.stats.monthlyWorkouts} this month",
-                            icon = Icons.Rounded.FitnessCenter,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        MetricStatCard(
-                            label = "Club Rank",
-                            value = if (member.stats.leaderboardRank > 0) "#${member.stats.leaderboardRank}" else "--",
-                            caption = "Of ${member.stats.totalGymMembers}",
-                            icon = Icons.Rounded.EmojiEvents,
-                            accentColor = semantic.infoCyan,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricStatCard(
-                            label = "Weekly Target",
-                            value = "${member.stats.weeklyTargetMetWeeks} wks",
-                            caption = "${member.stats.referralsCount} referrals",
-                            icon = Icons.Rounded.CalendarToday,
-                            accentColor = semantic.activeGreen,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            // 4. Theme Settings (Light / Dark / System)
-            item {
-                SectionHeader(title = "Appearance")
-                Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DarkMode,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "Theme",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AppThemeMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = currentThemeMode == mode,
-                                    onClick = { onChangeThemeMode(mode) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("theme_chip_${mode.name.lowercase()}"),
-                                    label = { Text(mode.label) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. Attendance History, Notification Preferences & Admin Console
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column {
-                        ProfileActionRow(
-                            icon = Icons.Rounded.History,
-                            title = "Attendance History",
-                            subtitle = "${state.attendanceHistory.size} check-ins",
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            testTag = "profile_attendance_history_row",
-                            onClick = { showAttendanceHistoryDialog = true }
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        ProfileActionRow(
-                            icon = Icons.Rounded.NotificationsActive,
-                            title = "Notifications",
-                            subtitle = "Reminders & alerts",
-                            accentColor = semantic.infoCyan,
-                            testTag = "profile_notifications_row",
-                            onClick = {
-                                notificationsViewModel.clearStatusMessage()
-                                showNotificationDialog = true
-                            }
-                        )
-                        if (isAdminAuthorized) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            ProfileActionRow(
-                                icon = Icons.Rounded.AdminPanelSettings,
-                                title = "Admin Console",
-                                subtitle = "Club operations",
-                                accentColor = semantic.warningAmber,
-                                testTag = "profile_admin_preview_row",
-                                onClick = onNavigateToAdminPreview
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 6. Single Inline Release Check Button (Browser-Only)
-            item {
-                val hasNewer = updaterState.hasNewerRelease
-                val updateLabel = when (updaterState.stage) {
-                    AppUpdateStage.CHECKING -> "Checking..."
-                    else -> if (hasNewer || state.updateInfo.availabilityState == UpdateAvailabilityState.UPDATE_AVAILABLE) {
-                        "View Update (v${state.updateInfo.latestVersion})"
-                    } else {
-                        "Check for Updates (v${state.updateInfo.installedVersion})"
-                    }
-                }
-                val isHighlighted = hasNewer || state.updateInfo.availabilityState != UpdateAvailabilityState.UP_TO_DATE
-                Button(
-                    onClick = onNavigateToAppUpdates,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("profile_inline_update_button"),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (isHighlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = updateLabel,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                }
-                val actionMsg = state.updateActionMessage
-                if (!actionMsg.isNullOrBlank() && !hasNewer) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = actionMsg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (updaterState.stage == AppUpdateStage.FAILED) semantic.alertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 0) {
+                    ProfileHeroBannerCard(
+                        member = member,
+                        referralCode = state.referralCode,
+                        isSavingProfile = state.isSavingProfile,
+                        statusMessage = state.profileStatusMessage,
+                        onAvatarTap = { showAvatarLightbox = true },
+                        onChangePhotoTap = launchPhotoPicker,
+                        onEditProfileTap = { showEditProfileDialog = true },
+                        onCopyReferral = copyReferralToClipboard,
+                        onDismissStatus = { profileViewModel.clearProfileMessage() }
                     )
                 }
             }
 
-            // 7. Logout Option
+            // 2. Visual Membership Pass Strip (Days-Left Ring)
             item {
-                OutlinedButton(
-                    onClick = onLogout,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("profile_logout_button"),
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.6f))
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = "Log out",
-                        tint = semantic.alertCoral
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = "Log Out",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = semantic.alertCoral
+                StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 55) {
+                    MembershipPassStripCard(
+                        membership = membership,
+                        onClick = onNavigateToMembership
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            // 3. Minimal-Word 2x2 Animated Personal Stats Grid
+            item {
+                StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 110) {
+                    MinimalAnimatedStatsGrid(
+                        visits = member.stats.totalWorkouts,
+                        streakDays = member.stats.currentStreakDays,
+                        habitsScore = state.habitsScore,
+                        bestStreakDays = member.stats.longestStreakDays
+                    )
+                }
+            }
+
+            // 4. 5-Theme Appearance Studio Card + Live Auto-Preview Spotlight
+            item {
+                StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 165) {
+                    AppearanceStudioCard(
+                        currentThemeMode = currentThemeMode,
+                        onChangeThemeMode = onChangeThemeMode
+                    )
+                }
+            }
+
+            // 5. Training Log, In-App Alerts, and Animated Update Checker
+            item {
+                StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 220) {
+                    ProfileUtilityAndUpdateSection(
+                        attendanceCount = state.attendanceHistory.size,
+                        updateInfo = state.updateInfo,
+                        updaterState = updaterState,
+                        updateActionMessage = state.updateActionMessage,
+                        isAdminAuthorized = isAdminAuthorized,
+                        onOpenAttendanceHistory = { showAttendanceHistoryDialog = true },
+                        onOpenNotifications = {
+                            notificationsViewModel.clearStatusMessage()
+                            showNotificationDialog = true
+                        },
+                        onOpenAdminPreview = onNavigateToAdminPreview,
+                        onCheckUpdatesClick = onNavigateToAppUpdates
+                    )
+                }
+            }
+
+            // 6. Refined Account Session Control Card
+            item {
+                StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 275) {
+                    SessionControlCard(
+                        email = member.email,
+                        onSignOutClick = { showSignOutConfirmDialog = true }
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
+    }
+
+    if (showAvatarLightbox) {
+        AvatarLightboxDialog(
+            fullName = member.fullName,
+            handle = member.handle,
+            avatarUri = member.avatarUri,
+            onChangePhoto = {
+                showAvatarLightbox = false
+                launchPhotoPicker()
+            },
+            onDismiss = { showAvatarLightbox = false }
+        )
+    }
+
+    val cropUri = pendingCropImageUri
+    if (cropUri != null) {
+        AvatarCropperDialog(
+            imageUri = cropUri,
+            isSaving = state.isSavingProfile,
+            onDismiss = {
+                if (!state.isSavingProfile) {
+                    cropSavePending = false
+                    pendingCropImageUri = null
+                }
+            },
+            onCropConfirmed = { source, leftNorm, topNorm, widthNorm, heightNorm ->
+                cropSavePending = true
+                profileViewModel.updateProfileCroppedBitmap(
+                    source = source,
+                    cropLeftNorm = leftNorm,
+                    cropTopNorm = topNorm,
+                    cropWidthNorm = widthNorm,
+                    cropHeightNorm = heightNorm
+                )
+            }
+        )
+    }
+
+    if (showEditProfileDialog) {
+        StyledEditProfileDialog(
+            member = member,
+            isSaving = state.isSavingProfile,
+            onSave = { fullName, handle, bio, phone, goal, onValidationError ->
+                profileViewModel.updateProfileDetails(
+                    fullName = fullName,
+                    handle = handle,
+                    bio = bio,
+                    phone = phone,
+                    fitnessGoal = goal,
+                    onSuccess = { showEditProfileDialog = false },
+                    onValidationError = onValidationError
+                )
+            },
+            onDismiss = { showEditProfileDialog = false }
+        )
+    }
+
+    if (showAttendanceHistoryDialog) {
+        StyledAttendanceHistoryDialog(
+            records = state.attendanceHistory,
+            onDismiss = { showAttendanceHistoryDialog = false }
+        )
     }
 
     if (showNotificationDialog) {
@@ -614,179 +320,41 @@ fun MemberProfileScreen(
         )
     }
 
-    if (showAttendanceHistoryDialog) {
-        AlertDialog(
-            onDismissRequest = { showAttendanceHistoryDialog = false },
-            title = { Text("Attendance History") },
-            text = {
-                if (state.attendanceHistory.isEmpty()) {
-                    Text(
-                        text = "No check-ins yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.attendanceHistory.take(8).forEach { rec ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(text = rec.dateLabel, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    text = rec.checkInTime,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-                }
+    if (showSignOutConfirmDialog) {
+        StyledSignOutConfirmDialog(
+            email = member.email,
+            onConfirmSignOut = {
+                showSignOutConfirmDialog = false
+                onLogout()
             },
-            confirmButton = {
-                TextButton(onClick = { showAttendanceHistoryDialog = false }) { Text("Close") }
-            }
-        )
-    }
-
-    if (showEditProfileDialog) {
-        var draftName by remember(member.fullName) { mutableStateOf(member.fullName) }
-        var draftPhone by remember(member.phone) {
-            mutableStateOf(if (member.phone == "Not added") "" else member.phone)
-        }
-        var draftGoal by remember(member.fitnessGoal) { mutableStateOf(member.fitnessGoal) }
-
-        AlertDialog(
-            onDismissRequest = { showEditProfileDialog = false },
-            title = { Text("Edit Profile") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = draftName,
-                        onValueChange = { draftName = it },
-                        label = { Text("Full Name") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("edit_profile_name_input")
-                    )
-                    OutlinedTextField(
-                        value = draftPhone,
-                        onValueChange = { draftPhone = it },
-                        label = { Text("Phone") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("edit_profile_phone_input")
-                    )
-                    OutlinedTextField(
-                        value = draftGoal,
-                        onValueChange = { draftGoal = it },
-                        label = { Text("Goal") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("edit_profile_goal_input")
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        profileViewModel.updateProfileDetails(draftName, draftPhone, draftGoal)
-                        showEditProfileDialog = false
-                    },
-                    modifier = Modifier.testTag("edit_profile_save_button")
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditProfileDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { showSignOutConfirmDialog = false }
         )
     }
 }
 
 @Composable
-private fun ProfileInfoRow(
-    icon: ImageVector,
-    value: String
+private fun StaggeredProfileSection(
+    visible: Boolean,
+    delayMillis: Int,
+    content: @Composable () -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun ProfileActionRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    accentColor: Color,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag),
-        color = Color.Transparent,
-        onClick = onClick
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = accentColor.copy(alpha = 0.14f),
-                modifier = Modifier.size(38.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(
+            animationSpec = tween(
+                durationMillis = 260,
+                delayMillis = delayMillis,
+                easing = FastOutSlowInEasing
             )
-        }
+        ) + slideInVertically(
+            animationSpec = tween(
+                durationMillis = 280,
+                delayMillis = delayMillis,
+                easing = FastOutSlowInEasing
+            ),
+            initialOffsetY = { it / 8 }
+        )
+    ) {
+        content()
     }
 }

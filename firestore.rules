@@ -48,6 +48,8 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() <= 128 &&
              data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 32 &&
              data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+             (!('handle' in data) || data.handle == null || (data.handle is string && data.handle.size() <= 30 && (data.handle.size() == 0 || data.handle.matches('^[a-z0-9_]{2,30}$')))) &&
+             (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 90)) &&
              data.email is string && data.email.size() <= 120 &&
              (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 32)) &&
              (!('avatarData' in data) || data.avatarData == null || (data.avatarData is string && data.avatarData.size() <= 120000)) &&
@@ -288,7 +290,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().role == 'MEMBER' &&
                        incoming().keys().hasAll(['userId', 'memberCode', 'fullName', 'email', 'role', 'joinedDate', 'referralCode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'memberCode', 'fullName', 'phone', 'email', 'avatarData', 'role', 'joinedDate', 'fitnessGoal', 'referralCode', 'referredByCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'memberCode', 'fullName', 'handle', 'bio', 'phone', 'email', 'avatarData', 'role', 'joinedDate', 'fitnessGoal', 'referralCode', 'referredByCode', 'createdAt', 'updatedAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt) &&
                        isValidUserProfile(incoming());
@@ -302,7 +304,7 @@ service cloud.firestore {
                         incoming().referralCode == existing().referralCode &&
                         incoming().createdAt == existing().createdAt &&
                         isValidTimestamp(incoming().updatedAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'avatarData', 'fitnessGoal', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'handle', 'bio', 'phone', 'avatarData', 'fitnessGoal', 'updatedAt']))
                     );
 
       allow delete: if isAdmin();

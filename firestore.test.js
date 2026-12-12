@@ -80,6 +80,36 @@ test("User PII isolation: Bob cannot read or write Alice's private user profile"
   const bobDb = getDb(testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }));
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).update({ fullName: "Hacked" }));
+
+  // Owner can update optional handle and bio within bounds, and clear them to empty string
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      handle: "alice_lifts",
+      bio: "5am compound lifts & 140g protein daily.",
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      handle: "",
+      bio: "",
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Invalid handle format (uppercase/spaces/symbols) or oversized bio (>90) must fail
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      handle: "Alice Space!",
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      bio: "x".repeat(91),
+      updatedAt: serverTimestamp(),
+    })
+  );
 });
 
 test("Privilege escalation guard: Member cannot self-assign ADMIN role on registration", async () => {

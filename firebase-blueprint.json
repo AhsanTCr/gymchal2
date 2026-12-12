@@ -8,6 +8,8 @@
         "userId": { "type": "string", "description": "Firebase Auth UID of the member" },
         "memberCode": { "type": "string", "description": "Unique human-readable club ID such as GP-1042" },
         "fullName": { "type": "string" },
+        "handle": { "type": "string", "description": "Optional public athlete @handle (2-30 lowercase alphanumeric/underscore characters)" },
+        "bio": { "type": "string", "description": "Optional short athlete motto or bio (max 90 characters)" },
         "phone": { "type": "string" },
         "email": { "type": "string" },
         "avatarData": { "type": "string", "description": "Optional photo URL or compressed base64 JPEG" },

@@ -8,12 +8,15 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 import java.util.Date
 
+@Keep
 @IgnoreExtraProperties
 data class UserProfileDoc(
     @DocumentId val id: String = "",
     val userId: String = "",
     val memberCode: String = "",
     val fullName: String = "",
+    val handle: String? = null,
+    val bio: String? = null,
     val phone: String? = null,
     val email: String = "",
     val avatarData: String? = null,
@@ -29,6 +32,8 @@ data class UserProfileDoc(
         put("userId", userId)
         put("memberCode", memberCode)
         put("fullName", fullName)
+        if (!handle.isNullOrBlank()) put("handle", handle)
+        if (!bio.isNullOrBlank()) put("bio", bio)
         if (!phone.isNullOrBlank()) put("phone", phone)
         put("email", email)
         if (!avatarData.isNullOrBlank()) put("avatarData", avatarData)
@@ -43,11 +48,15 @@ data class UserProfileDoc(
 
     fun toOwnerUpdateMap(
         newFullName: String,
+        newHandle: String? = null,
+        newBio: String? = null,
         newPhone: String?,
         newAvatarData: String?,
         newFitnessGoal: String?
     ): Map<String, Any> = buildMap {
         put("fullName", newFullName)
+        if (newHandle != null) put("handle", newHandle)
+        if (newBio != null) put("bio", newBio)
         if (newPhone != null) put("phone", newPhone)
         if (newAvatarData != null) put("avatarData", newAvatarData)
         if (newFitnessGoal != null) put("fitnessGoal", newFitnessGoal)

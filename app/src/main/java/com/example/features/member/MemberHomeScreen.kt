@@ -69,16 +69,13 @@ fun MemberHomeScreen(
     val member = state.member
     val membership = state.membership
     val isDark = semantic.isDark
-    val canvasBrush = if (isDark) {
-        Brush.verticalGradient(listOf(Color(0xFF070B14), Color(0xFF0A1120), Color(0xFF070B14)))
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                MaterialTheme.colorScheme.background,
-                MaterialTheme.colorScheme.background
-            )
+    val canvasBrush = Brush.verticalGradient(
+        listOf(
+            MaterialTheme.colorScheme.background,
+            MaterialTheme.colorScheme.surfaceContainerLow,
+            MaterialTheme.colorScheme.background
         )
-    }
+    )
 
     if (state.isLoading && member == null) {
         Box(
@@ -117,7 +114,7 @@ fun MemberHomeScreen(
         // Studio Header
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = if (isDark) Color(0xFF0C1324) else MaterialTheme.colorScheme.surface
+            color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column {
                 Row(

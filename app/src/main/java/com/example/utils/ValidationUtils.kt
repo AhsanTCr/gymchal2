@@ -14,4 +14,16 @@ object ValidationUtils {
 
     fun doPasswordsMatch(password: String, confirm: String): Boolean =
         password.isNotEmpty() && password == confirm
+
+    private val HANDLE_REGEX = Regex("^[a-z0-9_]{2,30}$")
+
+    fun normalizeAthleteHandle(raw: String): String =
+        raw.trim().removePrefix("@").lowercase()
+
+    fun isValidAthleteHandle(raw: String): Boolean {
+        val normalized = normalizeAthleteHandle(raw)
+        return normalized.isEmpty() || HANDLE_REGEX.matches(normalized)
+    }
+
+    fun isValidAthleteBio(raw: String): Boolean = raw.trim().length <= 90
 }

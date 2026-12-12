@@ -26,7 +26,9 @@ data class MemberProfile(
     val role: UserRole = UserRole.MEMBER,
     val joinedDate: String,
     val fitnessGoal: String,
-    val stats: PersonalStats
+    val stats: PersonalStats,
+    val handle: String = "",
+    val bio: String = ""
 )
 
 data class AuthSession(

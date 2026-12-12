@@ -173,7 +173,9 @@ class HomeDashboardViewModel(
                 referralsCount = verifiedReferrals,
                 leaderboardRank = myRank,
                 totalGymMembers = club.leaderboardStats.size.coerceAtLeast(1)
-            )
+            ),
+            handle = profileDoc.handle.orEmpty(),
+            bio = profileDoc.bio.orEmpty()
         )
 
         val membershipOverview = MembershipCycleCalculator.toOverview(

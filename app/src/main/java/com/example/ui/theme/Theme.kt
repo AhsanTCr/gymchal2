@@ -13,10 +13,61 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-enum class AppThemeMode(val label: String) {
-    DARK("Dark"),
-    LIGHT("Light"),
-    SYSTEM("System")
+enum class AppThemeMode(val label: String, val studioTitle: String) {
+    SYSTEM("System", "Auto Sync"),
+    LIGHT("Light", "Luminous Sky"),
+    DARK("Dark", "Carbon Night"),
+    EMERALD("Emerald", "Emerald Carbon"),
+    SUNSET("Sunset", "Sunset Arena")
+}
+
+data class ThemePreviewPalette(
+    val canvas: Color,
+    val surface: Color,
+    val primary: Color,
+    val secondary: Color,
+    val ink: Color,
+    val outline: Color
+)
+
+fun AppThemeMode.previewPalette(isSystemDark: Boolean): ThemePreviewPalette {
+    val effective = if (this == AppThemeMode.SYSTEM) {
+        if (isSystemDark) AppThemeMode.DARK else AppThemeMode.LIGHT
+    } else this
+    return when (effective) {
+        AppThemeMode.LIGHT -> ThemePreviewPalette(
+            canvas = SkyAzureCanvas,
+            surface = PastelSkySurface,
+            primary = RoyalSkyBlue,
+            secondary = CyanAzure,
+            ink = DeepRoyalInk,
+            outline = OutlinePastelBlue
+        )
+        AppThemeMode.EMERALD -> ThemePreviewPalette(
+            canvas = EmeraldStudioCanvas,
+            surface = EmeraldStudioSurface,
+            primary = EmeraldStudioPrimary,
+            secondary = EmeraldStudioSecondary,
+            ink = EmeraldStudioInkPrimary,
+            outline = EmeraldStudioOutline
+        )
+        AppThemeMode.SUNSET -> ThemePreviewPalette(
+            canvas = SunsetArenaCanvas,
+            surface = SunsetArenaSurface,
+            primary = SunsetArenaPrimary,
+            secondary = SunsetArenaSecondary,
+            ink = SunsetArenaInkPrimary,
+            outline = SunsetArenaOutline
+        )
+        AppThemeMode.DARK, AppThemeMode.SYSTEM -> ThemePreviewPalette(
+            canvas = MidnightCanvas,
+            surface = MidnightSurface,
+            primary = DarkPrimaryBlue,
+            secondary = DarkCyanAzure,
+            ink = DarkInkPrimary,
+            outline = MidnightOutline
+        )
+    }
 }
 
 data class GymSemanticColors(
@@ -30,7 +81,12 @@ data class GymSemanticColors(
     val infoCyanContainer: Color,
     val accentVolt: Color,
     val onAccentVolt: Color,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val modalSurface: Color = MidnightSurface,
+    val modalBorder: Color = MidnightOutline,
+    val heroBannerStart: Color = Color(0xFF1B3A7A),
+    val heroBannerEnd: Color = Color(0xFF0E1D40),
+    val heroContourColor: Color = Color(0xFF60A5FA)
 )
 
 val LocalGymSemanticColors = staticCompositionLocalOf {
@@ -45,7 +101,12 @@ val LocalGymSemanticColors = staticCompositionLocalOf {
         infoCyanContainer = CyanContainerLight,
         accentVolt = RoyalSkyBlue,
         onAccentVolt = PureIceWhite,
-        isDark = false
+        isDark = false,
+        modalSurface = PureIceWhite,
+        modalBorder = OutlinePastelBlue,
+        heroBannerStart = Color(0xFF2251D1),
+        heroBannerEnd = Color(0xFF0EA5E9),
+        heroContourColor = Color(0xFFFFFFFF)
     )
 }
 
@@ -68,6 +129,10 @@ private val SkyLuxuryLightColorScheme = lightColorScheme(
     onSurface = DeepRoyalInk,
     surfaceVariant = PastelSkyCard,
     onSurfaceVariant = RichSapphireInk,
+    surfaceContainerLow = Color(0xFFF7FAFF),
+    surfaceContainer = Color(0xFFF0F5FF),
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = PastelSkyCard,
     outline = OutlinePastelBlue,
     outlineVariant = OutlinePastelBlue,
     error = CoralAlert,
@@ -95,10 +160,76 @@ private val MidnightDarkColorScheme = darkColorScheme(
     onSurface = DarkInkPrimary,
     surfaceVariant = MidnightCard,
     onSurfaceVariant = DarkInkSecondary,
+    surfaceContainerLow = Color(0xFF10192B),
+    surfaceContainer = MidnightSurface,
+    surfaceContainerHigh = Color(0xFF1B2945),
+    surfaceContainerHighest = MidnightCard,
     outline = MidnightOutline,
     outlineVariant = MidnightOutlineSubtle,
     error = CoralAlertDark,
     onError = MidnightCanvas,
+    errorContainer = CoralContainerDark,
+    onErrorContainer = CoralAlertDark
+)
+
+private val EmeraldCarbonColorScheme = darkColorScheme(
+    primary = EmeraldStudioPrimary,
+    onPrimary = EmeraldStudioOnPrimary,
+    primaryContainer = Color(0xFF113F2E),
+    onPrimaryContainer = Color(0xFFD1FAE5),
+    secondary = EmeraldStudioSecondary,
+    onSecondary = EmeraldStudioCanvas,
+    secondaryContainer = Color(0xFF12383D),
+    onSecondaryContainer = Color(0xFFCFFAFE),
+    tertiary = EmeraldStudioTertiary,
+    onTertiary = EmeraldStudioCanvas,
+    tertiaryContainer = Color(0xFF193C31),
+    onTertiaryContainer = Color(0xFFECFDF5),
+    background = EmeraldStudioCanvas,
+    onBackground = EmeraldStudioInkPrimary,
+    surface = EmeraldStudioSurface,
+    onSurface = EmeraldStudioInkPrimary,
+    surfaceVariant = EmeraldStudioCard,
+    onSurfaceVariant = EmeraldStudioInkSecondary,
+    surfaceContainerLow = Color(0xFF0E1B16),
+    surfaceContainer = EmeraldStudioSurface,
+    surfaceContainerHigh = EmeraldStudioContainerHigh,
+    surfaceContainerHighest = EmeraldStudioCard,
+    outline = EmeraldStudioOutline,
+    outlineVariant = EmeraldStudioOutlineSubtle,
+    error = CoralAlertDark,
+    onError = EmeraldStudioCanvas,
+    errorContainer = CoralContainerDark,
+    onErrorContainer = CoralAlertDark
+)
+
+private val SunsetCrimsonColorScheme = darkColorScheme(
+    primary = SunsetArenaPrimary,
+    onPrimary = PureIceWhite,
+    primaryContainer = Color(0xFF4F1A22),
+    onPrimaryContainer = Color(0xFFFFE4E6),
+    secondary = SunsetArenaSecondary,
+    onSecondary = SunsetArenaCanvas,
+    secondaryContainer = Color(0xFF452C12),
+    onSecondaryContainer = Color(0xFFFEF3C7),
+    tertiary = SunsetArenaTertiary,
+    onTertiary = SunsetArenaCanvas,
+    tertiaryContainer = Color(0xFF471E26),
+    onTertiaryContainer = Color(0xFFFFE4E6),
+    background = SunsetArenaCanvas,
+    onBackground = SunsetArenaInkPrimary,
+    surface = SunsetArenaSurface,
+    onSurface = SunsetArenaInkPrimary,
+    surfaceVariant = SunsetArenaCard,
+    onSurfaceVariant = SunsetArenaInkSecondary,
+    surfaceContainerLow = Color(0xFF180F13),
+    surfaceContainer = SunsetArenaSurface,
+    surfaceContainerHigh = SunsetArenaContainerHigh,
+    surfaceContainerHighest = SunsetArenaCard,
+    outline = SunsetArenaOutline,
+    outlineVariant = SunsetArenaOutlineSubtle,
+    error = CoralAlertDark,
+    onError = SunsetArenaCanvas,
     errorContainer = CoralContainerDark,
     onErrorContainer = CoralAlertDark
 )
@@ -109,11 +240,11 @@ fun ApexPulseTheme(
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
-    val useDarkTheme = when (themeMode) {
-        AppThemeMode.DARK -> true
-        AppThemeMode.LIGHT -> false
-        AppThemeMode.SYSTEM -> systemDark
+    val resolvedMode = when (themeMode) {
+        AppThemeMode.SYSTEM -> if (systemDark) AppThemeMode.DARK else AppThemeMode.LIGHT
+        else -> themeMode
     }
+    val useDarkTheme = resolvedMode != AppThemeMode.LIGHT
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -127,23 +258,16 @@ fun ApexPulseTheme(
         }
     }
 
-    val colorScheme = if (useDarkTheme) MidnightDarkColorScheme else SkyLuxuryLightColorScheme
-    val semanticColors = if (useDarkTheme) {
-        GymSemanticColors(
-            activeGreen = EmeraldActiveDark,
-            activeGreenContainer = EmeraldContainerDark,
-            warningAmber = AmberWarningDark,
-            warningAmberContainer = AmberContainerDark,
-            alertCoral = CoralAlertDark,
-            alertCoralContainer = CoralContainerDark,
-            infoCyan = CyanInfoDark,
-            infoCyanContainer = CyanContainerDark,
-            accentVolt = DarkPrimaryBlue,
-            onAccentVolt = PureIceWhite,
-            isDark = true
-        )
-    } else {
-        GymSemanticColors(
+    val colorScheme = when (resolvedMode) {
+        AppThemeMode.LIGHT -> SkyLuxuryLightColorScheme
+        AppThemeMode.DARK -> MidnightDarkColorScheme
+        AppThemeMode.EMERALD -> EmeraldCarbonColorScheme
+        AppThemeMode.SUNSET -> SunsetCrimsonColorScheme
+        AppThemeMode.SYSTEM -> MidnightDarkColorScheme
+    }
+
+    val semanticColors = when (resolvedMode) {
+        AppThemeMode.LIGHT -> GymSemanticColors(
             activeGreen = EmeraldActive,
             activeGreenContainer = EmeraldContainerLight,
             warningAmber = AmberWarning,
@@ -154,7 +278,66 @@ fun ApexPulseTheme(
             infoCyanContainer = CyanContainerLight,
             accentVolt = RoyalSkyBlue,
             onAccentVolt = PureIceWhite,
-            isDark = false
+            isDark = false,
+            modalSurface = PureIceWhite,
+            modalBorder = OutlinePastelBlue,
+            heroBannerStart = Color(0xFF2251D1),
+            heroBannerEnd = Color(0xFF0EA5E9),
+            heroContourColor = Color(0xFFFFFFFF)
+        )
+        AppThemeMode.EMERALD -> GymSemanticColors(
+            activeGreen = EmeraldStudioPrimary,
+            activeGreenContainer = Color(0xFF103829),
+            warningAmber = AmberWarningDark,
+            warningAmberContainer = AmberContainerDark,
+            alertCoral = CoralAlertDark,
+            alertCoralContainer = CoralContainerDark,
+            infoCyan = EmeraldStudioSecondary,
+            infoCyanContainer = Color(0xFF11353B),
+            accentVolt = EmeraldStudioPrimary,
+            onAccentVolt = EmeraldStudioOnPrimary,
+            isDark = true,
+            modalSurface = EmeraldStudioContainerHigh,
+            modalBorder = EmeraldStudioOutline,
+            heroBannerStart = Color(0xFF0F3D2E),
+            heroBannerEnd = Color(0xFF0A221B),
+            heroContourColor = EmeraldStudioPrimary
+        )
+        AppThemeMode.SUNSET -> GymSemanticColors(
+            activeGreen = EmeraldActiveDark,
+            activeGreenContainer = EmeraldContainerDark,
+            warningAmber = SunsetArenaSecondary,
+            warningAmberContainer = Color(0xFF422810),
+            alertCoral = SunsetArenaPrimary,
+            alertCoralContainer = Color(0xFF4A1821),
+            infoCyan = SunsetArenaSecondary,
+            infoCyanContainer = Color(0xFF3E2614),
+            accentVolt = SunsetArenaPrimary,
+            onAccentVolt = PureIceWhite,
+            isDark = true,
+            modalSurface = SunsetArenaContainerHigh,
+            modalBorder = SunsetArenaOutline,
+            heroBannerStart = Color(0xFF5C1B28),
+            heroBannerEnd = Color(0xFF231118),
+            heroContourColor = SunsetArenaSecondary
+        )
+        AppThemeMode.DARK, AppThemeMode.SYSTEM -> GymSemanticColors(
+            activeGreen = EmeraldActiveDark,
+            activeGreenContainer = EmeraldContainerDark,
+            warningAmber = AmberWarningDark,
+            warningAmberContainer = AmberContainerDark,
+            alertCoral = CoralAlertDark,
+            alertCoralContainer = CoralContainerDark,
+            infoCyan = CyanInfoDark,
+            infoCyanContainer = CyanContainerDark,
+            accentVolt = DarkPrimaryBlue,
+            onAccentVolt = PureIceWhite,
+            isDark = true,
+            modalSurface = Color(0xFF17243E),
+            modalBorder = MidnightOutline,
+            heroBannerStart = Color(0xFF1C3873),
+            heroBannerEnd = Color(0xFF0E1933),
+            heroContourColor = DarkCyanAzure
         )
     }
 

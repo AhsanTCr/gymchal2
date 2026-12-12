@@ -1,6 +1,7 @@
 package com.example.features.profile
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.config.AppConfig
@@ -29,6 +30,8 @@ import com.example.utils.GitHubReleaseChecker
 import com.example.utils.ImageCompressionUtils
 import com.example.utils.MembershipCycleCalculator
 import com.example.utils.StreakAndLeaderboardEngine
+import com.example.utils.ValidationUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +61,7 @@ data class MemberProfileUiState(
     ),
     val profileStatusMessage: String? = null,
     val updateActionMessage: String? = null,
+    val habitsScore: Int = 0,
     val isSavingProfile: Boolean = false
 )
 
@@ -132,9 +136,9 @@ class ProfileViewModel(
             currentUserId = currentUserId
         )
         val myRank = ranked.firstOrNull { it.memberId == currentUserId }?.rank ?: 0
-        val lbVerifiedRefs = club.leaderboardStats
-            .firstOrNull { it.userId == currentUserId }
-            ?.verifiedReferralsCount?.toInt() ?: 0
+        val lbEntry = club.leaderboardStats.firstOrNull { it.userId == currentUserId }
+        val lbVerifiedRefs = lbEntry?.verifiedReferralsCount?.toInt() ?: 0
+        val lbHabitsScore = lbEntry?.healthyHabitsScore?.toInt() ?: 0
         val verifiedReferrals = maxOf(lbVerifiedRefs, club.referrals.count { it.isVerified })
 
         val member = profileDoc?.let {
@@ -157,7 +161,9 @@ class ProfileViewModel(
                     referralsCount = verifiedReferrals,
                     leaderboardRank = myRank,
                     totalGymMembers = club.leaderboardStats.size.coerceAtLeast(1)
-                )
+                ),
+                handle = it.handle.orEmpty(),
+                bio = it.bio.orEmpty()
             )
         }
 
@@ -234,7 +240,12 @@ class ProfileViewModel(
                 githubRepo = resolvedRepo
             ),
             profileStatusMessage = feedback.first,
-            updateActionMessage = updater.errorMessage ?: updater.statusMessage ?: feedback.second,
+            updateActionMessage = when {
+                updater.showManualFeedback -> updater.errorMessage ?: updater.statusMessage ?: feedback.second
+                updater.stage == AppUpdateStage.UPDATE_AVAILABLE -> updater.statusMessage
+                else -> feedback.second
+            },
+            habitsScore = lbHabitsScore,
             isSavingProfile = feedback.third
         )
     }.catch { error ->
@@ -266,12 +277,16 @@ class ProfileViewModel(
                 }
                 repository.updateMemberProfile(
                     fullName = currentMember.fullName,
-                    phone = currentMember.phone.takeIf { it != "Not added" },
+                    phone = currentMember.phone.takeIf { it != "Not added" } ?: "",
                     avatarData = compressed,
-                    fitnessGoal = currentMember.fitnessGoal
+                    fitnessGoal = currentMember.fitnessGoal,
+                    handle = currentMember.handle,
+                    bio = currentMember.bio
                 )
                 _isSavingProfile.value = false
                 _profileStatusMessage.value = "Profile picture updated."
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _isSavingProfile.value = false
                 _profileStatusMessage.value = e.toFriendlyFirestoreMessage("Could not save profile picture.")
@@ -279,13 +294,81 @@ class ProfileViewModel(
         }
     }
 
-    fun updateProfileDetails(fullName: String, phone: String, fitnessGoal: String) {
+    fun updateProfileCroppedBitmap(
+        source: Bitmap,
+        cropLeftNorm: Float,
+        cropTopNorm: Float,
+        cropWidthNorm: Float,
+        cropHeightNorm: Float
+    ) {
+        val currentMember = uiState.value.member ?: return
+        _isSavingProfile.value = true
+        _profileStatusMessage.value = null
+
+        viewModelScope.launch {
+            try {
+                val compressed = ImageCompressionUtils.cropAndCompressBitmapToDataUri(
+                    source = source,
+                    cropLeftNorm = cropLeftNorm,
+                    cropTopNorm = cropTopNorm,
+                    cropWidthNorm = cropWidthNorm,
+                    cropHeightNorm = cropHeightNorm
+                )
+                if (compressed == null) {
+                    _isSavingProfile.value = false
+                    _profileStatusMessage.value = "Could not process cropped photo."
+                    return@launch
+                }
+                repository.updateMemberProfile(
+                    fullName = currentMember.fullName,
+                    phone = currentMember.phone.takeIf { it != "Not added" } ?: "",
+                    avatarData = compressed,
+                    fitnessGoal = currentMember.fitnessGoal,
+                    handle = currentMember.handle,
+                    bio = currentMember.bio
+                )
+                _isSavingProfile.value = false
+                _profileStatusMessage.value = "Profile picture updated."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _isSavingProfile.value = false
+                _profileStatusMessage.value = e.toFriendlyFirestoreMessage("Could not save cropped picture.")
+            }
+        }
+    }
+
+    fun updateProfileDetails(
+        fullName: String,
+        handle: String,
+        bio: String,
+        phone: String,
+        fitnessGoal: String,
+        onSuccess: () -> Unit = {},
+        onValidationError: (String) -> Unit = { _profileStatusMessage.value = it }
+    ) {
         val currentMember = uiState.value.member ?: return
         val trimmedName = fullName.trim()
-        if (trimmedName.length < 2) {
-            _profileStatusMessage.value = "Name must be at least 2 characters."
+        if (trimmedName.length < 2 || trimmedName.length > 80) {
+            onValidationError("Name must be between 2 and 80 characters.")
             return
         }
+        val normalizedHandle = ValidationUtils.normalizeAthleteHandle(handle)
+        if (!ValidationUtils.isValidAthleteHandle(normalizedHandle)) {
+            onValidationError("Handle must be 2–30 lowercase letters, numbers, or underscores.")
+            return
+        }
+        val trimmedBio = bio.trim()
+        if (!ValidationUtils.isValidAthleteBio(trimmedBio)) {
+            onValidationError("Bio must be 90 characters or fewer.")
+            return
+        }
+        val cleanPhone = phone.trim().let { if (it.equals("Not added", ignoreCase = true)) "" else it }
+        if (cleanPhone.length > 32) {
+            onValidationError("Phone number must be 32 characters or fewer.")
+            return
+        }
+
         _isSavingProfile.value = true
         _profileStatusMessage.value = null
 
@@ -293,15 +376,20 @@ class ProfileViewModel(
             try {
                 repository.updateMemberProfile(
                     fullName = trimmedName,
-                    phone = phone.trim().takeIf { it.isNotBlank() && it != "Not added" },
+                    phone = cleanPhone,
                     avatarData = currentMember.avatarUri,
-                    fitnessGoal = fitnessGoal.trim().takeIf { it.isNotBlank() }
+                    fitnessGoal = fitnessGoal.trim().takeIf { it.isNotBlank() },
+                    handle = normalizedHandle,
+                    bio = trimmedBio
                 )
                 _isSavingProfile.value = false
-                _profileStatusMessage.value = "Profile details saved."
+                _profileStatusMessage.value = "Profile updated."
+                onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _isSavingProfile.value = false
-                _profileStatusMessage.value = e.toFriendlyFirestoreMessage("Failed to update profile.")
+                onValidationError(e.toFriendlyFirestoreMessage("Failed to update profile."))
             }
         }
     }
@@ -313,6 +401,11 @@ class ProfileViewModel(
     fun checkForAppUpdates(context: Context) {
         _updateActionMessage.value = null
         AppUpdateManager.checkForUpdates(context, force = true)
+    }
+
+    fun clearManualUpdateMessage() {
+        _updateActionMessage.value = null
+        AppUpdateManager.clearManualFeedback()
     }
 }
 

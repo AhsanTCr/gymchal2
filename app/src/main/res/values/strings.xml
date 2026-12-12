@@ -26,4 +26,17 @@
     <string name="cd_updater_close">Close storefront</string>
     <string name="cd_updater_refresh">Refresh storefront</string>
     <string name="cd_updater_open_outside">Open in external browser</string>
+    <string name="profile_edit">Edit</string>
+    <string name="profile_change_photo">Change Photo</string>
+    <string name="profile_crop_title">Frame Avatar</string>
+    <string name="profile_crop_apply">Save Photo</string>
+    <string name="profile_training_log">Training Log</string>
+    <string name="profile_in_app_alerts">In-App Alerts</string>
+    <string name="profile_theme_studio">Appearance Studio</string>
+    <string name="profile_sign_out">Sign Out</string>
+    <string name="profile_sign_out_title">Sign Out of GymChal?</string>
+    <string name="profile_sign_out_message">Your workouts, streaks, and nutrition logs stay synced to your Google account.</string>
+    <string name="cd_profile_edit">Edit profile details</string>
+    <string name="cd_profile_camera">Update profile picture</string>
+    <string name="cd_profile_lightbox_close">Close portrait preview</string>
 </resources>

@@ -27,9 +27,13 @@ import com.example.utils.NutritionAnalyticsEngine
 import com.example.utils.QrAntiFraudVerifier
 // import com.example.utils.QrMatrixGenerator
 import com.example.utils.QrVerificationResult
+import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.previewPalette
 import com.example.utils.StreakAndLeaderboardEngine
+import com.example.utils.ValidationUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.text.SimpleDateFormat
@@ -452,5 +456,50 @@ class GymArchitectureTest {
 
         AppUpdateManager.closeInAppStorefront()
         assertFalse(AppUpdateManager.state.value.isInAppStorefrontOpen)
+    }
+
+    @Test
+    fun `athlete handle and bio validation enforce firestore rule bounds`() {
+        assertEquals("iron_wolf99", ValidationUtils.normalizeAthleteHandle("  @Iron_Wolf99 "))
+        assertTrue(ValidationUtils.isValidAthleteHandle(""))
+        assertTrue(ValidationUtils.isValidAthleteHandle("@gym_24"))
+        assertFalse(ValidationUtils.isValidAthleteHandle("a"))
+        assertFalse(ValidationUtils.isValidAthleteHandle("bad-handle!"))
+        assertFalse(ValidationUtils.isValidAthleteHandle("a".repeat(31)))
+
+        assertTrue(ValidationUtils.isValidAthleteBio(""))
+        assertTrue(ValidationUtils.isValidAthleteBio("x".repeat(90)))
+        assertFalse(ValidationUtils.isValidAthleteBio("x".repeat(91)))
+    }
+
+    @Test
+    fun `expanded theme modes include emerald and sunset studio palettes`() {
+        assertEquals(5, AppThemeMode.entries.size)
+        val emeraldPalette = AppThemeMode.EMERALD.previewPalette(isSystemDark = false)
+        val sunsetPalette = AppThemeMode.SUNSET.previewPalette(isSystemDark = false)
+        assertTrue(emeraldPalette.primary != sunsetPalette.primary)
+        assertTrue(
+            AppThemeMode.SYSTEM.previewPalette(isSystemDark = true) ==
+                AppThemeMode.DARK.previewPalette(isSystemDark = true)
+        )
+        assertTrue(
+            AppThemeMode.SYSTEM.previewPalette(isSystemDark = false) ==
+                AppThemeMode.LIGHT.previewPalette(isSystemDark = false)
+        )
+    }
+
+    @Test
+    fun `update manager keeps launch feedback hidden unless manually triggered and clears manual banner`() {
+        val silentState = AppUpdateManagerState(
+            stage = AppUpdateStage.UP_TO_DATE,
+            lastCheckWasManual = false,
+            showManualFeedback = false,
+            statusMessage = null
+        )
+        assertFalse(silentState.showManualFeedback)
+        assertNull(silentState.statusMessage)
+
+        AppUpdateManager.clearManualFeedback()
+        assertFalse(AppUpdateManager.state.value.showManualFeedback)
     }
 }

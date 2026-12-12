@@ -64,3 +64,36 @@ val CyanContainerDark = Color(0xFF102E47)
 val PodiumGold = Color(0xFFE59712)
 val PodiumSilver = Color(0xFF8B73FF)
 val PodiumBronze = Color(0xFFD9820B)
+
+// --- Emerald Carbon Studio Theme Palette (Deep Charcoal + Mint) ---
+val EmeraldStudioCanvas = Color(0xFF091310)
+val EmeraldStudioSurface = Color(0xFF11211B)
+val EmeraldStudioCard = Color(0xFF182E25)
+val EmeraldStudioContainerHigh = Color(0xFF1E372D)
+val EmeraldStudioOutline = Color(0xFF2B4D3F)
+val EmeraldStudioOutlineSubtle = Color(0xFF1D362C)
+
+val EmeraldStudioPrimary = Color(0xFF2EE59D)
+val EmeraldStudioOnPrimary = Color(0xFF052014)
+val EmeraldStudioSecondary = Color(0xFF5CE1E6)
+val EmeraldStudioTertiary = Color(0xFFA7F3D0)
+
+val EmeraldStudioInkPrimary = Color(0xFFECFDF5)
+val EmeraldStudioInkSecondary = Color(0xFF93C5B3)
+
+// --- Sunset Crimson Arena Theme Palette (Obsidian + Coral Gold) ---
+val SunsetArenaCanvas = Color(0xFF120B0E)
+val SunsetArenaSurface = Color(0xFF1E1318)
+val SunsetArenaCard = Color(0xFF2A1B22)
+val SunsetArenaContainerHigh = Color(0xFF36222B)
+val SunsetArenaOutline = Color(0xFF4F2F3C)
+val SunsetArenaOutlineSubtle = Color(0xFF38202A)
+
+val SunsetArenaPrimary = Color(0xFFFF5A5F)
+val SunsetArenaOnPrimary = Color(0xFF2B0609)
+val SunsetArenaSecondary = Color(0xFFFFB74D)
+val SunsetArenaTertiary = Color(0xFFFF8A80)
+
+val SunsetArenaInkPrimary = Color(0xFFFFF1F2)
+val SunsetArenaInkSecondary = Color(0xFFD4A7B1)
+

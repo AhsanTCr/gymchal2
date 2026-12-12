@@ -41,7 +41,9 @@ data class AppUpdateManagerState(
     val errorMessage: String? = null,
     val bannerDismissed: Boolean = false,
     val dialogDismissedForTag: String? = null,
-    val hasCheckedLaunch: Boolean = false
+    val hasCheckedLaunch: Boolean = false,
+    val lastCheckWasManual: Boolean = false,
+    val showManualFeedback: Boolean = false
 ) {
     val releaseKey: String?
         get() = release?.let { it.tagName.ifBlank { it.version } }
@@ -122,8 +124,10 @@ object AppUpdateManager {
                     githubRepo = AppConfig.DEFAULT_GITHUB_REPO,
                     storefrontUrl = AppConfig.PLAYSTORE_UPDATE_URL,
                     errorMessage = null,
-                    statusMessage = "Checking ${AppConfig.DEFAULT_GITHUB_REPO} releases...",
-                    hasCheckedLaunch = true
+                    statusMessage = if (force) "Checking ${AppConfig.DEFAULT_GITHUB_REPO} releases..." else null,
+                    hasCheckedLaunch = true,
+                    lastCheckWasManual = force,
+                    showManualFeedback = force
                 )
             }
 
@@ -133,7 +137,8 @@ object AppUpdateManager {
                         it.copy(
                             stage = AppUpdateStage.FAILED,
                             statusMessage = null,
-                            errorMessage = result.message
+                            errorMessage = if (force) result.message else null,
+                            showManualFeedback = force
                         )
                     }
                 }
@@ -146,8 +151,9 @@ object AppUpdateManager {
                             it.copy(
                                 stage = AppUpdateStage.UP_TO_DATE,
                                 release = release,
-                                statusMessage = "You are on the latest GymChal release (v$installedVer).",
-                                errorMessage = null
+                                statusMessage = if (force) "You are on the latest GymChal release (v$installedVer)." else null,
+                                errorMessage = null,
+                                showManualFeedback = force
                             )
                         }
                     } else {
@@ -158,12 +164,23 @@ object AppUpdateManager {
                                 bannerDismissed = false,
                                 dialogDismissedForTag = if (force) null else it.dialogDismissedForTag,
                                 statusMessage = "GymChal v${release.version} is available via playstore.bolt.host.",
-                                errorMessage = null
+                                errorMessage = null,
+                                showManualFeedback = force
                             )
                         }
                     }
                 }
             }
+        }
+    }
+
+    fun clearManualFeedback() {
+        _state.update { state ->
+            state.copy(
+                showManualFeedback = false,
+                statusMessage = if (state.stage == AppUpdateStage.UPDATE_AVAILABLE) state.statusMessage else null,
+                errorMessage = null
+            )
         }
     }
 

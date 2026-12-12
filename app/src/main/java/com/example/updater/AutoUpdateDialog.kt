@@ -62,9 +62,9 @@ fun AutoUpdateDialog(
                 .widthIn(max = 420.dp)
                 .testTag("auto_update_launch_dialog"),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            tonalElevation = 6.dp
+            color = semantic.modalSurface,
+            border = BorderStroke(1.dp, semantic.modalBorder),
+            tonalElevation = 8.dp
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),

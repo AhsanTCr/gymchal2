@@ -294,15 +294,25 @@ class MemberFirestoreRepository(
         fullName: String,
         phone: String?,
         avatarData: String?,
-        fitnessGoal: String?
+        fitnessGoal: String?,
+        handle: String? = null,
+        bio: String? = null
     ) {
+        val normalizedName = fullName.trim().ifBlank { "Club Member" }.take(80)
+        val normalizedHandle = handle?.trim()?.removePrefix("@")?.lowercase()
+        val normalizedBio = bio?.trim()?.take(90)
+        val normalizedPhone = phone?.trim()?.take(32)
+        val normalizedGoal = fitnessGoal?.trim()?.takeIf { it.isNotBlank() }?.take(140)
+
         if (isPausedGuestSession) {
             guestProfileFlow.update { current ->
                 current.copy(
-                    fullName = fullName.trim().ifBlank { current.fullName },
-                    phone = phone?.trim()?.takeIf { it.isNotBlank() },
+                    fullName = normalizedName,
+                    handle = normalizedHandle ?: current.handle,
+                    bio = normalizedBio ?: current.bio,
+                    phone = normalizedPhone ?: current.phone,
                     avatarData = avatarData,
-                    fitnessGoal = fitnessGoal?.trim()?.takeIf { it.isNotBlank() } ?: current.fitnessGoal
+                    fitnessGoal = normalizedGoal ?: current.fitnessGoal
                 )
             }
             return
@@ -312,15 +322,19 @@ class MemberFirestoreRepository(
         val docRef = firestore.collection("users").document(uid)
         val updateMap = UserProfileDoc(
             userId = uid,
-            fullName = fullName.trim().ifBlank { "Club Member" },
-            phone = phone?.trim()?.takeIf { it.isNotBlank() },
+            fullName = normalizedName,
+            handle = normalizedHandle,
+            bio = normalizedBio,
+            phone = normalizedPhone,
             avatarData = avatarData,
-            fitnessGoal = fitnessGoal?.trim()?.takeIf { it.isNotBlank() }
+            fitnessGoal = normalizedGoal
         ).toOwnerUpdateMap(
-            newFullName = fullName.trim().ifBlank { "Club Member" },
-            newPhone = phone?.trim()?.takeIf { it.isNotBlank() },
+            newFullName = normalizedName,
+            newHandle = normalizedHandle,
+            newBio = normalizedBio,
+            newPhone = normalizedPhone,
             newAvatarData = avatarData,
-            newFitnessGoal = fitnessGoal?.trim()?.takeIf { it.isNotBlank() }
+            newFitnessGoal = normalizedGoal
         )
         try {
             docRef.update(updateMap).await()
@@ -329,7 +343,7 @@ class MemberFirestoreRepository(
             val lbSnap = runCatching { lbRef.get().await() }.getOrNull()
             if (lbSnap != null && lbSnap.exists()) {
                 val lbUpdates = buildMap<String, Any> {
-                    put("memberName", fullName.trim().ifBlank { "Club Member" })
+                    put("memberName", normalizedName)
                     if (!avatarData.isNullOrBlank()) put("avatarData", avatarData)
                     put("updatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp())
                 }
