@@ -11,11 +11,12 @@ object AppRoutes {
     // Member bottom navigation tabs
     const val ROUTE_MEMBER_HOME = "member_home"
     const val ROUTE_LEADERBOARD = "leaderboard"
-    const val ROUTE_QR_ATTENDANCE = "qr_attendance"
+    const val ROUTE_MEMBER_CHAT = "member_chat"
     const val ROUTE_DAILY_GOALS = "daily_goals"
     const val ROUTE_MEMBER_PROFILE = "member_profile"
 
-    // Secondary Member screens
+    // Secondary Member screens (launched from Home or Profile)
+    const val ROUTE_QR_ATTENDANCE = "qr_attendance"
     const val ROUTE_MY_MEMBERSHIP = "my_membership"
     const val ROUTE_ANNOUNCEMENTS = "announcements"
 
@@ -25,7 +26,7 @@ object AppRoutes {
     val bottomBarRoutes = setOf(
         ROUTE_MEMBER_HOME,
         ROUTE_LEADERBOARD,
-        ROUTE_QR_ATTENDANCE,
+        ROUTE_MEMBER_CHAT,
         ROUTE_DAILY_GOALS,
         ROUTE_MEMBER_PROFILE
     )

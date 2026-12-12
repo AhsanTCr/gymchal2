@@ -300,6 +300,47 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["adminUserId", "adminEmail", "actionType", "targetId", "summary", "createdAt"]
+    },
+    "ClubChatMessage": {
+      "title": "ClubChatMessage",
+      "description": "Lean Club Lounge chat message without duplicated avatar payloads, supporting TTL expiration.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderStreakDays": { "type": "integer" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "senderStreakDays", "text", "createdAt", "expiresAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "1-on-1 direct message thread metadata scoped to two participant UIDs.",
+      "type": "object",
+      "properties": {
+        "participantUids": { "type": "array" },
+        "participantNames": { "type": "object" },
+        "lastMessageText": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantUids", "participantNames", "lastMessageText", "lastSenderId", "updatedAt"]
+    },
+    "DirectChatMessage": {
+      "title": "DirectChatMessage",
+      "description": "Lean 1-on-1 direct message with denormalized participantUids and TTL expiration.",
+      "type": "object",
+      "properties": {
+        "participantUids": { "type": "array" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantUids", "senderId", "senderName", "text", "createdAt", "expiresAt"]
     }
   },
   "firestore": {
@@ -374,6 +415,18 @@
     "/admin_audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Immutable log of admin mutations"
+    },
+    "/club_chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ClubChatMessage" },
+      "description": "Windowed Club Lounge chat messages with TTL retention"
+    },
+    "/chat_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "1-on-1 direct message threads scoped to two member UIDs"
+    },
+    "/chat_threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectChatMessage" },
+      "description": "Windowed 1-on-1 direct messages with TTL retention"
     }
   }
 }

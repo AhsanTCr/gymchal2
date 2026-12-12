@@ -13,7 +13,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.example.database.safeFirebaseAuth
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -64,9 +63,7 @@ object GymAuthManager {
             if (!value.isNullOrBlank()) return value
         }
 
-        return runCatching { context.getString(R.string.default_web_client_id).trim() }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
+        return null
     }
 
     @Suppress("DEPRECATION")

@@ -213,6 +213,48 @@ service cloud.firestore {
              (!('details' in data) || data.details == null || (data.details is string && data.details.size() <= 600));
     }
 
+    function isValidClubChatMessage(data) {
+      return data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 80 &&
+             data.senderStreakDays is int && data.senderStreakDays >= 0 && data.senderStreakDays <= 3660 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             data.expiresAt is timestamp && data.expiresAt >= request.time;
+    }
+
+    function isValidChatThread(data, threadId) {
+      return data.participantUids is list &&
+             data.participantUids.size() == 2 &&
+             data.participantUids[0] is string && data.participantUids[1] is string &&
+             data.participantUids[0] < data.participantUids[1] &&
+             threadId == (data.participantUids[0] + '_' + data.participantUids[1]) &&
+             data.participantNames is map &&
+             data.participantNames.size() <= 2 &&
+             data.lastMessageText is string && data.lastMessageText.size() >= 1 && data.lastMessageText.size() <= 200 &&
+             data.lastSenderId is string && data.lastSenderId in data.participantUids &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDirectChatMessage(data, threadId) {
+      return data.participantUids is list &&
+             data.participantUids.size() == 2 &&
+             data.participantUids[0] is string && data.participantUids[1] is string &&
+             data.participantUids[0] < data.participantUids[1] &&
+             threadId == (data.participantUids[0] + '_' + data.participantUids[1]) &&
+             data.senderId is string && data.senderId in data.participantUids &&
+             data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 80 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             data.expiresAt is timestamp && data.expiresAt >= request.time;
+    }
+
+    function isThreadIdForCaller(threadId) {
+      return isSignedIn() && (
+        threadId.matches('^' + request.auth.uid + '_.*') ||
+        threadId.matches('.*_' + request.auth.uid + '$')
+      );
+    }
+
     // --- Admin Registry ---
     match /admins/{adminUid} {
       allow get: if isOwner(adminUid) || isAdmin();
@@ -502,6 +544,64 @@ service cloud.firestore {
 
       allow update: if isValidId(referralId) && isAdmin() && isValidReferralRecord(incoming());
       allow delete: if false;
+    }
+
+    // --- Club Lounge Chat (Lean messages, no avatar payloads, TTL retention) ---
+    match /club_chat_messages/{messageId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(messageId) &&
+                       isSignedIn() &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().keys().hasAll(['senderId', 'senderName', 'senderStreakDays', 'text', 'createdAt', 'expiresAt']) &&
+                       incoming().keys().hasOnly(['senderId', 'senderName', 'senderStreakDays', 'text', 'createdAt', 'expiresAt']) &&
+                       isValidClubChatMessage(incoming());
+      allow update: if false;
+      allow delete: if isValidId(messageId) &&
+                       isSignedIn() &&
+                       (existing().senderId == request.auth.uid || isAdmin());
+    }
+
+    // --- 1-on-1 Direct Message Threads & Windowed Messages ---
+    match /chat_threads/{threadId} {
+      allow get: if isValidId(threadId) && isSignedIn() &&
+                    (request.auth.uid in existing().participantUids || isAdmin());
+      allow list: if isSignedIn() &&
+                     (request.auth.uid in existing().participantUids || isAdmin());
+      allow create: if isValidId(threadId) &&
+                       isSignedIn() &&
+                       request.auth.uid in incoming().participantUids &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       incoming().keys().hasAll(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'updatedAt']) &&
+                       isValidChatThread(incoming(), threadId);
+      allow update: if isValidId(threadId) &&
+                       isSignedIn() &&
+                       request.auth.uid in existing().participantUids &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       incoming().keys().hasAll(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participantUids', 'participantNames', 'lastMessageText', 'lastSenderId', 'updatedAt']) &&
+                       isValidChatThread(incoming(), threadId);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && isSignedIn() &&
+                      (request.auth.uid in existing().participantUids || isAdmin());
+        allow list: if isValidId(threadId) && (isThreadIdForCaller(threadId) || isAdmin());
+        allow create: if isValidId(threadId) &&
+                         isValidId(messageId) &&
+                         isSignedIn() &&
+                         request.auth.uid in incoming().participantUids &&
+                         incoming().senderId == request.auth.uid &&
+                         incoming().keys().hasAll(['participantUids', 'senderId', 'senderName', 'text', 'createdAt', 'expiresAt']) &&
+                         incoming().keys().hasOnly(['participantUids', 'senderId', 'senderName', 'text', 'createdAt', 'expiresAt']) &&
+                         isValidDirectChatMessage(incoming(), threadId);
+        allow update: if false;
+        allow delete: if isValidId(threadId) &&
+                         isValidId(messageId) &&
+                         isSignedIn() &&
+                         (existing().senderId == request.auth.uid || isAdmin());
+      }
     }
   }
 }

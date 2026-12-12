@@ -1,10 +1,12 @@
 package com.example.database
 
+import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+import java.util.Date
 
 @IgnoreExtraProperties
 data class UserProfileDoc(
@@ -530,4 +532,65 @@ data class AdminAuditLogDoc(
         if (!details.isNullOrBlank()) put("details", details)
         put("createdAt", FieldValue.serverTimestamp())
     }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ClubChatMessageDoc(
+    @DocumentId val id: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val senderStreakDays: Long = 0L,
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    val expiresAt: Timestamp? = null
+) {
+    fun toCreateMap(expiresAtDate: Date): Map<String, Any> = mapOf(
+        "senderId" to senderId,
+        "senderName" to senderName,
+        "senderStreakDays" to senderStreakDays,
+        "text" to text,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "expiresAt" to Timestamp(expiresAtDate)
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ChatThreadDoc(
+    @DocumentId val id: String = "",
+    val participantUids: List<String> = emptyList(),
+    val participantNames: Map<String, String> = emptyMap(),
+    val lastMessageText: String = "",
+    val lastSenderId: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toWriteMap(): Map<String, Any> = mapOf(
+        "participantUids" to participantUids,
+        "participantNames" to participantNames,
+        "lastMessageText" to lastMessageText,
+        "lastSenderId" to lastSenderId,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DirectChatMessageDoc(
+    @DocumentId val id: String = "",
+    val participantUids: List<String> = emptyList(),
+    val senderId: String = "",
+    val senderName: String = "",
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    val expiresAt: Timestamp? = null
+) {
+    fun toCreateMap(expiresAtDate: Date): Map<String, Any> = mapOf(
+        "participantUids" to participantUids,
+        "senderId" to senderId,
+        "senderName" to senderName,
+        "text" to text,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "expiresAt" to Timestamp(expiresAtDate)
+    )
 }

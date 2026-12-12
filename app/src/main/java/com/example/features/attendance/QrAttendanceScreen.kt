@@ -2,6 +2,7 @@ package com.example.features.attendance
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -12,12 +13,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +58,7 @@ import com.example.features.qr.QrScannerViewfinder
 import com.example.models.AttendanceRecord
 import com.example.models.QrScanUiState
 import com.example.models.TodayAttendanceState
+import com.example.ui.components.ApexSubScreenTopBar
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InfoCalloutBanner
 import com.example.ui.components.SectionHeader
@@ -62,8 +67,10 @@ import com.example.ui.theme.LocalGymSemanticColors
 @Composable
 fun QrAttendanceScreen(
     viewModel: QrAttendanceViewModel,
+    onNavigateBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    BackHandler { onNavigateBack() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val semantic = LocalGymSemanticColors.current
     val context = LocalContext.current
@@ -89,23 +96,28 @@ fun QrAttendanceScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
         ) {
-            item {
-                Text(
-                    text = "Check-In",
-                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
+            ApexSubScreenTopBar(
+                title = "Check-In",
+                subtitle = "Entrance QR Verification",
+                onBackClick = onNavigateBack
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
 
             // Eye-Comfort Today's Status Bar
             item {
@@ -325,6 +337,7 @@ fun QrAttendanceScreen(
                     AttendanceHistoryRow(record = record)
                 }
             }
+        }
         }
     }
 

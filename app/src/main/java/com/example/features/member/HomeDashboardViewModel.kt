@@ -33,7 +33,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
+
+enum class RhythmDayState {
+    COMPLETED_WORKOUT,
+    REST_BRIDGE,
+    TODAY_PENDING,
+    MISSED,
+    UPCOMING
+}
+
+data class RhythmDaySlot(
+    val dateKey: String,
+    val dayInitial: String,
+    val dayNumber: String,
+    val fullDayLabel: String,
+    val state: RhythmDayState,
+    val checkInTime: String? = null,
+    val zoneLabel: String? = null
+)
 
 data class HomeDashboardUiState(
     val isLoading: Boolean = true,
@@ -42,6 +62,15 @@ data class HomeDashboardUiState(
     val member: MemberProfile? = null,
     val membership: MembershipOverview? = null,
     val todayAttendance: TodayAttendanceState = TodayAttendanceState.NOT_CHECKED_IN,
+    val todayAttendanceRecord: AttendanceRecordDoc? = null,
+    val weeklyRhythmDays: List<RhythmDaySlot> = emptyList(),
+    val weeklyCompletedCount: Int = 0,
+    val weeklyTargetCount: Int = AppConfig.DEFAULT_WEEKLY_ATTENDANCE_TARGET,
+    val clubRank: Int = 0,
+    val totalClubMembers: Int = 1,
+    val leaderName: String = "",
+    val leaderStreakDays: Int = 0,
+    val streakDeltaToLeader: Int = 0,
     val proteinLoggedGrams: Int = 0,
     val proteinGoalGrams: Int = AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS,
     val foodsLoggedCount: Int = 0,
@@ -115,6 +144,11 @@ class HomeDashboardViewModel(
             currentUserId = currentUserId
         )
         val myRank = ranked.firstOrNull { it.memberId == currentUserId }?.rank ?: 0
+        val leader = ranked.firstOrNull()
+        val leaderName = leader?.memberName.orEmpty()
+        val leaderStreak = leader?.primaryScore ?: 0
+        val deltaToLeader = (leaderStreak - attendanceMetrics.currentStreakDays).coerceAtLeast(0)
+
         val lbVerifiedRefs = club.leaderboardStats
             .firstOrNull { it.userId == currentUserId }
             ?.verifiedReferralsCount?.toInt() ?: 0
@@ -148,8 +182,16 @@ class HomeDashboardViewModel(
             nowMillis = cal.timeInMillis
         )
 
-        val checkedInToday = priv.attendance.any { it.dateKey == todayKey }
-        val todayStatus = if (checkedInToday) TodayAttendanceState.CHECKED_IN else TodayAttendanceState.NOT_CHECKED_IN
+        val attendanceByKey = priv.attendance.associateBy { it.dateKey }
+        val todayRecord = attendanceByKey[todayKey]
+        val todayStatus = if (todayRecord != null) {
+            TodayAttendanceState.CHECKED_IN
+        } else {
+            TodayAttendanceState.NOT_CHECKED_IN
+        }
+
+        val weeklyRhythm = buildWeeklyRhythm(cal, todayKey, attendanceByKey)
+        val weeklyCompleted = weeklyRhythm.count { it.state == RhythmDayState.COMPLETED_WORKOUT }
 
         val todayLog = club.foodLogs.firstOrNull { it.dateKey == todayKey }
         val proteinLogged = todayLog?.totalProteinGrams?.toInt() ?: 0
@@ -170,6 +212,15 @@ class HomeDashboardViewModel(
             member = member,
             membership = membershipOverview,
             todayAttendance = todayStatus,
+            todayAttendanceRecord = todayRecord,
+            weeklyRhythmDays = weeklyRhythm,
+            weeklyCompletedCount = weeklyCompleted,
+            weeklyTargetCount = AppConfig.DEFAULT_WEEKLY_ATTENDANCE_TARGET,
+            clubRank = myRank,
+            totalClubMembers = ranked.size.coerceAtLeast(1),
+            leaderName = leaderName,
+            leaderStreakDays = leaderStreak,
+            streakDeltaToLeader = deltaToLeader,
             proteinLoggedGrams = proteinLogged,
             proteinGoalGrams = AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS,
             foodsLoggedCount = foodsLoggedCount,
@@ -190,6 +241,58 @@ class HomeDashboardViewModel(
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = HomeDashboardUiState(isLoading = true)
     )
+
+    private fun buildWeeklyRhythm(
+        nowCal: Calendar,
+        todayKey: String,
+        attendanceByKey: Map<String, AttendanceRecordDoc>
+    ): List<RhythmDaySlot> {
+        val mondayCal = (nowCal.clone() as Calendar).apply {
+            while (get(Calendar.DAY_OF_WEEK) != Calendar.MONDAY) {
+                add(Calendar.DAY_OF_YEAR, -1)
+            }
+        }
+        val dayInitials = listOf("M", "T", "W", "T", "F", "S", "S")
+        val labelFormatter = SimpleDateFormat("EEE, MMM d", Locale.US)
+
+        // Pre-compute keys for Mon..Sun to detect Saturday -> Sunday rest bridge cleanly
+        val slotCalendars = (0..6).map { offset ->
+            (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
+        }
+        val saturdayKey = repository.todayDateKey(slotCalendars[5])
+        val saturdayAttended = attendanceByKey.containsKey(saturdayKey)
+
+        return slotCalendars.mapIndexed { idx, slotCal ->
+            val key = repository.todayDateKey(slotCal)
+            val record = attendanceByKey[key]
+            val slotState = when {
+                record != null -> RhythmDayState.COMPLETED_WORKOUT
+                idx == 6 && saturdayAttended && key <= todayKey -> RhythmDayState.REST_BRIDGE
+                key == todayKey -> RhythmDayState.TODAY_PENDING
+                key < todayKey -> RhythmDayState.MISSED
+                else -> RhythmDayState.UPCOMING
+            }
+            val checkInTime = when (slotState) {
+                RhythmDayState.COMPLETED_WORKOUT -> record?.checkInTime?.ifBlank { "Checked in" }
+                RhythmDayState.REST_BRIDGE -> "Rest Protected"
+                else -> null
+            }
+            val zone = when (slotState) {
+                RhythmDayState.COMPLETED_WORKOUT -> record?.zoneLabel?.ifBlank { AppConfig.GYM_NAME }
+                RhythmDayState.REST_BRIDGE -> "Sunday Rest Bridge (+1 streak protected)"
+                else -> null
+            }
+            RhythmDaySlot(
+                dateKey = key,
+                dayInitial = dayInitials[idx],
+                dayNumber = slotCal.get(Calendar.DAY_OF_MONTH).toString(),
+                fullDayLabel = labelFormatter.format(slotCal.time),
+                state = slotState,
+                checkInTime = checkInTime,
+                zoneLabel = zone
+            )
+        }
+    }
 }
 
 internal fun AnnouncementDoc.toDomainModel(): GymAnnouncement {

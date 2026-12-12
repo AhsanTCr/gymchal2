@@ -4,10 +4,12 @@ import android.content.Context
 import com.example.config.AppConfig
 import com.example.utils.NutritionAnalyticsEngine
 import com.example.utils.StreakAndLeaderboardEngine
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
@@ -1102,6 +1105,276 @@ class MemberFirestoreRepository(
                 handleFirestoreError(e, OperationType.GET, docRef.path) { auth }
             }
             null
+        }
+    }
+
+    // ============================================================================================
+    // Member Chat Hub (Storage-Safe Club Lounge + 1-on-1 Direct Messages)
+    // ============================================================================================
+
+    fun canonicalChatThreadId(uidA: String, uidB: String): String {
+        val sorted = sortedParticipantUids(uidA, uidB)
+        return "${sorted[0]}_${sorted[1]}"
+    }
+
+    private fun sortedParticipantUids(uidA: String, uidB: String): List<String> {
+        return if (uidA <= uidB) listOf(uidA, uidB) else listOf(uidB, uidA)
+    }
+
+    private fun sanitizeChatDisplayName(raw: String, fallback: String = "Club Member"): String {
+        val clean = raw.trim().replace(Regex("\\s+"), " ").ifBlank { fallback }
+        val sized = if (clean.length < 2) "$clean Member" else clean
+        return sized.take(80)
+    }
+
+    fun observeClubChatMessages(limit: Long = 60L): Flow<List<ClubChatMessageDoc>> {
+        val path = DatabaseConfig.Collections.CLUB_CHAT_MESSAGES
+        return flow {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
+                emit(emptyList())
+                return@flow
+            }
+            requireUserId()
+            emitAll(
+                firestore.collection(path)
+                    .orderBy("createdAt", Query.Direction.ASCENDING)
+                    .limitToLast(limit)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(ClubChatMessageDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    }
+                    .handleSnapshotErrors(OperationType.LIST, path, null)
+            )
+        }
+    }
+
+    suspend fun loadEarlierClubChatMessages(
+        oldestCreatedAt: Timestamp,
+        limit: Long = 40L
+    ): Result<List<ClubChatMessageDoc>> {
+        if (isPausedGuestSession) return Result.success(emptyList())
+        val path = DatabaseConfig.Collections.CLUB_CHAT_MESSAGES
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            val snapshot = firestore.collection(path)
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .endBefore(oldestCreatedAt)
+                .limitToLast(limit)
+                .get()
+                .await()
+            val docs = snapshot.toObjects(ClubChatMessageDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            Result.success(docs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendClubChatMessage(
+        senderName: String,
+        senderStreakDays: Int,
+        text: String
+    ): Result<Unit> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 500) {
+            return Result.failure(IllegalArgumentException("Message must be 1 to 500 characters."))
+        }
+        val path = DatabaseConfig.Collections.CLUB_CHAT_MESSAGES
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val docId = "msg_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            val docRef = firestore.collection(path).document(docId)
+            val expiresAtDate = Date(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)
+            val payload = ClubChatMessageDoc(
+                senderId = uid,
+                senderName = sanitizeChatDisplayName(senderName),
+                senderStreakDays = senderStreakDays.coerceIn(0, 3660).toLong(),
+                text = trimmed
+            ).toCreateMap(expiresAtDate)
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteClubChatMessage(messageId: String): Result<Unit> {
+        val path = "${DatabaseConfig.Collections.CLUB_CHAT_MESSAGES}/$messageId"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            firestore.collection(DatabaseConfig.Collections.CLUB_CHAT_MESSAGES)
+                .document(messageId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    fun observeMyDirectChatThreads(userId: String): Flow<List<ChatThreadDoc>> {
+        if (isPreviewGuestUser(userId)) return flowOf(emptyList())
+        val path = DatabaseConfig.Collections.CHAT_THREADS
+        return flow {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
+                emit(emptyList())
+                return@flow
+            }
+            requireUserId()
+            emitAll(
+                firestore.collection(path)
+                    .whereArrayContains("participantUids", userId)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(ChatThreadDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                            .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                    }
+                    .handleSnapshotErrors(OperationType.LIST, path, userId)
+            )
+        }
+    }
+
+    fun observeDirectMessages(threadId: String, limit: Long = 60L): Flow<List<DirectChatMessageDoc>> {
+        val path = "${DatabaseConfig.Collections.CHAT_THREADS}/$threadId/${DatabaseConfig.Collections.CHAT_MESSAGES}"
+        return flow {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
+                emit(emptyList())
+                return@flow
+            }
+            requireUserId()
+            emitAll(
+                firestore.collection(DatabaseConfig.Collections.CHAT_THREADS)
+                    .document(threadId)
+                    .collection(DatabaseConfig.Collections.CHAT_MESSAGES)
+                    .orderBy("createdAt", Query.Direction.ASCENDING)
+                    .limitToLast(limit)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(DirectChatMessageDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    }
+                    .handleSnapshotErrors(OperationType.LIST, path, null)
+            )
+        }
+    }
+
+    suspend fun loadEarlierDirectMessages(
+        threadId: String,
+        oldestCreatedAt: Timestamp,
+        limit: Long = 40L
+    ): Result<List<DirectChatMessageDoc>> {
+        if (isPausedGuestSession) return Result.success(emptyList())
+        val path = "${DatabaseConfig.Collections.CHAT_THREADS}/$threadId/${DatabaseConfig.Collections.CHAT_MESSAGES}"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            val snapshot = firestore.collection(DatabaseConfig.Collections.CHAT_THREADS)
+                .document(threadId)
+                .collection(DatabaseConfig.Collections.CHAT_MESSAGES)
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .endBefore(oldestCreatedAt)
+                .limitToLast(limit)
+                .get()
+                .await()
+            val docs = snapshot.toObjects(DirectChatMessageDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            Result.success(docs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendDirectMessage(
+        partnerUid: String,
+        partnerName: String,
+        senderName: String,
+        text: String
+    ): Result<Unit> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 500) {
+            return Result.failure(IllegalArgumentException("Message must be 1 to 500 characters."))
+        }
+        if (partnerUid.isBlank()) {
+            return Result.failure(IllegalArgumentException("Invalid recipient."))
+        }
+        val basePath = DatabaseConfig.Collections.CHAT_THREADS
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            if (partnerUid == uid) {
+                return Result.failure(IllegalArgumentException("Choose another club member to message."))
+            }
+            val participants = sortedParticipantUids(uid, partnerUid)
+            val threadId = "${participants[0]}_${participants[1]}"
+            val safeSenderName = sanitizeChatDisplayName(senderName)
+            val safePartnerName = sanitizeChatDisplayName(partnerName)
+            val threadRef = firestore.collection(basePath).document(threadId)
+            val msgId = "dm_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            val msgRef = threadRef.collection(DatabaseConfig.Collections.CHAT_MESSAGES).document(msgId)
+            val expiresAtDate = Date(System.currentTimeMillis() + 90L * 24 * 60 * 60 * 1000)
+
+            val threadPayload = ChatThreadDoc(
+                participantUids = participants,
+                participantNames = mapOf(
+                    uid to safeSenderName,
+                    partnerUid to safePartnerName
+                ),
+                lastMessageText = trimmed.take(200),
+                lastSenderId = uid
+            ).toWriteMap()
+
+            val msgPayload = DirectChatMessageDoc(
+                participantUids = participants,
+                senderId = uid,
+                senderName = safeSenderName,
+                text = trimmed
+            ).toCreateMap(expiresAtDate)
+
+            firestore.batch().apply {
+                set(threadRef, threadPayload)
+                set(msgRef, msgPayload)
+            }.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, basePath) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDirectMessage(threadId: String, messageId: String): Result<Unit> {
+        val path = "${DatabaseConfig.Collections.CHAT_THREADS}/$threadId/${DatabaseConfig.Collections.CHAT_MESSAGES}/$messageId"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            firestore.collection(DatabaseConfig.Collections.CHAT_THREADS)
+                .document(threadId)
+                .collection(DatabaseConfig.Collections.CHAT_MESSAGES)
+                .document(messageId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path) { auth }
+            Result.failure(e)
         }
     }
 

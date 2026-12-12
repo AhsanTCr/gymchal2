@@ -71,4 +71,14 @@ object DateTimeUtils {
         in 17..21 -> "Good Evening"
         else -> "Late Night Grind"
     }
+
+    fun formatChatTime(millis: Long): String {
+        if (millis <= 0L) return ""
+        val nowCal = Calendar.getInstance()
+        val msgCal = Calendar.getInstance().apply { timeInMillis = millis }
+        val sameDay = nowCal.get(Calendar.YEAR) == msgCal.get(Calendar.YEAR) &&
+            nowCal.get(Calendar.DAY_OF_YEAR) == msgCal.get(Calendar.DAY_OF_YEAR)
+        val pattern = if (sameDay) "h:mm a" else "MMM d, h:mm a"
+        return SimpleDateFormat(pattern, Locale.US).format(java.util.Date(millis))
+    }
 }

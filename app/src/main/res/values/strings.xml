@@ -8,4 +8,15 @@
     <string name="cd_back_button">Navigate back</string>
     <string name="cd_notifications">Notifications</string>
     <string name="cd_announcement_image">Gym announcement banner</string>
+    <string name="nav_tab_chat">Chat</string>
+    <string name="chat_screen_title">Member Chat</string>
+    <string name="chat_lounge_tab">Club Lounge</string>
+    <string name="chat_dm_tab">Direct Messages</string>
+    <string name="chat_composer_placeholder">Message the club lounge...</string>
+    <string name="chat_dm_composer_placeholder">Send a direct message...</string>
+    <string name="chat_new_dm">New Chat</string>
+    <string name="chat_load_earlier">Load earlier messages</string>
+    <string name="cd_chat_send">Send message</string>
+    <string name="cd_chat_delete">Delete message</string>
+    <string name="cd_chat_new_dm">Start new direct message</string>
 </resources>

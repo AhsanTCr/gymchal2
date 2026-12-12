@@ -54,6 +54,8 @@ import com.example.features.attendance.QrAttendanceViewModel
 import com.example.features.auth.AuthViewModel
 import com.example.features.auth.LoginScreen
 import com.example.features.auth.RegisterScreen
+import com.example.features.chat.MemberChatScreen
+import com.example.features.chat.MemberChatViewModel
 import com.example.features.leaderboard.LeaderboardScreen
 import com.example.features.leaderboard.LeaderboardViewModel
 import com.example.features.member.HomeDashboardViewModel
@@ -289,6 +291,10 @@ private fun AuthenticatedMemberNavShell(
         key = "lb_$uid",
         factory = viewModelFactory { initializer { LeaderboardViewModel(repository, uid) } }
     )
+    val chatViewModel: MemberChatViewModel = viewModel(
+        key = "chat_$uid",
+        factory = viewModelFactory { initializer { MemberChatViewModel(repository, uid) } }
+    )
     val qrAttendanceViewModel: QrAttendanceViewModel = viewModel(
         key = "qr_$uid",
         factory = viewModelFactory { initializer { QrAttendanceViewModel(repository, uid) } }
@@ -352,7 +358,7 @@ private fun AuthenticatedMemberNavShell(
             composable(AppRoutes.ROUTE_MEMBER_HOME) {
                 MemberHomeScreen(
                     viewModel = homeViewModel,
-                    onNavigateToQrAttendance = { navigateToMemberTab(AppRoutes.ROUTE_QR_ATTENDANCE) },
+                    onNavigateToQrAttendance = { navController.navigate(AppRoutes.ROUTE_QR_ATTENDANCE) },
                     onNavigateToMembership = { navController.navigate(AppRoutes.ROUTE_MY_MEMBERSHIP) },
                     onNavigateToGoals = { navigateToMemberTab(AppRoutes.ROUTE_DAILY_GOALS) },
                     onNavigateToLeaderboard = { navigateToMemberTab(AppRoutes.ROUTE_LEADERBOARD) },
@@ -368,8 +374,15 @@ private fun AuthenticatedMemberNavShell(
                 LeaderboardScreen(viewModel = leaderboardViewModel)
             }
 
+            composable(AppRoutes.ROUTE_MEMBER_CHAT) {
+                MemberChatScreen(viewModel = chatViewModel)
+            }
+
             composable(AppRoutes.ROUTE_QR_ATTENDANCE) {
-                QrAttendanceScreen(viewModel = qrAttendanceViewModel)
+                QrAttendanceScreen(
+                    viewModel = qrAttendanceViewModel,
+                    onNavigateBack = { navController.popBackStack() }
+                )
             }
 
             composable(AppRoutes.ROUTE_DAILY_GOALS) {

@@ -11,11 +11,14 @@ const {
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
-const { serverTimestamp } = require("firebase/firestore");
+
+function serverTimestamp() {
+  return new Date(Date.now() - 1000);
+}
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
-const DATABASE_ID = "ai-studio-android-gympulse-b0f35740-5dd4-48f2-a9dd-e00cdf78de59";
+const DATABASE_ID = "ai-studio-android-gymchal-45ec2db0-1c74-45d0-9a34-8c778bea4801";
 const ALICE_UID = "alice_123";
 const BOB_UID = "bob_456";
 
@@ -429,4 +432,108 @@ test("Phase 3 Admin permissions: Verified admin can verify payments, query colle
   await assertSucceeds(aliceDb.collection("promotional_offers").get());
   await assertSucceeds(aliceDb.collection("notifications_broadcast").get());
 });
+
+test("Member Chat: Club Lounge enforces zero-avatar schema, 500-char limit, TTL expiresAt, and owner-only delete", async () => {
+  const unauthDb = getDb(testEnv.unauthenticatedContext());
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID));
+  const futureExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+  await assertFails(unauthDb.collection("club_chat_messages").get());
+
+  // Avatar duplication or past expiresAt must be rejected
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_bad_avatar").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 4,
+      avatarData: "data:image/jpeg;base64,abc",
+      text: "Hello!",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_bad_expiry").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 4,
+      text: "Hello!",
+      createdAt: serverTimestamp(),
+      expiresAt: new Date(Date.now() - 60000),
+    })
+  );
+
+  // Valid Club Lounge message succeeds
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_1").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 4,
+      text: "Just checked in!",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+
+  // Windowed query matches Kotlin repository
+  await assertSucceeds(
+    bobDb.collection("club_chat_messages").orderBy("createdAt", "asc").limitToLast(60).get()
+  );
+
+  // Update is forbidden; Bob cannot delete Alice's message; Alice can delete her own
+  await assertFails(aliceDb.collection("club_chat_messages").doc("msg_1").update({ text: "Edited" }));
+  await assertFails(bobDb.collection("club_chat_messages").doc("msg_1").delete());
+  await assertSucceeds(aliceDb.collection("club_chat_messages").doc("msg_1").delete());
+});
+
+test("Member Chat: 1-on-1 Direct Messages enforce participant isolation and deterministic thread ID", async () => {
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID));
+  const charlieDb = getDb(testEnv.authenticatedContext("charlie_789"));
+  const threadId = `${ALICE_UID}_${BOB_UID}`;
+  const futureExpiry = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("chat_threads").doc(threadId).set({
+      participantUids: [ALICE_UID, BOB_UID],
+      participantNames: { [ALICE_UID]: "Alice Vance", [BOB_UID]: "Bob Stone" },
+      lastMessageText: "Leg day at 6pm?",
+      lastSenderId: ALICE_UID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("chat_threads").doc(threadId).collection("messages").doc("dm_1").set({
+      participantUids: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      text: "Leg day at 6pm?",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+
+  // Participants can query threads & windowed DM messages
+  await assertSucceeds(bobDb.collection("chat_threads").where("participantUids", "array-contains", BOB_UID).get());
+  await assertSucceeds(
+    bobDb.collection("chat_threads").doc(threadId).collection("messages").orderBy("createdAt", "asc").limitToLast(60).get()
+  );
+
+  // Non-participant Charlie cannot read, list, or write to Alice-Bob thread
+  await assertFails(charlieDb.collection("chat_threads").doc(threadId).get());
+  await assertFails(charlieDb.collection("chat_threads").doc(threadId).collection("messages").get());
+  await assertFails(
+    charlieDb.collection("chat_threads").doc(threadId).collection("messages").doc("dm_2").set({
+      participantUids: [ALICE_UID, BOB_UID],
+      senderId: "charlie_789",
+      senderName: "Charlie",
+      text: "Intruder",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+});
+
 

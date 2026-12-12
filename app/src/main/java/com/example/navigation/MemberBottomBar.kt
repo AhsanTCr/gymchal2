@@ -9,15 +9,15 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,11 +61,11 @@ val memberBottomTabs = listOf(
         testTag = "nav_tab_leaderboard"
     ),
     BottomNavTab(
-        route = AppRoutes.ROUTE_QR_ATTENDANCE,
-        label = "Check-In",
-        selectedIcon = Icons.Rounded.QrCodeScanner,
-        unselectedIcon = Icons.Outlined.QrCodeScanner,
-        testTag = "nav_tab_qr_attendance",
+        route = AppRoutes.ROUTE_MEMBER_CHAT,
+        label = "Chat",
+        selectedIcon = Icons.Rounded.ChatBubble,
+        unselectedIcon = Icons.Outlined.ChatBubbleOutline,
+        testTag = "nav_tab_chat",
         isPrimaryQr = true
     ),
     BottomNavTab(
