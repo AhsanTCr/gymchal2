@@ -3,20 +3,33 @@ package com.example.remote
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.config.AppConfig
+import com.example.database.ClubChatMessageDoc
+import com.example.database.DatabaseConfig
+import com.example.database.LeaderboardStatDoc
 import com.example.database.safeFirebaseAuth
 import com.example.database.safeFirebaseFirestore
 import com.example.database.toFriendlyFirestoreMessage
 import com.example.updater.AppUpdateManager
+import com.example.utils.NetworkConnectivityHelper
+import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -138,6 +151,12 @@ object DeveloperControlStore {
         onComplete: (Boolean, String) -> Unit = { _, _ -> }
     ) {
         val appContext = context.applicationContext
+        if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
+            val msg = "No internet connection detected. Connect to Wi-Fi or mobile data before publishing live."
+            _state.update { it.copy(publishFeedback = msg) }
+            onComplete(false, msg)
+            return
+        }
         val auth = safeFirebaseAuth(appContext)
         val user = auth?.currentUser
         val email = user?.email?.trim().orEmpty()
@@ -177,12 +196,130 @@ object DeveloperControlStore {
                     )
                 }
                 onComplete(true, msg)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val msg = e.toFriendlyFirestoreMessage("Failed to publish live configuration.")
                 _state.update {
                     it.copy(isPublishing = false, publishFeedback = msg)
                 }
                 onComplete(false, msg)
+            }
+        }
+    }
+
+    /**
+     * Live Club Lounge feed inside Developer Studio so the owner can inspect & delete messages.
+     */
+    fun observeClubLoungeForStudio(context: Context, limit: Long = 50L): Flow<List<ClubChatMessageDoc>> {
+        val appContext = context.applicationContext
+        val firestore = safeFirebaseFirestore(appContext) ?: return flowOf(emptyList())
+        if (safeFirebaseAuth(appContext)?.currentUser == null) return flowOf(emptyList())
+        return firestore.collection(DatabaseConfig.Collections.CLUB_CHAT_MESSAGES)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(limit)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(ClubChatMessageDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { emit(emptyList()) }
+    }
+
+    /**
+     * Club directory inside Developer Studio so the owner can search & globally block/unblock chatters.
+     */
+    fun observeClubMembersForStudio(context: Context): Flow<List<LeaderboardStatDoc>> {
+        val appContext = context.applicationContext
+        val firestore = safeFirebaseFirestore(appContext) ?: return flowOf(emptyList())
+        if (safeFirebaseAuth(appContext)?.currentUser == null) return flowOf(emptyList())
+        return firestore.collection("leaderboard_stats")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(LeaderboardStatDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.memberName.lowercase() }
+            }
+            .catch { emit(emptyList()) }
+    }
+
+    fun deleteClubMessageAsDeveloper(
+        context: Context,
+        messageId: String,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
+            onComplete(false, "Offline: Connect to the internet to delete Club Lounge messages.")
+            return
+        }
+        if (!canPublishToGlobalCloud(appContext)) {
+            onComplete(false, "Only ${AppConfig.DEVELOPER_AUTHORIZED_EMAIL} can moderate Club Lounge.")
+            return
+        }
+        val firestore = safeFirebaseFirestore(appContext)
+        if (firestore == null) {
+            onComplete(false, "Firestore is not initialized.")
+            return
+        }
+        scope.launch {
+            try {
+                firestore.collection(DatabaseConfig.Collections.CLUB_CHAT_MESSAGES)
+                    .document(messageId)
+                    .delete()
+                    .await()
+                onComplete(true, "Message deleted from Club Lounge.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onComplete(false, e.toFriendlyFirestoreMessage("Failed to delete Club Lounge message."))
+            }
+        }
+    }
+
+    fun clearAllClubLoungeAsDeveloper(
+        context: Context,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
+            onComplete(false, "Offline: Connect to the internet to clear Club Lounge.")
+            return
+        }
+        if (!canPublishToGlobalCloud(appContext)) {
+            onComplete(false, "Only ${AppConfig.DEVELOPER_AUTHORIZED_EMAIL} can clear Club Lounge.")
+            return
+        }
+        val firestore = safeFirebaseFirestore(appContext)
+        if (firestore == null) {
+            onComplete(false, "Firestore is not initialized.")
+            return
+        }
+        scope.launch {
+            try {
+                val docs = firestore.collection(DatabaseConfig.Collections.CLUB_CHAT_MESSAGES)
+                    .get()
+                    .await()
+                    .documents
+                var deletedCount = 0
+                docs.chunked(400).forEach { chunk ->
+                    val batch = firestore.batch()
+                    chunk.forEach { doc ->
+                        batch.delete(doc.reference)
+                        deletedCount += 1
+                    }
+                    batch.commit().await()
+                }
+                // Clear pinned banner if present
+                runCatching {
+                    firestore.collection(DatabaseConfig.Collections.CLUB_ROOM_META)
+                        .document("lounge")
+                        .delete()
+                        .await()
+                }
+                onComplete(true, "Cleared $deletedCount Club Lounge messages.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onComplete(false, e.toFriendlyFirestoreMessage("Failed to clear Club Lounge history."))
             }
         }
     }
@@ -302,6 +439,14 @@ object DeveloperControlStore {
         _state.update { it.copy(popupShownThisSession = false) }
     }
 
+    fun exportConfigToJson(config: RemoteControlConfig): String =
+        toJsonObject(config).toString(2)
+
+    fun importConfigFromJson(rawJson: String): Result<RemoteControlConfig> = runCatching {
+        val obj = JSONObject(rawJson)
+        RemoteControlConfig.fromMap(jsonToMap(obj))
+    }
+
     private fun isSingleEligible(
         prefs: SharedPreferences,
         cfg: SinglePopupConfig,
@@ -334,50 +479,7 @@ object DeveloperControlStore {
 
     private fun saveCachedConfig(context: Context, config: RemoteControlConfig) {
         runCatching {
-            val json = JSONObject().apply {
-                put("forceUpdateEnabled", config.forceUpdateEnabled)
-                put("minRequiredVersion", config.minRequiredVersion)
-                put("updateForceMessage", config.updateForceMessage)
-                put("overlayMode", config.overlayMode.name)
-                put("overlayTitle", config.overlayTitle)
-                put("overlayMessage", config.overlayMessage)
-                put("overlayButtonLabel", config.overlayButtonLabel)
-                put("overlayScheduleStartMs", config.overlayScheduleStartMs)
-                put("overlayScheduleEndMs", config.overlayScheduleEndMs)
-                put("showWhatsAppOnLock", config.showWhatsAppOnLock)
-                put("tickerEnabled", config.tickerEnabled)
-                put("tickerText", config.tickerText)
-                put("popupMode", config.popupMode.name)
-                put("donatePopup", JSONObject(config.donatePopup.toMap()))
-                put("tellUsPopup", JSONObject(config.tellUsPopup.toMap()))
-                put("featureChatEnabled", config.featureChatEnabled)
-                put("featureQrCheckInEnabled", config.featureQrCheckInEnabled)
-                put("featureLeaderboardEnabled", config.featureLeaderboardEnabled)
-                put("featureNutritionEnabled", config.featureNutritionEnabled)
-                put("featurePopupsEnabled", config.featurePopupsEnabled)
-                put("featureUpdatesEnabled", config.featureUpdatesEnabled)
-                put("creatorName", config.creatorName)
-                put("creatorHandle", config.creatorHandle)
-                put("creatorTagline", config.creatorTagline)
-                put("jazzCashNumber", config.jazzCashNumber)
-                put("whatsAppNumber", config.whatsAppNumber)
-                put("githubUrl", config.githubUrl)
-                put("instagramUrl", config.instagramUrl)
-                put("easyPaisaNumber", config.easyPaisaNumber)
-                put("upiId", config.upiId)
-                put("supportLink", config.supportLink)
-                put("monthlyFeeAmount", config.monthlyFeeAmount)
-                put("membershipGraceDays", config.membershipGraceDays)
-                put("qrRefreshSeconds", config.qrRefreshSeconds)
-                put("allowOfflineGuestMode", config.allowOfflineGuestMode)
-                put("aiAssistantEnabled", config.aiAssistantEnabled)
-                put("aiSystemPromptOverride", config.aiSystemPromptOverride)
-                put("maxChatEditMinutes", config.maxChatEditMinutes)
-                put("broadcastNotificationTitle", config.broadcastNotificationTitle)
-                put("broadcastNotificationBody", config.broadcastNotificationBody)
-                put("updatedByEmail", config.updatedByEmail)
-                put("updatedAtMs", config.updatedAtMs)
-            }.toString()
+            val json = toJsonObject(config).toString()
             prefs(context).edit().putString(KEY_CACHED_JSON, json).apply()
         }
     }
@@ -390,12 +492,102 @@ object DeveloperControlStore {
         }.getOrNull()
     }
 
+    private fun toJsonObject(config: RemoteControlConfig): JSONObject = JSONObject().apply {
+        put("forceUpdateEnabled", config.forceUpdateEnabled)
+        put("minRequiredVersion", config.minRequiredVersion)
+        put("updateForceMessage", config.updateForceMessage)
+        put("overlayMode", config.overlayMode.name)
+        put("overlayTitle", config.overlayTitle)
+        put("overlayMessage", config.overlayMessage)
+        put("overlayButtonLabel", config.overlayButtonLabel)
+        put("overlayScheduleStartMs", config.overlayScheduleStartMs)
+        put("overlayScheduleEndMs", config.overlayScheduleEndMs)
+        put("showWhatsAppOnLock", config.showWhatsAppOnLock)
+        put("tickerEnabled", config.tickerEnabled)
+        put("tickerText", config.tickerText)
+        put("promoBannerEnabled", config.promoBannerEnabled)
+        put("promoBannerTitle", config.promoBannerTitle)
+        put("promoBannerSubtitle", config.promoBannerSubtitle)
+        put("promoBannerCtaLabel", config.promoBannerCtaLabel)
+        put("promoBannerActionUrl", config.promoBannerActionUrl)
+        put("promoBannerPlacement", config.promoBannerPlacement)
+        put("promoBannerAccentHex", config.promoBannerAccentHex)
+        put("homeHeroGreetingOverride", config.homeHeroGreetingOverride)
+        put("homeHeroBadgeOverride", config.homeHeroBadgeOverride)
+        put("homeHideWeeklyRhythm", config.homeHideWeeklyRhythm)
+        put("homeHideClubSpotlight", config.homeHideClubSpotlight)
+        put("qrScreenSubtitleOverride", config.qrScreenSubtitleOverride)
+        put("membershipNoticeOverride", config.membershipNoticeOverride)
+        put("leaderboardHeaderOverride", config.leaderboardHeaderOverride)
+        put("nutritionTipOverride", config.nutritionTipOverride)
+        put("chatLoungeNoticeOverride", config.chatLoungeNoticeOverride)
+        put("profileNoticeOverride", config.profileNoticeOverride)
+        put("themeAccentPreset", config.themeAccentPreset)
+        put("customAccentHex", config.customAccentHex)
+        put("popupMode", config.popupMode.name)
+        put("showJazzCashInPopup", config.showJazzCashInPopup)
+        put("showEasyPaisaInPopup", config.showEasyPaisaInPopup)
+        put("showUpiInPopup", config.showUpiInPopup)
+        put("showSupportLinkInPopup", config.showSupportLinkInPopup)
+        put("showWhatsAppInPopup", config.showWhatsAppInPopup)
+        put("donatePopup", JSONObject(config.donatePopup.toMap()))
+        put("tellUsPopup", JSONObject(config.tellUsPopup.toMap()))
+        put("featureChatEnabled", config.featureChatEnabled)
+        put("featureQrCheckInEnabled", config.featureQrCheckInEnabled)
+        put("featureLeaderboardEnabled", config.featureLeaderboardEnabled)
+        put("featureNutritionEnabled", config.featureNutritionEnabled)
+        put("featurePopupsEnabled", config.featurePopupsEnabled)
+        put("featureUpdatesEnabled", config.featureUpdatesEnabled)
+        put("creatorName", config.creatorName)
+        put("creatorHandle", config.creatorHandle)
+        put("creatorTagline", config.creatorTagline)
+        put("clubDisplayNameOverride", config.clubDisplayNameOverride)
+        put("jazzCashNumber", config.jazzCashNumber)
+        put("whatsAppNumber", config.whatsAppNumber)
+        put("githubUrl", config.githubUrl)
+        put("instagramUrl", config.instagramUrl)
+        put("easyPaisaNumber", config.easyPaisaNumber)
+        put("upiId", config.upiId)
+        put("supportLink", config.supportLink)
+        put("monthlyFeeAmount", config.monthlyFeeAmount)
+        put("membershipGraceDays", config.membershipGraceDays)
+        put("qrRefreshSeconds", config.qrRefreshSeconds)
+        put("allowOfflineGuestMode", config.allowOfflineGuestMode)
+        put("aiAssistantEnabled", config.aiAssistantEnabled)
+        put("defaultAiProvider", config.resolvedDefaultAiProvider())
+        put("allowMemberAiSwitch", config.allowMemberAiSwitch)
+        put("aiAssistantName", config.aiAssistantName)
+        put("aiWelcomeMessage", config.aiWelcomeMessage)
+        put("creatorAiKnowledge", config.creatorAiKnowledge)
+        put("aiSystemPromptOverride", config.aiSystemPromptOverride)
+        put("groqModel", config.groqModel)
+        put("groqApiKeyOverride", config.groqApiKeyOverride)
+        put("dailyAiMessageLimit", config.dailyAiMessageLimit)
+        put("aiRateLimitSeconds", config.aiRateLimitSeconds)
+        put("aiMaxReplyTokens", config.aiMaxReplyTokens)
+        put("maxChatEditMinutes", config.maxChatEditMinutes)
+        put("blockedChatUserIds", JSONArray(config.blockedChatUserIds))
+        put("clubChatReadOnlyMode", config.clubChatReadOnlyMode)
+        put("clubChatPinnedNotice", config.clubChatPinnedNotice)
+        put("broadcastNotificationTitle", config.broadcastNotificationTitle)
+        put("broadcastNotificationBody", config.broadcastNotificationBody)
+        put("updatedByEmail", config.updatedByEmail)
+        put("updatedAtMs", config.updatedAtMs)
+    }
+
     private fun jsonToMap(obj: JSONObject): Map<String, Any?> = buildMap {
         val keys = obj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
             val v = obj.opt(k)
-            put(k, if (v is JSONObject) jsonToMap(v) else v)
+            put(
+                k,
+                when (v) {
+                    is JSONObject -> jsonToMap(v)
+                    is JSONArray -> List(v.length()) { idx -> v.opt(idx) }
+                    else -> v
+                }
+            )
         }
     }
 }

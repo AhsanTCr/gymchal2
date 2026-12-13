@@ -73,9 +73,27 @@ fun TimedPromotionalPopupDialog(
     val semantic = LocalGymSemanticColors.current
     val singleConfig = if (kind == ActivePopupKind.DONATE) remoteConfig.donatePopup else remoteConfig.tellUsPopup
     val totalLockSec = singleConfig.closeUnlockSeconds.coerceIn(0, 30)
+    val customAccent = remember(singleConfig.accentHex) { parseHexColorOrNull(singleConfig.accentHex) }
+    val resolvedAccent = customAccent ?: if (kind == ActivePopupKind.DONATE) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        semantic.infoCyan
+    }
 
     var secondsLeft by remember(kind, totalLockSec, singleConfig.campaignVersion) {
         mutableIntStateOf(totalLockSec)
+    }
+
+    LaunchedEffect(kind, singleConfig.campaignVersion) {
+        DeveloperAnalyticsRepository.recordPopupEventAsync(
+            context = context,
+            event = if (kind == ActivePopupKind.DONATE) {
+                PopupTelemetryEvent.DONATE_IMPRESSION
+            } else {
+                PopupTelemetryEvent.TELL_US_IMPRESSION
+            },
+            detailLabel = if (kind == ActivePopupKind.DONATE) "Viewed Donate Popup" else "Viewed App Inquiry Popup"
+        )
     }
 
     LaunchedEffect(kind, totalLockSec, singleConfig.campaignVersion) {
@@ -93,8 +111,17 @@ fun TimedPromotionalPopupDialog(
         label = "popup_close_countdown"
     )
 
+    val handleDismissWithTelemetry: () -> Unit = {
+        DeveloperAnalyticsRepository.recordPopupEventAsync(
+            context = context,
+            event = PopupTelemetryEvent.POPUP_DISMISS,
+            detailLabel = if (kind == ActivePopupKind.DONATE) "Closed Donate Popup" else "Closed App Inquiry Popup"
+        )
+        onDismiss()
+    }
+
     Dialog(
-        onDismissRequest = { if (closeUnlocked) onDismiss() },
+        onDismissRequest = { if (closeUnlocked) handleDismissWithTelemetry() },
         properties = DialogProperties(
             dismissOnBackPress = closeUnlocked,
             dismissOnClickOutside = false
@@ -107,7 +134,7 @@ fun TimedPromotionalPopupDialog(
                 .testTag(if (kind == ActivePopupKind.DONATE) "timed_donate_popup" else "timed_tell_us_popup"),
             shape = RoundedCornerShape(24.dp),
             color = semantic.modalSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+            border = BorderStroke(1.2.dp, resolvedAccent.copy(alpha = 0.48f)),
             tonalElevation = 10.dp
         ) {
             Column(
@@ -126,11 +153,7 @@ fun TimedPromotionalPopupDialog(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (kind == ActivePopupKind.DONATE) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                semantic.infoCyanContainer
-                            },
+                            color = resolvedAccent.copy(alpha = 0.16f),
                             modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -141,11 +164,7 @@ fun TimedPromotionalPopupDialog(
                                         Icons.Rounded.AutoAwesome
                                     },
                                     contentDescription = null,
-                                    tint = if (kind == ActivePopupKind.DONATE) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        semantic.infoCyan
-                                    },
+                                    tint = resolvedAccent,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
@@ -155,7 +174,7 @@ fun TimedPromotionalPopupDialog(
                             Text(
                                 text = "${remoteConfig.creatorName} • ${remoteConfig.creatorHandle}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary
+                                color = resolvedAccent
                             )
                             Text(
                                 text = singleConfig.title,
@@ -172,7 +191,7 @@ fun TimedPromotionalPopupDialog(
                     ) {
                         if (closeUnlocked) {
                             IconButton(
-                                onClick = onDismiss,
+                                onClick = handleDismissWithTelemetry,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("timed_popup_close_button")
@@ -185,7 +204,6 @@ fun TimedPromotionalPopupDialog(
                             }
                         } else {
                             val trackColor = MaterialTheme.colorScheme.outlineVariant
-                            val ringColor = MaterialTheme.colorScheme.primary
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
@@ -198,7 +216,7 @@ fun TimedPromotionalPopupDialog(
                                         style = Stroke(width = 2.5.dp.toPx())
                                     )
                                     drawArc(
-                                        color = ringColor,
+                                        color = resolvedAccent,
                                         startAngle = -90f,
                                         sweepAngle = 360f * arcProgress,
                                         useCenter = false,
@@ -227,16 +245,80 @@ fun TimedPromotionalPopupDialog(
                     PaymentMethodsList(
                         remoteConfig = remoteConfig,
                         onCopyValue = { label, value ->
+                            DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                context = context,
+                                event = if (label.equals("WhatsApp", true)) {
+                                    PopupTelemetryEvent.WHATSAPP_CTA_TAP
+                                } else {
+                                    PopupTelemetryEvent.DONATE_CTA_TAP
+                                },
+                                detailLabel = "Copied $label"
+                            )
                             copyTextToClipboard(context, label, value)
                         },
-                        onOpenUrl = { url -> openExternalLink(context, url) }
+                        onOpenUrl = { url ->
+                            DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                context = context,
+                                event = if (url.contains("wa.me", true)) {
+                                    PopupTelemetryEvent.WHATSAPP_CTA_TAP
+                                } else {
+                                    PopupTelemetryEvent.SUPPORT_LINK_TAP
+                                },
+                                detailLabel = if (url.contains("wa.me", true)) "Donate WhatsApp CTA" else "Donate Support Link"
+                            )
+                            openExternalLink(context, url)
+                        },
+                        showJazzCash = remoteConfig.showJazzCashInPopup,
+                        showEasyPaisa = remoteConfig.showEasyPaisaInPopup,
+                        showUpi = remoteConfig.showUpiInPopup,
+                        showWhatsApp = remoteConfig.showWhatsAppInPopup,
+                        showSupportLink = remoteConfig.showSupportLinkInPopup
                     )
+                    if (singleConfig.primaryButtonLabel.isNotBlank() &&
+                        (remoteConfig.supportLink.isNotBlank() || remoteConfig.whatsAppNumber.isNotBlank())
+                    ) {
+                        Button(
+                            onClick = {
+                                val targetUrl = remoteConfig.supportLink.trim().ifBlank {
+                                    buildWhatsAppUrl(remoteConfig.whatsAppNumber)
+                                }
+                                DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                    context = context,
+                                    event = PopupTelemetryEvent.DONATE_CTA_TAP,
+                                    detailLabel = "Primary Donate CTA"
+                                )
+                                openExternalLink(context, targetUrl)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("donate_custom_primary_cta"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = resolvedAccent,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Text(
+                                text = singleConfig.primaryButtonLabel,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
                 } else {
                     // Tell Us Freely — Inquiry Popup (zero Donate UI)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (remoteConfig.whatsAppNumber.isNotBlank()) {
+                        if (remoteConfig.showWhatsAppInPopup && remoteConfig.whatsAppNumber.isNotBlank()) {
+                            val primaryCta = singleConfig.primaryButtonLabel.ifBlank {
+                                "Tell Us on WhatsApp (${remoteConfig.whatsAppNumber})"
+                            }
                             Button(
                                 onClick = {
+                                    DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                        context = context,
+                                        event = PopupTelemetryEvent.WHATSAPP_CTA_TAP,
+                                        detailLabel = "Tell Us WhatsApp CTA"
+                                    )
                                     openExternalLink(context, buildWhatsAppUrl(remoteConfig.whatsAppNumber))
                                 },
                                 modifier = Modifier
@@ -245,7 +327,7 @@ fun TimedPromotionalPopupDialog(
                                     .testTag("tell_us_whatsapp_cta"),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = semantic.activeGreen,
+                                    containerColor = customAccent ?: semantic.activeGreen,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 )
                             ) {
@@ -256,7 +338,7 @@ fun TimedPromotionalPopupDialog(
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
                                 Text(
-                                    text = "Tell Us on WhatsApp (${remoteConfig.whatsAppNumber})",
+                                    text = primaryCta,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -268,7 +350,14 @@ fun TimedPromotionalPopupDialog(
                         ) {
                             if (remoteConfig.instagramUrl.isNotBlank()) {
                                 OutlinedButton(
-                                    onClick = { openExternalLink(context, remoteConfig.instagramUrl) },
+                                    onClick = {
+                                        DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                            context = context,
+                                            event = PopupTelemetryEvent.SUPPORT_LINK_TAP,
+                                            detailLabel = "Popup Instagram CTA"
+                                        )
+                                        openExternalLink(context, remoteConfig.instagramUrl)
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
@@ -281,12 +370,19 @@ fun TimedPromotionalPopupDialog(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.size(6.dp))
-                                    Text("Instagram")
+                                    Text(singleConfig.secondaryButtonLabel.ifBlank { "Instagram" })
                                 }
                             }
                             if (remoteConfig.githubUrl.isNotBlank()) {
                                 OutlinedButton(
-                                    onClick = { openExternalLink(context, remoteConfig.githubUrl) },
+                                    onClick = {
+                                        DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                            context = context,
+                                            event = PopupTelemetryEvent.SUPPORT_LINK_TAP,
+                                            detailLabel = "Popup GitHub CTA"
+                                        )
+                                        openExternalLink(context, remoteConfig.githubUrl)
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)

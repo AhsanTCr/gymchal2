@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -60,6 +61,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,11 +72,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -127,10 +131,18 @@ fun RegisterScreen(
         SimpleDateFormat("EEE, MMM dd, yyyy", Locale.US).format(Date(state.joiningDateMillis))
     }
 
+    val studioBackdrop = Brush.verticalGradient(
+        listOf(
+            MaterialTheme.colorScheme.background,
+            MaterialTheme.colorScheme.surfaceContainerLow,
+            MaterialTheme.colorScheme.background
+        )
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(studioBackdrop)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter
     ) {
@@ -163,25 +175,54 @@ fun RegisterScreen(
                 }
             )
 
-            // Step progress indicator bar
+            // Labeled 3-step athletic progress strip
+            val stepLabels = listOf("1. Details", "2. Club", "3. Start")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                RegisterStep.entries.forEachIndexed { index, step ->
-                    val active = index <= state.currentStep.ordinal
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(4.dp)
-                            .background(
-                                color = if (active) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                                shape = CircleShape
-                            )
-                    )
+                RegisterStep.entries.forEachIndexed { index, _ ->
+                    val completedOrActive = index <= state.currentStep.ordinal
+                    val isCurrent = index == state.currentStep.ordinal
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .background(
+                                    brush = if (completedOrActive) {
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.primary,
+                                                semantic.infoCyan
+                                            )
+                                        )
+                                    } else {
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.outlineVariant,
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            )
+                                        )
+                                    },
+                                    shape = CircleShape
+                                )
+                        )
+                        Text(
+                            text = stepLabels.getOrElse(index) { "" },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (completedOrActive) semantic.infoCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -205,9 +246,11 @@ fun RegisterScreen(
                             ) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = MaterialTheme.shapes.large,
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    tonalElevation = 2.dp,
+                                    shadowElevation = 3.dp,
+                                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.3f))
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(16.dp),
@@ -275,8 +318,10 @@ fun RegisterScreen(
                                 enter = fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 5 }
                             ) {
                                 Surface(
-                                    shape = MaterialTheme.shapes.large,
+                                    shape = RoundedCornerShape(22.dp),
                                     color = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 1.dp,
+                                    shadowElevation = 2.dp,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 ) {
                                     Column(
@@ -663,27 +708,43 @@ fun RegisterScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center
             ) {
                 if (isAuthenticatedOnboarding) {
-                    TextButton(onClick = { viewModel.signOut(context) }) {
-                        Text("Switch Account")
+                    TextButton(
+                        onClick = { viewModel.signOut(context) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("register_switch_account_button")
+                    ) {
+                        Text(
+                            text = "Switch Account",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
                     }
                 } else {
-                    Text(
-                        text = "Sign In",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
+                    TextButton(
+                        onClick = onNavigateBack,
                         modifier = Modifier
-                            .clickable(onClick = onNavigateBack)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .minimumInteractiveComponentSize()
                             .testTag("register_signin_link")
-                    )
+                    ) {
+                        Text(
+                            text = "Already registered? Sign In",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            RegisterCreatorFooterCard(
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
         }
     }
 
@@ -728,6 +789,79 @@ private fun RegisterErrorBanner(errorMessage: String?) {
                 color = semantic.alertCoral,
                 modifier = Modifier.padding(12.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun RegisterCreatorFooterCard(
+    modifier: Modifier = Modifier
+) {
+    val semantic = LocalGymSemanticColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("register_creator_footer"),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 2.dp,
+        border = BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(
+                listOf(
+                    semantic.infoCyan.copy(alpha = 0.45f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                )
+            )
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            semantic.infoCyanContainer.copy(alpha = 0.42f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = semantic.infoCyan.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.4f)),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = semantic.infoCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "${AppConfig.CREATOR_NAME} • ${AppConfig.CREATOR_HANDLE}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${AppConfig.CREATOR_TAGLINE} • Powered by ${AppConfig.DEFAULT_CLUB_BRAND_NAME}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

@@ -815,3 +815,143 @@ test("Nutrition overhaul: food_logs waterGlasses and custom member nutrition tar
     })
   );
 });
+
+test("Developer Studio moderation & self-service account deletion rules enforce owner/moderator boundaries", async () => {
+  const devOwnerDb = getDb(
+    testEnv.authenticatedContext("dev_owner_1", {
+      email: "ahaan.pc.in@gmail.com",
+      email_verified: true,
+    })
+  );
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }));
+  const futureExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+  // Regular member cannot write app_config/remote_control
+  await assertFails(
+    aliceDb.collection("app_config").doc("remote_control").set({
+      clubChatReadOnlyMode: true,
+      blockedChatUserIds: [],
+    })
+  );
+
+  // Verified developer studio owner CAN publish remote_control blocking Bob and enabling read-only mode
+  await assertSucceeds(
+    devOwnerDb.collection("app_config").doc("remote_control").set({
+      clubChatReadOnlyMode: true,
+      blockedChatUserIds: [BOB_UID],
+    })
+  );
+
+  // Regular member Alice is blocked from posting in Club Lounge while read-only mode is active
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_ro_1").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 2,
+      text: "Should be blocked in read-only",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+
+  // Developer owner CAN post in Club Lounge during read-only mode, and disable read-only mode afterwards
+  await assertSucceeds(
+    devOwnerDb.collection("club_chat_messages").doc("msg_dev_1").set({
+      senderId: "dev_owner_1",
+      senderName: "AhsanTCr",
+      senderStreakDays: 0,
+      text: "Club notice from studio owner",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+  await assertSucceeds(
+    devOwnerDb.collection("app_config").doc("remote_control").update({
+      clubChatReadOnlyMode: false,
+    })
+  );
+
+  // Globally blocked Bob still cannot post in Club Lounge
+  await assertFails(
+    bobDb.collection("club_chat_messages").doc("msg_bob_blocked").set({
+      senderId: BOB_UID,
+      senderName: "Bob Stone",
+      senderStreakDays: 1,
+      text: "Blocked user message",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+
+  // Unblocked Alice CAN post and Developer Studio owner CAN delete any Club Lounge message
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_alice_ok").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 2,
+      text: "Hello club",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+  await assertSucceeds(devOwnerDb.collection("club_chat_messages").doc("msg_alice_ok").delete());
+
+  // Alice can delete her own account documents (profile, leaderboard_stats, presence, subcollections)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      memberCode: "GP-1001",
+      fullName: "Alice Vance",
+      email: "alice@test.com",
+      role: "MEMBER",
+      joinedDate: "Nov 16, 2026",
+      referralCode: "GP-REF-1",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).delete());
+});
+
+test("Popup telemetry & Developer Studio deep analytics access boundaries", async () => {
+  const devOwnerDb = getDb(
+    testEnv.authenticatedContext("dev_owner_1", {
+      email: "ahaan.pc.in@gmail.com",
+      email_verified: true,
+    })
+  );
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }));
+
+  // Alice can record her own popup telemetry
+  await assertSucceeds(
+    aliceDb.collection("popup_telemetry").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      memberName: "Alice Vance",
+      donateImpressions: 1,
+      tellUsImpressions: 0,
+      totalPopupTaps: 2,
+      donateCtaTaps: 1,
+      whatsAppCtaTaps: 1,
+      supportLinkTaps: 0,
+      dismissTaps: 1,
+      lastActionLabel: "Copied JazzCash",
+      lastInteractedAtMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Bob cannot list telemetry or read Alice's telemetry
+  await assertFails(bobDb.collection("popup_telemetry").get());
+  await assertFails(bobDb.collection("popup_telemetry").doc(ALICE_UID).get());
+
+  // Developer Studio owner CAN read telemetry, users, and collectionGroup attendance/memberships
+  await assertSucceeds(devOwnerDb.collection("popup_telemetry").get());
+  await assertSucceeds(devOwnerDb.collection("users").get());
+  await assertSucceeds(devOwnerDb.collectionGroup("attendance").get());
+  await assertSucceeds(devOwnerDb.collectionGroup("memberships").get());
+});
+
+

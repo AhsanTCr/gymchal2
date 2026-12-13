@@ -68,6 +68,7 @@ import com.example.ui.theme.LocalGymSemanticColors
 fun QrAttendanceScreen(
     viewModel: QrAttendanceViewModel,
     onNavigateBack: () -> Unit = {},
+    remoteConfig: com.example.remote.RemoteControlConfig = com.example.remote.RemoteControlConfig(),
     modifier: Modifier = Modifier
 ) {
     BackHandler { onNavigateBack() }
@@ -107,7 +108,7 @@ fun QrAttendanceScreen(
         ) {
             ApexSubScreenTopBar(
                 title = "Check-In",
-                subtitle = "Entrance QR Verification",
+                subtitle = remoteConfig.qrScreenSubtitleOverride.ifBlank { "Entrance QR Verification" },
                 onBackClick = onNavigateBack
             )
 

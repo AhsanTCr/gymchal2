@@ -14,7 +14,10 @@ import com.example.database.MemberFirestoreRepository
 import com.example.database.MemberPresenceDoc
 import com.example.database.MemberSettingsDoc
 import com.example.database.UserProfileDoc
+import com.example.database.safeFirebaseAuth
 import com.example.database.toFriendlyFirestoreMessage
+import com.example.remote.DeveloperControlStore
+import com.example.remote.RemoteControlConfig
 import com.example.utils.DateTimeUtils
 import com.example.utils.ImageCompressionUtils
 import com.example.utils.NotificationHelper
@@ -82,7 +85,8 @@ private data class ChatContextStreams(
     val settings: MemberSettingsDoc?,
     val streakDays: Int,
     val todayCheckedIn: Boolean,
-    val todayLog: DailyFoodLogDoc?
+    val todayLog: DailyFoodLogDoc?,
+    val remoteConfig: RemoteControlConfig
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -184,14 +188,16 @@ class MemberChatViewModel(
         repository.observePresenceList().catch { emit(emptyList()) },
         repository.observeMemberSettings(currentUserId).catch { emit(null) },
         attendanceAndTodayFlow,
-        todayFoodFlow
-    ) { presenceList, settings, (streak, checkedToday), todayLog ->
+        todayFoodFlow,
+        DeveloperControlStore.state
+    ) { presenceList, settings, (streak, checkedToday), todayLog, studioState ->
         ChatContextStreams(
             presenceList = presenceList,
             settings = settings,
             streakDays = streak,
             todayCheckedIn = checkedToday,
-            todayLog = todayLog
+            todayLog = todayLog,
+            remoteConfig = studioState.effectiveConfig
         )
     }
 
@@ -219,6 +225,13 @@ class MemberChatViewModel(
             onlineUids.size,
             if (isAppForeground) 1 else 0
         )
+
+        val remoteCfg = ctx.remoteConfig
+        val maxEditMinutes = remoteCfg.maxChatEditMinutes.coerceIn(1, 1440)
+        val signedInEmail = social.profile?.email?.takeIf { it.isNotBlank() }
+            ?: appContext?.let { safeFirebaseAuth(it)?.currentUser?.email }.orEmpty()
+        val isDeveloperOwner = signedInEmail.equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true)
+        val isGloballyChatBlocked = remoteCfg.isUserGloballyChatBlocked(currentUserId)
 
         // Merge & map Club Lounge messages (excluding blocked senders)
         val mergedLounge = (ctrl.earlierLoungeDocs + social.loungeLive)
@@ -251,7 +264,8 @@ class MemberChatViewModel(
                     isMine = isMine,
                     isEdited = doc.editedAt != null,
                     isReadByPartner = false,
-                    canEdit = ChatDomainUtils.canEditMessage(isMine, millis, nowMs)
+                    canEdit = !isGloballyChatBlocked &&
+                        ChatDomainUtils.canEditMessage(isMine, millis, nowMs, maxEditMinutes)
                 )
             }
 
@@ -375,7 +389,8 @@ class MemberChatViewModel(
                     isMine = isMine,
                     isEdited = doc.editedAt != null,
                     isReadByPartner = isMine && partnerLastReadMillis + 1500L >= millis,
-                    canEdit = ChatDomainUtils.canEditMessage(isMine, millis, nowMs)
+                    canEdit = !isGloballyChatBlocked &&
+                        ChatDomainUtils.canEditMessage(isMine, millis, nowMs, maxEditMinutes)
                 )
             }
 
@@ -523,6 +538,12 @@ class MemberChatViewModel(
             blockedUserIds = effectiveBlockedIds,
             blockedMembers = blockedMembers,
             isActiveDmPartnerBlocked = isActiveDmPartnerBlocked,
+            isGloballyChatBlocked = isGloballyChatBlocked,
+            clubLoungeReadOnly = remoteCfg.clubChatReadOnlyMode,
+            isDeveloperOwner = isDeveloperOwner,
+            maxChatEditMinutes = maxEditMinutes,
+            loungeNoticeText = remoteCfg.chatLoungeNoticeOverride.trim(),
+            loungePinnedModeratorNotice = remoteCfg.clubChatPinnedNotice.trim(),
             inAppToast = ctrl.inAppToast,
             isSending = ctrl.isSending,
             errorMessage = ctrl.errorMessage
@@ -585,7 +606,8 @@ class MemberChatViewModel(
                         roomId = thread.threadId,
                         senderName = thread.partnerName,
                         previewText = thread.lastMessageText,
-                        isDirect = true
+                        isDirect = true,
+                        senderUid = thread.partnerUid
                     )
                 }
                 return
@@ -620,7 +642,8 @@ class MemberChatViewModel(
                     roomId = ChatDomainUtils.ROOM_CLUB_LOUNGE,
                     senderName = latestLounge.senderName,
                     previewText = latestLounge.previewSnippet,
-                    isDirect = false
+                    isDirect = false,
+                    senderUid = latestLounge.senderId
                 )
             }
         } else if (latestLounge != null) {
@@ -717,6 +740,7 @@ class MemberChatViewModel(
             )
         }
         pingPresenceRoomSwitch(ChatDomainUtils.ROOM_CLUB_LOUNGE)
+        appContext?.let { NotificationHelper.clearChatNotification(it, ChatDomainUtils.ROOM_CLUB_LOUNGE) }
     }
 
     fun openDirectThread(partner: ChatMemberSummary) {
@@ -746,6 +770,7 @@ class MemberChatViewModel(
             )
         }
         pingPresenceRoomSwitch(threadId)
+        appContext?.let { NotificationHelper.clearChatNotification(it, threadId) }
         viewModelScope.launch {
             runCatching { repository.markDirectThreadRead(threadId) }
         }
@@ -821,6 +846,7 @@ class MemberChatViewModel(
                 runCatching { repository.markDirectThreadRead(roomId) }
             }
         }
+        appContext?.let { NotificationHelper.clearChatNotification(it, roomId) }
     }
 
     fun onDraftChanged(text: String) {
@@ -886,8 +912,16 @@ class MemberChatViewModel(
 
     fun startEditMessage(message: ChatMessageUi) {
         val roomId = uiControl.value.activeRoomId ?: return
-        if (!ChatDomainUtils.canEditMessage(message.isMine, message.timestampMillis)) {
-            uiControl.update { it.copy(errorMessage = "Messages can only be edited within 10 minutes of sending.") }
+        val snapshot = uiState.value
+        if (snapshot.isGloballyChatBlocked) {
+            uiControl.update { it.copy(errorMessage = "Chat access paused by club moderator.") }
+            return
+        }
+        val maxEditMinutes = snapshot.maxChatEditMinutes
+        if (!ChatDomainUtils.canEditMessage(message.isMine, message.timestampMillis, maxEditMinutes = maxEditMinutes)) {
+            uiControl.update {
+                it.copy(errorMessage = "Messages can only be edited within $maxEditMinutes minutes of sending.")
+            }
             return
         }
         val editableText = message.text
@@ -973,6 +1007,14 @@ class MemberChatViewModel(
         val draft = ctrl.draftsByRoom[roomId].orEmpty().trim()
         val editMsgId = ctrl.editingMessageId
         val snapshot = uiState.value
+        if (snapshot.isGloballyChatBlocked) {
+            uiControl.update { it.copy(errorMessage = "Chat access paused by club moderator.") }
+            return
+        }
+        if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE && snapshot.clubLoungeReadOnly && !snapshot.isDeveloperOwner) {
+            uiControl.update { it.copy(errorMessage = "Club Lounge is currently in read-only mode (Admins & Owner only).") }
+            return
+        }
 
         if (editMsgId != null) {
             if (draft.isEmpty()) return

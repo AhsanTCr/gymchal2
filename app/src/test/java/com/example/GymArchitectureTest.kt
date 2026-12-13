@@ -7,9 +7,16 @@ import com.example.database.LeaderboardStatDoc
 import com.example.database.MemberPresenceDoc
 import com.example.database.MemberSettingsDoc
 import com.example.database.MembershipRecordDoc
+import com.example.features.ai.AiProvider
+import com.example.features.ai.buildCreatorSystemPrompt
+import com.example.features.ai.sanitizeGroqKey
 import com.example.features.chat.ChatDomainUtils
 import com.example.features.chat.ChatMessageUi
 import com.example.features.chat.ChatTimelineRow
+import com.example.remote.BannerPlacement
+import com.example.remote.PopupTelemetryRecord
+import com.example.remote.RemoteControlConfig
+import com.example.remote.SinglePopupConfig
 import com.google.firebase.Timestamp
 // [ARCHIVED: Admin Portal]
 // import com.example.integration.StandardGymSyncBridge
@@ -619,5 +626,120 @@ class GymArchitectureTest {
 
         val matches = ChatDomainUtils.computeSearchMatchIds(messages, "squats")
         assertEquals(listOf("m2"), matches)
+    }
+
+    @Test
+    fun `remote control config roundtrips moderation blocked ids banners and custom edit window`() {
+        val cfg = RemoteControlConfig(
+            blockedChatUserIds = listOf("u_bad_1", "u_bad_2"),
+            clubChatReadOnlyMode = true,
+            clubChatPinnedNotice = "Keep chat respectful.",
+            maxChatEditMinutes = 25,
+            promoBannerEnabled = true,
+            promoBannerTitle = "Summer Challenge",
+            promoBannerSubtitle = "Check in 20 days",
+            promoBannerPlacement = BannerPlacement.CHAT.name,
+            donatePopup = SinglePopupConfig(
+                enabled = true,
+                title = "Support Club",
+                primaryButtonLabel = "Copy Info",
+                secondaryButtonLabel = "Dismiss",
+                accentHex = "#10B981"
+            )
+        )
+
+        assertTrue(cfg.isUserGloballyChatBlocked("u_bad_1"))
+        assertFalse(cfg.isUserGloballyChatBlocked("u_good"))
+        assertTrue(cfg.shouldShowPromoBannerFor(BannerPlacement.CHAT))
+        assertFalse(cfg.shouldShowPromoBannerFor(BannerPlacement.HOME))
+
+        val allPlacement = cfg.copy(promoBannerPlacement = BannerPlacement.ALL.name)
+        assertTrue(allPlacement.shouldShowPromoBannerFor(BannerPlacement.HOME))
+        assertTrue(allPlacement.shouldShowPromoBannerFor(BannerPlacement.PROFILE))
+
+        val parsed = RemoteControlConfig.fromMap(cfg.toFirestoreMap("ahaan.pc.in@gmail.com"))
+        assertEquals(listOf("u_bad_1", "u_bad_2"), parsed.blockedChatUserIds)
+        assertTrue(parsed.clubChatReadOnlyMode)
+        assertEquals("Keep chat respectful.", parsed.clubChatPinnedNotice)
+        assertEquals(25, parsed.maxChatEditMinutes)
+        assertEquals("Copy Info", parsed.donatePopup.primaryButtonLabel)
+        assertEquals("#10B981", parsed.donatePopup.accentHex)
+
+        val now = 1_765_000_000_000L
+        assertTrue(
+            ChatDomainUtils.canEditMessage(
+                isMine = true,
+                createdAtMillis = now - 20 * 60_000L,
+                nowMillis = now,
+                maxEditMinutes = parsed.maxChatEditMinutes
+            )
+        )
+        assertFalse(
+            ChatDomainUtils.canEditMessage(
+                isMine = true,
+                createdAtMillis = now - 26 * 60_000L,
+                nowMillis = now,
+                maxEditMinutes = parsed.maxChatEditMinutes
+            )
+        )
+    }
+
+    @Test
+    fun `remote control config roundtrips dual provider ai settings and builds live grounded system prompt`() {
+        val cfg = RemoteControlConfig(
+            aiAssistantEnabled = true,
+            defaultAiProvider = "GROQ",
+            allowMemberAiSwitch = false,
+            aiAssistantName = "AhsanTCr Pro Coach",
+            aiWelcomeMessage = "Welcome to Wali & Sons!",
+            creatorAiKnowledge = "Built GymChal & custom coaching trackers.",
+            groqModel = "llama-3.1-8b-instant",
+            groqApiKeyOverride = "gsk_live_test_override",
+            dailyAiMessageLimit = 25,
+            aiRateLimitSeconds = 6,
+            aiMaxReplyTokens = 900,
+            monthlyFeeAmount = 3500,
+            membershipGraceDays = 4,
+            qrRefreshSeconds = 120
+        )
+
+        val parsed = RemoteControlConfig.fromMap(cfg.toFirestoreMap("ahaan.pc.in@gmail.com"))
+        assertTrue(parsed.aiAssistantEnabled)
+        assertEquals("GROQ", parsed.resolvedDefaultAiProvider())
+        assertFalse(parsed.allowMemberAiSwitch)
+        assertEquals("AhsanTCr Pro Coach", parsed.aiAssistantName)
+        assertEquals("Welcome to Wali & Sons!", parsed.aiWelcomeMessage)
+        assertEquals("Built GymChal & custom coaching trackers.", parsed.creatorAiKnowledge)
+        assertEquals("llama-3.1-8b-instant", parsed.groqModel)
+        assertEquals("gsk_live_test_override", parsed.groqApiKeyOverride)
+        assertEquals(25, parsed.dailyAiMessageLimit)
+        assertEquals(6, parsed.aiRateLimitSeconds)
+        assertEquals(900, parsed.aiMaxReplyTokens)
+
+        val prompt = buildCreatorSystemPrompt(parsed)
+        assertTrue(prompt.contains(AppConfig.CREATOR_NAME))
+        assertTrue(prompt.contains(AppConfig.CREATOR_HANDLE))
+        assertTrue(prompt.contains("Rs. 3500"))
+        assertTrue(prompt.contains("4 days"))
+        assertTrue(prompt.contains("Built GymChal & custom coaching trackers."))
+
+        assertEquals(AiProvider.GROQ, AiProvider.GEMINI.opposite())
+        assertEquals(AiProvider.GEMINI, AiProvider.GROQ.opposite())
+        assertEquals(AiProvider.GROQ, AiProvider.fromConfigKey("groq"))
+        assertEquals(AiProvider.GEMINI, AiProvider.fromConfigKey("unknown"))
+
+        assertNull(sanitizeGroqKey(""))
+        assertNull(sanitizeGroqKey("GROQ_API_KEY_PLACEHOLDER"))
+        assertNull(sanitizeGroqKey("null"))
+        assertEquals("gsk_12345", sanitizeGroqKey("  gsk_12345  "))
+
+        val record = PopupTelemetryRecord(
+            userId = "u1",
+            memberName = "Ali",
+            donateImpressions = 3,
+            tellUsImpressions = 2,
+            totalPopupTaps = 4
+        )
+        assertEquals(5, record.totalImpressions)
     }
 }

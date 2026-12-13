@@ -1,5 +1,6 @@
 package com.example.features.splash
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,10 +10,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,22 +26,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,7 +60,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -57,20 +73,45 @@ import com.example.R
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlinx.coroutines.delay
 
+private data class SplashRipple(
+    val center: Offset,
+    val startTimeMs: Long
+)
+
 @Composable
 fun SplashScreen(
     onSplashFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var progress by remember { mutableFloatStateOf(0f) }
+    var stageLabel by remember { mutableStateOf("Initializing GymCore") }
+
     LaunchedEffect(Unit) {
-        delay(1250)
+        val totalDurationMs = 3500L
+        val stepDelayMs = 35L
+        val start = System.currentTimeMillis()
+        while (true) {
+            val elapsed = System.currentTimeMillis() - start
+            val fraction = (elapsed.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
+            progress = fraction
+            stageLabel = when {
+                fraction < 0.36f -> "Initializing GymCore"
+                fraction < 0.74f -> "Syncing Club Telemetry"
+                else -> "Launching Studio"
+            }
+            if (elapsed >= totalDurationMs) break
+            delay(stepDelayMs)
+        }
+        progress = 1f
         onSplashFinished()
     }
 
     ClearLoadingScreen(
-        statusLabel = null,
+        statusLabel = stageLabel,
         useStudioDarkBackdrop = true,
         showCreatorBranding = true,
+        interactiveSplashMode = true,
+        splashProgress = progress,
         modifier = modifier.testTag("splash_loading_root")
     )
 }
@@ -80,9 +121,12 @@ fun ClearLoadingScreen(
     statusLabel: String? = null,
     useStudioDarkBackdrop: Boolean = false,
     showCreatorBranding: Boolean = false,
+    interactiveSplashMode: Boolean = false,
+    splashProgress: Float? = null,
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalGymSemanticColors.current
+    val haptic = LocalHapticFeedback.current
     val primary = if (useStudioDarkBackdrop) Color(0xFF3B82F6) else MaterialTheme.colorScheme.primary
     val cyan = if (useStudioDarkBackdrop) Color(0xFF38BDF8) else semantic.infoCyan
     val bgTop = if (useStudioDarkBackdrop) Color(0xFF070C18) else MaterialTheme.colorScheme.background
@@ -95,9 +139,35 @@ fun ClearLoadingScreen(
         visible = true
     }
 
+    val ripples = remember { mutableStateListOf<SplashRipple>() }
+    var rippleFrameTimeMs by remember { mutableLongStateOf(0L) }
+    var emblemTapBoost by remember { mutableStateOf(false) }
+    var lastDragEmitMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(interactiveSplashMode, ripples.size) {
+        if (!interactiveSplashMode || ripples.isEmpty()) return@LaunchedEffect
+        while (ripples.isNotEmpty()) {
+            withFrameMillis { frameMs ->
+                rippleFrameTimeMs = frameMs
+                ripples.removeAll { frameMs - it.startTimeMs > 880L }
+            }
+        }
+    }
+
+    LaunchedEffect(emblemTapBoost) {
+        if (emblemTapBoost) {
+            delay(180L)
+            emblemTapBoost = false
+        }
+    }
+
     val entryScale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.78f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 280f),
+        targetValue = when {
+            !visible -> 0.78f
+            emblemTapBoost -> 1.07f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 320f),
         label = "clear_loading_scale"
     )
     val entryAlpha by animateFloatAsState(
@@ -118,7 +188,7 @@ fun ClearLoadingScreen(
     )
     val haloBreath by infiniteTransition.animateFloat(
         initialValue = 0.90f,
-        targetValue = 1.08f,
+        targetValue = 1.10f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -135,12 +205,40 @@ fun ClearLoadingScreen(
         label = "dot_phase"
     )
 
+    val interactivePointerModifier = if (interactiveSplashMode) {
+        Modifier
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val now = android.os.SystemClock.uptimeMillis()
+                    rippleFrameTimeMs = now
+                    ripples.add(SplashRipple(center = offset, startTimeMs = now))
+                    if (ripples.size > 12) ripples.removeAt(0)
+                    emblemTapBoost = true
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures { change, _ ->
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - lastDragEmitMs >= 90L) {
+                        lastDragEmitMs = now
+                        rippleFrameTimeMs = now
+                        ripples.add(SplashRipple(center = change.position, startTimeMs = now))
+                        if (ripples.size > 14) ripples.removeAt(0)
+                    }
+                }
+            }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(colors = listOf(bgTop, bgMid, bgBottom))
             )
+            .then(interactivePointerModifier)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
@@ -158,6 +256,28 @@ fun ClearLoadingScreen(
                 center = Offset(size.width * 0.5f, size.height * 0.5f),
                 radius = size.minDimension * 0.44f * haloBreath
             )
+
+            if (interactiveSplashMode) {
+                val frameNow = rippleFrameTimeMs
+                ripples.forEach { ripple ->
+                    val age = (frameNow - ripple.startTimeMs).coerceAtLeast(0L)
+                    val t = (age / 880f).coerceIn(0f, 1f)
+                    val alpha = (1f - t) * 0.65f
+                    val radius = (18.dp.toPx()) + (t * 140.dp.toPx())
+                    drawCircle(
+                        color = cyan.copy(alpha = alpha),
+                        radius = radius,
+                        center = ripple.center,
+                        style = Stroke(width = (3.dp.toPx() * (1f - t * 0.6f)).coerceAtLeast(1.dp.toPx()))
+                    )
+                    drawCircle(
+                        color = primary.copy(alpha = alpha * 0.55f),
+                        radius = radius * 0.62f,
+                        center = ripple.center,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+            }
         }
 
         Column(
@@ -222,11 +342,17 @@ fun ClearLoadingScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = textColor.copy(alpha = 0.88f)
-                    )
+                    AnimatedContent(
+                        targetState = statusLabel,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                        label = "splash_stage_label"
+                    ) { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = textColor.copy(alpha = 0.90f)
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (idx in 0 until 3) {
                             val dist = kotlin.math.abs(dotPhase - idx)
@@ -239,6 +365,27 @@ fun ClearLoadingScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (splashProgress != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                LinearProgressIndicator(
+                    progress = { splashProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .width(196.dp)
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = cyan,
+                    trackColor = primary.copy(alpha = 0.20f)
+                )
+                if (interactiveSplashMode) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Tap anywhere to pulse",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cyan.copy(alpha = 0.72f)
+                    )
                 }
             }
         }
@@ -278,3 +425,4 @@ fun ClearLoadingScreen(
         }
     }
 }
+

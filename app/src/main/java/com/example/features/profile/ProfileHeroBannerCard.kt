@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.MoreVert
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +95,7 @@ fun ProfileHeroBannerCard(
     onChangePhotoTap: () -> Unit,
     onEditProfileTap: () -> Unit,
     onCopyReferral: () -> Unit,
+    onDeleteAccountTap: () -> Unit = {},
     onDismissStatus: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
@@ -266,6 +269,29 @@ fun ProfileHeroBannerCard(
                                     modifier = Modifier.testTag("profile_menu_copy_referral")
                                 )
                             }
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.profile_delete_account),
+                                        color = semantic.alertCoral
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = semantic.alertCoral
+                                    )
+                                },
+                                onClick = {
+                                    showProfileMenu = false
+                                    onDeleteAccountTap()
+                                },
+                                modifier = Modifier.testTag("profile_menu_delete_account")
+                            )
                         }
                     }
                 }

@@ -54,8 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.models.MembershipStatus
+import com.example.remote.RemoteControlConfig
 import com.example.ui.components.ApexSubScreenTopBar
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.InfoCalloutBanner
 import com.example.ui.components.MembershipStatusBadge
 import com.example.ui.components.PrimaryAthleticButton
 import com.example.ui.theme.LocalGymSemanticColors
@@ -73,6 +75,7 @@ private enum class DatePickStep {
 fun MyMembershipScreen(
     viewModel: MembershipViewModel,
     onNavigateBack: () -> Unit,
+    remoteConfig: RemoteControlConfig = RemoteControlConfig(),
     modifier: Modifier = Modifier
 ) {
     BackHandler { onNavigateBack() }
@@ -104,7 +107,7 @@ fun MyMembershipScreen(
         ) {
             ApexSubScreenTopBar(
                 title = "My Membership",
-                subtitle = null,
+                subtitle = remoteConfig.clubDisplayNameOverride.takeIf { it.isNotBlank() },
                 onBackClick = onNavigateBack
             )
 
@@ -141,6 +144,15 @@ fun MyMembershipScreen(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (remoteConfig.membershipNoticeOverride.isNotBlank()) {
+                            InfoCalloutBanner(
+                                title = "Club Notice",
+                                description = remoteConfig.membershipNoticeOverride,
+                                icon = Icons.Rounded.CreditCard,
+                                accentColor = semantic.infoCyan,
+                                containerColor = semantic.infoCyanContainer
+                            )
+                        }
                         // Single Clean Membership Pass Card
                         Surface(
                             modifier = Modifier

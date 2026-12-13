@@ -49,6 +49,10 @@ class ChatLocalPrefs(context: Context, userId: String) {
         return current
     }
 
+    fun clearAll() {
+        prefs.edit().clear().apply()
+    }
+
     private companion object {
         const val KEY_LOUNGE_LAST_READ = "lounge_last_read_ms"
         const val KEY_DRAFT_PREFIX = "draft_"

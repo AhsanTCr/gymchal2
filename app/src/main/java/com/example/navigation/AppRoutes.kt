@@ -21,6 +21,7 @@ object AppRoutes {
     const val ROUTE_ANNOUNCEMENTS = "announcements"
     const val ROUTE_CLUB_LOUNGE_ROOM = "chat_room_lounge"
     const val ROUTE_DIRECT_CHAT_ROOM = "chat_room_direct"
+    const val ROUTE_CREATOR_AI = "creator_ai"
 
     // [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
     // const val ROUTE_ADMIN_PORTAL = "admin_portal"

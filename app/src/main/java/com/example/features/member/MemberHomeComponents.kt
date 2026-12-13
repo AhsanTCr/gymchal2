@@ -90,6 +90,7 @@ import com.example.ui.components.MembershipStatusBadge
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 private enum class HeroDialMode {
     DAILY_PULSE,
@@ -101,6 +102,9 @@ internal fun StudioHeroStreakAndRankCard(
     state: HomeDashboardUiState,
     member: MemberProfile,
     membership: MembershipOverview,
+    heroBadgeOverride: String = "",
+    shouldAutoPeekRank: Boolean = false,
+    onAutoPeekRankCompleted: () -> Unit = {},
     onCheckInClick: () -> Unit,
     onRankDetailsClick: () -> Unit,
     onGoalsClick: () -> Unit = {}
@@ -109,8 +113,23 @@ internal fun StudioHeroStreakAndRankCard(
     val haptic = LocalHapticFeedback.current
     val checkedIn = state.todayAttendance == TodayAttendanceState.CHECKED_IN
     var dialMode by remember { mutableStateOf(HeroDialMode.DAILY_PULSE) }
+    var userInteractedWithDial by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
+
+    LaunchedEffect(shouldAutoPeekRank, userInteractedWithDial) {
+        if (shouldAutoPeekRank && !userInteractedWithDial) {
+            delay(450L)
+            if (!userInteractedWithDial) {
+                dialMode = HeroDialMode.LIVE_RANK
+                delay(2000L)
+                if (!userInteractedWithDial) {
+                    dialMode = HeroDialMode.DAILY_PULSE
+                }
+                onAutoPeekRankCompleted()
+            }
+        }
+    }
 
     val ambientTransition = rememberInfiniteTransition(label = "home_hero_ambient")
     val wavePhase by ambientTransition.animateFloat(
@@ -272,6 +291,8 @@ internal fun StudioHeroStreakAndRankCard(
                                 selected = dialMode == HeroDialMode.DAILY_PULSE,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    userInteractedWithDial = true
+                                    onAutoPeekRankCompleted()
                                     dialMode = HeroDialMode.DAILY_PULSE
                                 }
                             )
@@ -280,6 +301,8 @@ internal fun StudioHeroStreakAndRankCard(
                                 selected = dialMode == HeroDialMode.LIVE_RANK,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    userInteractedWithDial = true
+                                    onAutoPeekRankCompleted()
                                     dialMode = HeroDialMode.LIVE_RANK
                                 }
                             )
@@ -306,7 +329,7 @@ internal fun StudioHeroStreakAndRankCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "${animatedStreak}d Streak",
+                                text = heroBadgeOverride.ifBlank { "${animatedStreak}d Streak" },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum"

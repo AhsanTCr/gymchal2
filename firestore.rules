@@ -28,6 +28,27 @@ service cloud.firestore {
              request.auth.token.email_verified == true;
     }
 
+    function remoteConfigExists() {
+      return exists(/databases/$(database)/documents/app_config/remote_control);
+    }
+
+    function remoteConfigData() {
+      return get(/databases/$(database)/documents/app_config/remote_control).data;
+    }
+
+    function isGlobalChatBlocked() {
+      return remoteConfigExists() &&
+             ('blockedChatUserIds' in remoteConfigData()) &&
+             remoteConfigData().blockedChatUserIds is list &&
+             (request.auth.uid in remoteConfigData().blockedChatUserIds);
+    }
+
+    function isClubLoungeReadOnly() {
+      return remoteConfigExists() &&
+             ('clubChatReadOnlyMode' in remoteConfigData()) &&
+             remoteConfigData().clubChatReadOnlyMode == true;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -341,9 +362,9 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // --- Collection Group Admin Access for Club-Wide Analytics & Approvals ---
+    // --- Collection Group Admin & Developer Analytics Access ---
     match /{path=**}/memberships/{membershipId} {
-      allow list, get: if isAdmin();
+      allow list, get: if isAdmin() || isDeveloperStudioOwner();
     }
 
     match /{path=**}/payment_requests/{requestId} {
@@ -355,13 +376,13 @@ service cloud.firestore {
     }
 
     match /{path=**}/attendance/{dateKey} {
-      allow list, get: if isAdmin();
+      allow list, get: if isAdmin() || isDeveloperStudioOwner();
     }
 
     // --- Private Member Account & Subcollections ---
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || isDeveloperStudioOwner());
+      allow list: if isAdmin() || isDeveloperStudioOwner();
 
       // Prevent privilege escalation: client create forces role == 'MEMBER'
       allow create: if isValidId(userId) && isOwner(userId) &&
@@ -385,7 +406,7 @@ service cloud.firestore {
                         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'handle', 'bio', 'phone', 'avatarData', 'fitnessGoal', 'updatedAt']))
                     );
 
-      allow delete: if isAdmin();
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
       // Membership records: member can read, edit cycle dates, and mark paid/active directly; admins retain full access
       match /memberships/{membershipId} {
@@ -410,7 +431,7 @@ service cloud.firestore {
                           incoming().keys().hasOnly(['userId', 'planName', 'monthlyFeeUsd', 'membershipStartDate', 'cycleStartDate', 'cycleEndDate', 'nextRenewalDate', 'status', 'autoRenewEnabled', 'updatedAt']) &&
                           isValidTimestamp(incoming().updatedAt))
                       );
-        allow delete: if false;
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
       }
 
       // Payment requests: members submit PENDING_VERIFICATION requests; ONLY admin can verify/approve
@@ -428,7 +449,7 @@ service cloud.firestore {
                          isValidPaymentRequest(incoming());
 
         allow update: if isValidId(userId) && isValidId(requestId) && isAdmin() && isValidPaymentRequest(incoming());
-        allow delete: if false;
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
       }
 
       // Verified payment records: read-only for member, write restricted to admin
@@ -436,7 +457,7 @@ service cloud.firestore {
         allow get: if isValidId(userId) && isValidId(paymentId) && (isOwner(userId) || isAdmin());
         allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
         allow create, update: if isValidId(userId) && isValidId(paymentId) && isAdmin() && isValidPaymentRecord(incoming());
-        allow delete: if false;
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
       }
 
       // Immutable daily entrance QR attendance logs keyed by YYYY-MM-DD (prevents duplicates)
@@ -452,7 +473,8 @@ service cloud.firestore {
                          isValidTimestamp(incoming().createdAt) &&
                          isValidAttendanceRecord(incoming());
 
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
       }
 
       // Daily food & nutrition logs keyed by YYYY-MM-DD
@@ -475,7 +497,7 @@ service cloud.firestore {
                          isValidDailyFoodLog(incoming()) &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['takenFoodIds', 'servingsByFood', 'totalProteinGrams', 'totalCalories', 'foodsCount', 'waterGlasses', 'updatedAt']);
 
-        allow delete: if false;
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
       }
 
       // Notification & reminder settings
@@ -493,7 +515,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidMemberSettings(incoming());
 
-        allow delete: if false;
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
       }
     }
 
@@ -525,7 +547,7 @@ service cloud.firestore {
                         incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'handle', 'bio', 'avatarData', 'currentStreakDays', 'longestStreakDays', 'monthlyVisits', 'weeklyTargetMetWeeks', 'healthyHabitsScore', 'monthKey', 'updatedAt']))
                     );
 
-      allow delete: if false;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
     // --- Historical Monthly Winners ---
@@ -613,11 +635,13 @@ service cloud.firestore {
       allow get: if isValidId(referralId) && isSignedIn() &&
                     (existing().referredUserId == request.auth.uid ||
                      existing().referrerUserId == request.auth.uid ||
-                     isAdmin());
+                     isAdmin() ||
+                     isDeveloperStudioOwner());
       allow list: if isSignedIn() && (
                      existing().referrerUserId == request.auth.uid ||
                      existing().referredUserId == request.auth.uid ||
-                     isAdmin()
+                     isAdmin() ||
+                     isDeveloperStudioOwner()
                    );
 
       allow create: if isValidId(referralId) && isSignedIn() &&
@@ -630,7 +654,7 @@ service cloud.firestore {
                        isValidReferralRecord(incoming());
 
       allow update: if isValidId(referralId) && isAdmin() && isValidReferralRecord(incoming());
-      allow delete: if false;
+      allow delete: if isValidId(referralId) && isSignedIn() && (existing().referredUserId == request.auth.uid || isAdmin());
     }
 
     // --- Club Lounge Chat (Rich messages, zero avatar duplication, TTL retention) ---
@@ -638,6 +662,8 @@ service cloud.firestore {
       allow get, list: if isSignedIn();
       allow create: if isValidId(messageId) &&
                        isSignedIn() &&
+                       !isGlobalChatBlocked() &&
+                       (!isClubLoungeReadOnly() || isAdmin() || isDeveloperStudioOwner()) &&
                        incoming().senderId == request.auth.uid &&
                        !('editedAt' in incoming()) &&
                        incoming().expiresAt >= request.time &&
@@ -646,6 +672,7 @@ service cloud.firestore {
                        isValidClubChatMessage(incoming());
       allow update: if isValidId(messageId) &&
                        isSignedIn() &&
+                       !isGlobalChatBlocked() &&
                        isValidClubChatMessage(incoming()) &&
                        incoming().senderId == existing().senderId &&
                        incoming().createdAt == existing().createdAt &&
@@ -658,7 +685,7 @@ service cloud.firestore {
                        );
       allow delete: if isValidId(messageId) &&
                        isSignedIn() &&
-                       (existing().senderId == request.auth.uid || isAdmin());
+                       (existing().senderId == request.auth.uid || isAdmin() || isDeveloperStudioOwner());
     }
 
     // --- Club Lounge Shared Metadata (Pinned Banner) ---
@@ -666,11 +693,12 @@ service cloud.firestore {
       allow get, list: if isSignedIn();
       allow create, update: if roomId == 'lounge' &&
                                isSignedIn() &&
+                               !isGlobalChatBlocked() &&
                                incoming().keys().hasAll(['roomId', 'updatedAt']) &&
                                incoming().keys().hasOnly(['roomId', 'pinnedMessageId', 'pinnedPreviewText', 'pinnedByUid', 'pinnedByName', 'updatedAt']) &&
                                (!('pinnedByUid' in incoming()) || incoming().pinnedByUid == null || incoming().pinnedByUid == request.auth.uid) &&
                                isValidClubRoomMeta(incoming());
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || isDeveloperStudioOwner();
     }
 
     // --- 1-on-1 Direct Message Threads & Windowed Messages ---
@@ -718,6 +746,7 @@ service cloud.firestore {
         allow create: if isValidId(threadId) &&
                          isValidId(messageId) &&
                          isSignedIn() &&
+                         !isGlobalChatBlocked() &&
                          request.auth.uid in incoming().participantUids &&
                          incoming().senderId == request.auth.uid &&
                          !('editedAt' in incoming()) &&
@@ -762,6 +791,34 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'activeRoomId', 'lastActiveAt', 'updatedAt']) &&
                        isValidMemberPresence(incoming());
       allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    function isValidPopupTelemetry(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.memberName is string && data.memberName.size() <= 80 &&
+             data.donateImpressions is int && data.donateImpressions >= 0 && data.donateImpressions <= 100000 &&
+             data.tellUsImpressions is int && data.tellUsImpressions >= 0 && data.tellUsImpressions <= 100000 &&
+             data.totalPopupTaps is int && data.totalPopupTaps >= 0 && data.totalPopupTaps <= 100000 &&
+             data.donateCtaTaps is int && data.donateCtaTaps >= 0 && data.donateCtaTaps <= 100000 &&
+             data.whatsAppCtaTaps is int && data.whatsAppCtaTaps >= 0 && data.whatsAppCtaTaps <= 100000 &&
+             data.supportLinkTaps is int && data.supportLinkTaps >= 0 && data.supportLinkTaps <= 100000 &&
+             data.dismissTaps is int && data.dismissTaps >= 0 && data.dismissTaps <= 100000 &&
+             data.lastActionLabel is string && data.lastActionLabel.size() <= 80 &&
+             data.lastInteractedAtMs is int && data.lastInteractedAtMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Promotional Popup Engagement Telemetry ---
+    match /popup_telemetry/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || isDeveloperStudioOwner());
+      allow list: if isAdmin() || isDeveloperStudioOwner();
+      allow create, update: if isValidId(userId) &&
+                               isOwner(userId) &&
+                               incoming().userId == request.auth.uid &&
+                               incoming().keys().hasAll(['userId', 'memberName', 'donateImpressions', 'tellUsImpressions', 'totalPopupTaps', 'donateCtaTaps', 'whatsAppCtaTaps', 'supportLinkTaps', 'dismissTaps', 'lastActionLabel', 'lastInteractedAtMs', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['userId', 'memberName', 'donateImpressions', 'tellUsImpressions', 'totalPopupTaps', 'donateCtaTaps', 'whatsAppCtaTaps', 'supportLinkTaps', 'dismissTaps', 'lastActionLabel', 'lastInteractedAtMs', 'updatedAt']) &&
+                               isValidPopupTelemetry(incoming());
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin() || isDeveloperStudioOwner());
     }
   }
 }

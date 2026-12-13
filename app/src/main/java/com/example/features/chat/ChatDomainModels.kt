@@ -172,6 +172,12 @@ data class MemberChatUiState(
     val blockedUserIds: Set<String> = emptySet(),
     val blockedMembers: List<ChatMemberSummary> = emptyList(),
     val isActiveDmPartnerBlocked: Boolean = false,
+    val isGloballyChatBlocked: Boolean = false,
+    val clubLoungeReadOnly: Boolean = false,
+    val isDeveloperOwner: Boolean = false,
+    val maxChatEditMinutes: Int = 10,
+    val loungeNoticeText: String = "",
+    val loungePinnedModeratorNotice: String = "",
     val inAppToast: InAppChatToast? = null,
     val isSending: Boolean = false,
     val errorMessage: String? = null
@@ -198,10 +204,16 @@ object ChatDomainUtils {
         return millis >= nowMillis - TYPING_FRESHNESS_MS
     }
 
-    fun canEditMessage(isMine: Boolean, createdAtMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    fun canEditMessage(
+        isMine: Boolean,
+        createdAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        maxEditMinutes: Int = 10
+    ): Boolean {
         if (!isMine || createdAtMillis <= 0L) return false
+        val windowMs = maxEditMinutes.coerceIn(1, 1440).toLong() * 60L * 1000L
         val elapsed = nowMillis - createdAtMillis
-        return elapsed in 0L..EDIT_WINDOW_MS
+        return elapsed in 0L..windowMs
     }
 
     fun buildTodayProgressCardSummary(

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Notifications
@@ -42,6 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.remote.BannerPlacement
+import com.example.remote.RemoteControlConfig
+import com.example.remote.RemoteCustomPromoBannerCard
 import com.example.ui.components.ApexPulseLogo
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MemberAvatar
@@ -61,6 +65,10 @@ fun MemberHomeScreen(
     updateState: AppUpdateManagerState? = null,
     onNavigateToAppUpdates: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
+    remoteConfig: RemoteControlConfig = RemoteControlConfig(),
+    shouldAutoPeekRank: Boolean = false,
+    onAutoPeekRankCompleted: () -> Unit = {},
+    onNavigateToCreatorAi: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -135,7 +143,7 @@ fun MemberHomeScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = state.greeting.uppercase(),
+                                text = remoteConfig.homeHeroGreetingOverride.ifBlank { state.greeting }.uppercase(),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = semantic.infoCyan,
                                 maxLines = 1,
@@ -208,7 +216,12 @@ fun MemberHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 680.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 14.dp,
+                    bottom = if (remoteConfig.aiAssistantEnabled) 88.dp else 14.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 val bannerState = updateState?.takeIf { u ->
@@ -331,12 +344,21 @@ fun MemberHomeScreen(
                     }
                 }
 
+                if (remoteConfig.shouldShowPromoBannerFor(BannerPlacement.HOME)) {
+                    item {
+                        RemoteCustomPromoBannerCard(config = remoteConfig)
+                    }
+                }
+
                 // 1. Flagship Animated Motive Hero Showcase + Embedded Check-In Dock
                 item {
                     StudioHeroStreakAndRankCard(
                         state = state,
                         member = member,
                         membership = membership,
+                        heroBadgeOverride = remoteConfig.homeHeroBadgeOverride,
+                        shouldAutoPeekRank = shouldAutoPeekRank,
+                        onAutoPeekRankCompleted = onAutoPeekRankCompleted,
                         onCheckInClick = onNavigateToQrAttendance,
                         onRankDetailsClick = onNavigateToLeaderboard,
                         onGoalsClick = onNavigateToGoals
@@ -344,7 +366,7 @@ fun MemberHomeScreen(
                 }
 
                 // 2. 7-Day Rhythm Strip with Tap-to-Check-In & Inline History Inspection
-                if (state.weeklyRhythmDays.isNotEmpty()) {
+                if (!remoteConfig.homeHideWeeklyRhythm && state.weeklyRhythmDays.isNotEmpty()) {
                     item {
                         WeeklyRhythmStripCard(
                             days = state.weeklyRhythmDays,
@@ -364,14 +386,110 @@ fun MemberHomeScreen(
                     )
                 }
 
-                // 4. Club Pulse Spotlight
-                item {
-                    ClubPulseSpotlightCard(
-                        announcement = state.latestAnnouncement,
-                        activeOffer = state.activeOffer,
-                        onOpenAnnouncements = onNavigateToAnnouncements
+                // 4. Creator & Club AI Assistant Highlight Card
+                if (remoteConfig.aiAssistantEnabled) {
+                    item {
+                        CreatorAiHighlightCard(
+                            remoteConfig = remoteConfig,
+                            onClick = onNavigateToCreatorAi
+                        )
+                    }
+                }
+
+                // 5. Club Pulse Spotlight
+                if (!remoteConfig.homeHideClubSpotlight) {
+                    item {
+                        ClubPulseSpotlightCard(
+                            announcement = state.latestAnnouncement,
+                            activeOffer = state.activeOffer,
+                            onOpenAnnouncements = onNavigateToAnnouncements
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreatorAiHighlightCard(
+    remoteConfig: RemoteControlConfig,
+    onClick: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    val engineBadge = if (remoteConfig.resolvedDefaultAiProvider() == "GROQ") {
+        "Groq • Gemini"
+    } else {
+        "Gemini • Groq"
+    }
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_ask_ai_card"),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            semantic.infoCyanContainer.copy(alpha = 0.55f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = semantic.infoCyan.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.4f)),
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Ask Creator AI",
+                        tint = semantic.infoCyan,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = remoteConfig.aiAssistantName.ifBlank { "AhsanTCr & Club AI" },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Ask about ${remoteConfig.creatorName.ifBlank { com.example.config.AppConfig.CREATOR_NAME }}, fees, workouts & club rules",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = semantic.infoCyan.copy(alpha = 0.16f)
+            ) {
+                Text(
+                    text = engineBadge,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = semantic.infoCyan,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
             }
         }
     }

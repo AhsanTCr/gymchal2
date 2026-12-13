@@ -20,6 +20,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CancellationException
@@ -260,6 +261,83 @@ object GymAuthManager {
         }
     }
 
+    suspend fun reauthenticateWithGoogle(
+        context: Context,
+        auth: FirebaseAuth? = null
+    ): DeleteAccountAuthResult {
+        val resolvedAuth = auth ?: safeFirebaseAuth(context)
+            ?: return DeleteAccountAuthResult.Error(
+                com.example.database.diagnoseMissingFirebaseConfig(context)
+            )
+        val user = resolvedAuth.currentUser
+            ?: return DeleteAccountAuthResult.Error("No signed-in Google user found.")
+
+        val clientId = resolveDefaultWebClientId(context)
+            ?: return DeleteAccountAuthResult.Error("Google Sign-In configuration is unavailable.")
+        val activityContext = context.findActivity()
+            ?: return DeleteAccountAuthResult.Error("Unable to open Google verification from this screen.")
+
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+
+        return try {
+            val credentialManager = CredentialManager.create(activityContext)
+            val result = credentialManager.getCredential(activityContext, request)
+            val credential = result.credential
+            if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                val authCredential = GoogleAuthProvider.getCredential(idToken, null)
+                user.reauthenticate(authCredential).await()
+                DeleteAccountAuthResult.Success
+            } else {
+                DeleteAccountAuthResult.Error("Unexpected Google credential returned.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GetCredentialCancellationException) {
+            DeleteAccountAuthResult.Error("Google verification cancelled.")
+        } catch (e: Exception) {
+            Log.e(TAG, "Google reauthentication failed", e)
+            DeleteAccountAuthResult.Error(e.localizedMessage ?: "Google verification failed.")
+        }
+    }
+
+    suspend fun deleteCurrentFirebaseUser(
+        context: Context,
+        auth: FirebaseAuth? = null
+    ): DeleteAccountAuthResult {
+        val resolvedAuth = auth ?: safeFirebaseAuth(context)
+            ?: return DeleteAccountAuthResult.Success
+        val user = resolvedAuth.currentUser ?: return DeleteAccountAuthResult.Success
+        return try {
+            user.delete().await()
+            withContext(NonCancellable) {
+                try {
+                    CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to clear credential state after delete: ${e.message}")
+                } finally {
+                    resolvedAuth.signOut()
+                }
+            }
+            DeleteAccountAuthResult.Success
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: FirebaseAuthRecentLoginRequiredException) {
+            DeleteAccountAuthResult.ReauthRequired
+        } catch (e: FirebaseAuthException) {
+            if (e.errorCode == "ERROR_REQUIRES_RECENT_LOGIN") {
+                DeleteAccountAuthResult.ReauthRequired
+            } else {
+                DeleteAccountAuthResult.Error(e.localizedMessage ?: "Could not delete Google session.")
+            }
+        } catch (e: Exception) {
+            DeleteAccountAuthResult.Error(e.localizedMessage ?: "Could not delete account.")
+        }
+    }
+
     suspend fun signOut(
         context: Context,
         auth: FirebaseAuth? = null
@@ -281,4 +359,10 @@ sealed interface GoogleSignInOutcome {
     data class Success(val user: FirebaseUser) : GoogleSignInOutcome
     data object Cancelled : GoogleSignInOutcome
     data class Error(val message: String) : GoogleSignInOutcome
+}
+
+sealed interface DeleteAccountAuthResult {
+    data object Success : DeleteAccountAuthResult
+    data object ReauthRequired : DeleteAccountAuthResult
+    data class Error(val message: String) : DeleteAccountAuthResult
 }

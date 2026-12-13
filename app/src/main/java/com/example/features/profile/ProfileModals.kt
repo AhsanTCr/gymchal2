@@ -18,11 +18,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -439,6 +441,148 @@ fun StyledSignOutConfirmDialog(
                     text = stringResource(R.string.profile_sign_out),
                     fontWeight = FontWeight.Bold
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun StyledDeleteAccountConfirmDialog(
+    email: String,
+    deleteState: AccountDeleteUiState,
+    onConfirmDelete: () -> Unit,
+    onReauthAndDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    var confirmationText by remember { mutableStateOf("") }
+    val isDeleting = deleteState is AccountDeleteUiState.Deleting
+    val needsReauth = deleteState is AccountDeleteUiState.ReauthRequired
+    val isConfirmed = confirmationText.trim().equals("DELETE", ignoreCase = true)
+
+    StudioModalSurface(
+        title = stringResource(R.string.profile_delete_account_title),
+        subtitle = email.ifBlank { "Permanent Account Removal" },
+        icon = Icons.Rounded.DeleteForever,
+        accentColor = semantic.alertCoral,
+        onDismiss = { if (!isDeleting) onDismiss() },
+        testTag = "delete_account_confirm_dialog"
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = semantic.alertCoralContainer,
+            border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = semantic.alertCoral,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.profile_delete_account_message),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = semantic.alertCoral
+                )
+            }
+        }
+
+        if (needsReauth) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = semantic.warningAmberContainer,
+                border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "For security, Google requires a fresh sign-in before deleting your account. Tap below to verify with Google and finish deletion.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = semantic.warningAmber,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        } else {
+            OutlinedTextField(
+                value = confirmationText,
+                onValueChange = { confirmationText = it.take(16) },
+                label = { Text(stringResource(R.string.profile_delete_account_confirm_hint)) },
+                placeholder = { Text("DELETE") },
+                singleLine = true,
+                enabled = !isDeleting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("delete_account_confirm_input")
+            )
+        }
+
+        if (deleteState is AccountDeleteUiState.Error) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = semantic.alertCoralContainer,
+                border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = deleteState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = semantic.alertCoral,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isDeleting,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("cancel_delete_account_button"),
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Text("Cancel")
+            }
+
+            Button(
+                onClick = { if (needsReauth) onReauthAndDelete() else onConfirmDelete() },
+                enabled = !isDeleting && (needsReauth || isConfirmed),
+                modifier = Modifier
+                    .weight(1.3f)
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_delete_account_button"),
+                shape = MaterialTheme.shapes.medium,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = semantic.alertCoral,
+                    contentColor = Color.White
+                )
+            ) {
+                if (isDeleting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                } else {
+                    Text(
+                        text = if (needsReauth) {
+                            stringResource(R.string.profile_delete_account_reauth)
+                        } else {
+                            stringResource(R.string.profile_delete_account)
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

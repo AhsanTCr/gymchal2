@@ -22,6 +22,11 @@ import com.example.models.MembershipOverview
 import com.example.models.PersonalStats
 import com.example.models.UpdateAvailabilityState
 import com.example.models.UserRole
+import com.example.database.safeFirebaseAuth
+import com.example.features.chat.ChatLocalPrefs
+import com.example.remote.DeveloperControlStore
+import com.example.services.DeleteAccountAuthResult
+import com.example.services.GymAuthManager
 import com.example.updater.AppUpdateManager
 import com.example.updater.AppUpdateManagerState
 import com.example.updater.AppUpdateStage
@@ -40,6 +45,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
+
+sealed interface AccountDeleteUiState {
+    data object Idle : AccountDeleteUiState
+    data object Deleting : AccountDeleteUiState
+    data object ReauthRequired : AccountDeleteUiState
+    data class Error(val message: String) : AccountDeleteUiState
+}
 
 data class MemberProfileUiState(
     val isLoading: Boolean = true,
@@ -62,7 +74,8 @@ data class MemberProfileUiState(
     val profileStatusMessage: String? = null,
     val updateActionMessage: String? = null,
     val habitsScore: Int = 0,
-    val isSavingProfile: Boolean = false
+    val isSavingProfile: Boolean = false,
+    val deleteState: AccountDeleteUiState = AccountDeleteUiState.Idle
 )
 
 private data class ProfileAccountStreams(
@@ -81,6 +94,7 @@ class ProfileViewModel(
     private val _updateActionMessage = MutableStateFlow<String?>(null)
     private val _profileStatusMessage = MutableStateFlow<String?>(null)
     private val _isSavingProfile = MutableStateFlow(false)
+    private val _deleteState = MutableStateFlow<AccountDeleteUiState>(AccountDeleteUiState.Idle)
 
     init {
         observeRemoteAppConfig()
@@ -117,9 +131,10 @@ class ProfileViewModel(
     private val feedbackStreams = combine(
         _profileStatusMessage,
         _updateActionMessage,
-        _isSavingProfile
-    ) { profMsg, updMsg, saving ->
-        Triple(profMsg, updMsg, saving)
+        _isSavingProfile,
+        _deleteState
+    ) { profMsg, updMsg, saving, deleteState ->
+        ProfileFeedbackStreams(profMsg, updMsg, saving, deleteState)
     }
 
     val uiState: StateFlow<MemberProfileUiState> = combine(
@@ -241,14 +256,15 @@ class ProfileViewModel(
                 downloadUrl = resolvedDownloadUrl,
                 githubRepo = resolvedRepo
             ),
-            profileStatusMessage = feedback.first,
+            profileStatusMessage = feedback.profileStatusMessage,
             updateActionMessage = when {
-                updater.showManualFeedback -> updater.errorMessage ?: updater.statusMessage ?: feedback.second
+                updater.showManualFeedback -> updater.errorMessage ?: updater.statusMessage ?: feedback.updateActionMessage
                 updater.stage == AppUpdateStage.UPDATE_AVAILABLE -> updater.statusMessage
-                else -> feedback.second
+                else -> feedback.updateActionMessage
             },
             habitsScore = lbHabitsScore,
-            isSavingProfile = feedback.third
+            isSavingProfile = feedback.isSavingProfile,
+            deleteState = feedback.deleteState
         )
     }.catch { error ->
         emit(
@@ -409,6 +425,80 @@ class ProfileViewModel(
         _updateActionMessage.value = null
         AppUpdateManager.clearManualFeedback()
     }
+
+    fun resetDeleteAccountState() {
+        _deleteState.value = AccountDeleteUiState.Idle
+    }
+
+    fun deleteAccount(
+        context: Context,
+        withReauth: Boolean,
+        onCompleted: () -> Unit
+    ) {
+        if (_deleteState.value is AccountDeleteUiState.Deleting) return
+        _deleteState.value = AccountDeleteUiState.Deleting
+        val appContext = context.applicationContext
+
+        viewModelScope.launch {
+            try {
+                val auth = safeFirebaseAuth(appContext)
+                val currentUser = auth?.currentUser
+                if (currentUser != null) {
+                    if (withReauth) {
+                        when (val reauthRes = GymAuthManager.reauthenticateWithGoogle(context, auth)) {
+                            DeleteAccountAuthResult.Success -> Unit
+                            DeleteAccountAuthResult.ReauthRequired -> {
+                                _deleteState.value = AccountDeleteUiState.ReauthRequired
+                                return@launch
+                            }
+                            is DeleteAccountAuthResult.Error -> {
+                                _deleteState.value = AccountDeleteUiState.Error(reauthRes.message)
+                                return@launch
+                            }
+                        }
+                    } else {
+                        val lastSignInMs = currentUser.metadata?.lastSignInTimestamp ?: 0L
+                        val signInAgeMs = System.currentTimeMillis() - lastSignInMs
+                        if (lastSignInMs <= 0L || signInAgeMs > 4 * 60_000L) {
+                            _deleteState.value = AccountDeleteUiState.ReauthRequired
+                            return@launch
+                        }
+                    }
+                }
+
+                val dataDeleteRes = repository.deleteCurrentUserAccountData()
+                if (dataDeleteRes.isFailure) {
+                    val err = dataDeleteRes.exceptionOrNull()
+                    _deleteState.value = AccountDeleteUiState.Error(
+                        err?.toFriendlyFirestoreMessage("Could not delete cloud profile data.")
+                            ?: "Could not delete cloud profile data."
+                    )
+                    return@launch
+                }
+
+                when (val authDeleteRes = GymAuthManager.deleteCurrentFirebaseUser(appContext, auth)) {
+                    DeleteAccountAuthResult.Success -> {
+                        ChatLocalPrefs(appContext, currentUserId).clearAll()
+                        DeveloperControlStore.stopFirestoreListener()
+                        _deleteState.value = AccountDeleteUiState.Idle
+                        onCompleted()
+                    }
+                    DeleteAccountAuthResult.ReauthRequired -> {
+                        _deleteState.value = AccountDeleteUiState.ReauthRequired
+                    }
+                    is DeleteAccountAuthResult.Error -> {
+                        _deleteState.value = AccountDeleteUiState.Error(authDeleteRes.message)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _deleteState.value = AccountDeleteUiState.Error(
+                    e.toFriendlyFirestoreMessage("Account deletion failed.")
+                )
+            }
+        }
+    }
 }
 
 private data class ProfileClubStreamsExtended(
@@ -416,4 +506,11 @@ private data class ProfileClubStreamsExtended(
     val referrals: List<ReferralRecordDoc>,
     val remoteConfig: AppConfigDoc?,
     val updaterState: AppUpdateManagerState
+)
+
+private data class ProfileFeedbackStreams(
+    val profileStatusMessage: String?,
+    val updateActionMessage: String?,
+    val isSavingProfile: Boolean,
+    val deleteState: AccountDeleteUiState
 )

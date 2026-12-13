@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddComment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
@@ -59,6 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.remote.BannerPlacement
+import com.example.remote.RemoteControlConfig
+import com.example.remote.RemoteCustomPromoBannerCard
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
@@ -69,6 +73,8 @@ fun ChatsHubScreen(
     onOpenClubLounge: () -> Unit,
     onOpenDirectThread: (DirectThreadUi) -> Unit,
     onOpenNewDirectPartner: (ChatMemberSummary) -> Unit,
+    remoteConfig: RemoteControlConfig = RemoteControlConfig(),
+    onOpenCreatorAi: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -156,6 +162,37 @@ fun ChatsHubScreen(
                                     }
                                 }
                             }
+                            if (remoteConfig.aiAssistantEnabled) {
+                                Surface(
+                                    onClick = onOpenCreatorAi,
+                                    shape = CircleShape,
+                                    color = semantic.infoCyanContainer,
+                                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("chat_hub_ask_ai_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = "Ask Creator AI",
+                                            tint = semantic.infoCyan,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Ask AI",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = semantic.infoCyan,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
                             Surface(
                                 shape = CircleShape,
                                 color = semantic.activeGreenContainer,
@@ -237,6 +274,12 @@ fun ChatsHubScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (remoteConfig.shouldShowPromoBannerFor(BannerPlacement.CHAT)) {
+                        item(key = "remote_chat_promo_banner") {
+                            RemoteCustomPromoBannerCard(config = remoteConfig)
+                        }
+                    }
+
                     if (showLoungeCard) {
                         item(key = "featured_club_lounge") {
                             ClubLoungeFeaturedCard(

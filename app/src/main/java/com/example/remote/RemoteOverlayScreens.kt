@@ -106,6 +106,88 @@ fun RemoteTopAnnouncementTicker(
     }
 }
 
+@Composable
+fun RemoteCustomPromoBannerCard(
+    config: RemoteControlConfig,
+    modifier: Modifier = Modifier,
+    onActionClick: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val semantic = LocalGymSemanticColors.current
+    val accent = remember(config.promoBannerAccentHex, semantic.infoCyan) {
+        parseHexColorOrNull(config.promoBannerAccentHex) ?: semantic.infoCyan
+    }
+    val hasAction = config.promoBannerCtaLabel.isNotBlank() &&
+        (config.promoBannerActionUrl.isNotBlank() || config.whatsAppNumber.isNotBlank() || onActionClick != null)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("remote_custom_promo_banner"),
+        shape = RoundedCornerShape(18.dp),
+        color = accent.copy(alpha = if (semantic.isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (config.promoBannerTitle.isNotBlank()) {
+                Text(
+                    text = config.promoBannerTitle,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (config.promoBannerSubtitle.isNotBlank()) {
+                Text(
+                    text = config.promoBannerSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (hasAction) {
+                Button(
+                    onClick = {
+                        if (onActionClick != null) {
+                            onActionClick()
+                        } else {
+                            val targetUrl = config.promoBannerActionUrl.trim().ifBlank {
+                                buildWhatsAppUrl(config.whatsAppNumber)
+                            }
+                            if (targetUrl.isNotBlank()) {
+                                openExternalLink(context, targetUrl)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 42.dp)
+                        .testTag("remote_promo_banner_cta")
+                ) {
+                    Text(
+                        text = config.promoBannerCtaLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun parseHexColorOrNull(rawHex: String?): Color? {
+    val clean = rawHex?.trim().orEmpty()
+    if (clean.isEmpty()) return null
+    val normalized = if (clean.startsWith("#")) clean else "#$clean"
+    return runCatching { Color(android.graphics.Color.parseColor(normalized)) }.getOrNull()
+}
+
 /**
  * Full-Screen Lock Banner Overlay (`RemoteOverlayMode.FULL_LOCK`).
  * Blocks all underlying navigation & interactions. Silent 7-tap on the top lock emblem opens

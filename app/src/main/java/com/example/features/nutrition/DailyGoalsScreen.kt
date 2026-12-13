@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.models.HealthyFoodItem
+import com.example.remote.RemoteControlConfig
+import com.example.ui.components.InfoCalloutBanner
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlinx.coroutines.delay
@@ -80,6 +82,7 @@ import java.util.Locale
 @Composable
 fun DailyGoalsScreen(
     viewModel: NutritionGoalsViewModel,
+    remoteConfig: RemoteControlConfig = RemoteControlConfig(),
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -208,6 +211,18 @@ fun DailyGoalsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            if (remoteConfig.nutritionTipOverride.isNotBlank()) {
+                item {
+                    InfoCalloutBanner(
+                        title = "Coach Tip",
+                        description = remoteConfig.nutritionTipOverride,
+                        icon = Icons.Rounded.Restaurant,
+                        accentColor = semantic.infoCyan,
+                        containerColor = semantic.infoCyanContainer
+                    )
                 }
             }
 

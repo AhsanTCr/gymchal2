@@ -354,12 +354,17 @@ fun DonateSupportDialog(
 fun PaymentMethodsList(
     remoteConfig: RemoteControlConfig,
     onCopyValue: (label: String, value: String) -> Unit,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit,
+    showJazzCash: Boolean = true,
+    showEasyPaisa: Boolean = true,
+    showUpi: Boolean = true,
+    showWhatsApp: Boolean = true,
+    showSupportLink: Boolean = true
 ) {
     val semantic = LocalGymSemanticColors.current
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (remoteConfig.jazzCashNumber.isNotBlank()) {
+        if (showJazzCash && remoteConfig.jazzCashNumber.isNotBlank()) {
             CopyablePaymentRow(
                 icon = Icons.Rounded.AccountBalanceWallet,
                 label = "JazzCash",
@@ -369,7 +374,7 @@ fun PaymentMethodsList(
                 onCopy = { onCopyValue("JazzCash", remoteConfig.jazzCashNumber) }
             )
         }
-        if (remoteConfig.easyPaisaNumber.isNotBlank()) {
+        if (showEasyPaisa && remoteConfig.easyPaisaNumber.isNotBlank()) {
             CopyablePaymentRow(
                 icon = Icons.Rounded.AccountBalanceWallet,
                 label = "EasyPaisa",
@@ -379,7 +384,7 @@ fun PaymentMethodsList(
                 onCopy = { onCopyValue("EasyPaisa", remoteConfig.easyPaisaNumber) }
             )
         }
-        if (remoteConfig.upiId.isNotBlank()) {
+        if (showUpi && remoteConfig.upiId.isNotBlank()) {
             CopyablePaymentRow(
                 icon = Icons.Rounded.AccountBalanceWallet,
                 label = "UPI",
@@ -389,7 +394,7 @@ fun PaymentMethodsList(
                 onCopy = { onCopyValue("UPI ID", remoteConfig.upiId) }
             )
         }
-        if (remoteConfig.whatsAppNumber.isNotBlank()) {
+        if (showWhatsApp && remoteConfig.whatsAppNumber.isNotBlank()) {
             Surface(
                 onClick = { onOpenUrl(buildWhatsAppUrl(remoteConfig.whatsAppNumber)) },
                 shape = RoundedCornerShape(14.dp),
@@ -437,7 +442,7 @@ fun PaymentMethodsList(
                 }
             }
         }
-        if (remoteConfig.supportLink.isNotBlank()) {
+        if (showSupportLink && remoteConfig.supportLink.isNotBlank()) {
             Surface(
                 onClick = { onOpenUrl(remoteConfig.supportLink) },
                 shape = RoundedCornerShape(14.dp),

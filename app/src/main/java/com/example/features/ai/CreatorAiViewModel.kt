@@ -1,0 +1,324 @@
+package com.example.features.ai
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.remote.DeveloperControlStore
+import com.example.remote.RemoteControlConfig
+import com.example.utils.NetworkConnectivityHelper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class CreatorAiUiState(
+    val selectedProvider: AiProvider = AiProvider.GEMINI,
+    val messages: List<AiChatMessage> = emptyList(),
+    val isGenerating: Boolean = false,
+    val isOffline: Boolean = false,
+    val failoverError: AiFailoverError? = null,
+    val quotaNotice: String? = null,
+    val usage: AiUsageSnapshot = AiUsageSnapshot(),
+    val quickInfo: CreatorQuickInfoSnapshot = CreatorQuickInfoSnapshot(),
+    val starterPrompts: List<String> = emptyList()
+)
+
+class CreatorAiViewModel(
+    context: Context,
+    private val uid: String,
+    private val firebaseAiEngine: FirebaseAiEngine = FirebaseAiEngine(),
+    private val groqAiEngine: GroqAiEngine = GroqAiEngine()
+) : ViewModel() {
+
+    private val appContext = context.applicationContext
+    private val quotaPrefs = AiQuotaPrefs(appContext, uid)
+    private var activeJob: Job? = null
+
+    private val _uiState = MutableStateFlow(buildInitialState())
+    val uiState: StateFlow<CreatorAiUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            DeveloperControlStore.state.collect { studioState ->
+                val config = studioState.effectiveConfig
+                val quick = CreatorQuickInfoSnapshot.fromConfig(config)
+                quotaPrefs.saveQuickInfoCache(quick)
+                val usage = quotaPrefs.getUsageSnapshot(
+                    dailyLimit = config.dailyAiMessageLimit,
+                    isUnlimitedDevMode = studioState.isPinUnlockedSession
+                )
+                _uiState.update { current ->
+                    val nextProvider = if (config.allowMemberAiSwitch) {
+                        current.selectedProvider
+                    } else {
+                        AiProvider.fromConfigKey(config.resolvedDefaultAiProvider())
+                    }
+                    val updatedMessages = if (current.messages.size == 1 && !current.messages.first().isUser) {
+                        listOf(current.messages.first().copy(text = config.aiWelcomeMessage))
+                    } else {
+                        current.messages
+                    }
+                    current.copy(
+                        selectedProvider = nextProvider,
+                        messages = updatedMessages,
+                        usage = usage,
+                        quickInfo = quick,
+                        starterPrompts = buildStarterPrompts(config),
+                        isOffline = !NetworkConnectivityHelper.isConnectedToInternet(appContext)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildInitialState(): CreatorAiUiState {
+        val studioState = DeveloperControlStore.state.value
+        val config = studioState.effectiveConfig
+        val initialProvider = AiProvider.fromConfigKey(config.resolvedDefaultAiProvider())
+        val quick = quotaPrefs.loadQuickInfoCache(CreatorQuickInfoSnapshot.fromConfig(config))
+        quotaPrefs.saveQuickInfoCache(quick)
+        return CreatorAiUiState(
+            selectedProvider = initialProvider,
+            messages = listOf(
+                AiChatMessage(
+                    id = "welcome_greeting",
+                    isUser = false,
+                    text = config.aiWelcomeMessage,
+                    provider = initialProvider
+                )
+            ),
+            isOffline = !NetworkConnectivityHelper.isConnectedToInternet(appContext),
+            usage = quotaPrefs.getUsageSnapshot(
+                dailyLimit = config.dailyAiMessageLimit,
+                isUnlimitedDevMode = studioState.isPinUnlockedSession
+            ),
+            quickInfo = quick,
+            starterPrompts = buildStarterPrompts(config)
+        )
+    }
+
+    fun selectProvider(provider: AiProvider) {
+        val config = DeveloperControlStore.state.value.effectiveConfig
+        if (!config.allowMemberAiSwitch) return
+        _uiState.update { it.copy(selectedProvider = provider, quotaNotice = null) }
+    }
+
+    fun clearConversation() {
+        activeJob?.cancel()
+        val config = DeveloperControlStore.state.value.effectiveConfig
+        val provider = _uiState.value.selectedProvider
+        _uiState.update {
+            it.copy(
+                messages = listOf(
+                    AiChatMessage(
+                        id = "welcome_greeting_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = config.aiWelcomeMessage,
+                        provider = provider
+                    )
+                ),
+                isGenerating = false,
+                failoverError = null,
+                quotaNotice = null
+            )
+        }
+    }
+
+    fun dismissNotice() {
+        _uiState.update { it.copy(quotaNotice = null, failoverError = null) }
+    }
+
+    fun sendPrompt(rawPrompt: String) {
+        val prompt = rawPrompt.trim()
+        if (prompt.isBlank() || _uiState.value.isGenerating) return
+        val provider = _uiState.value.selectedProvider
+        dispatchPrompt(prompt = prompt, provider = provider, appendUserBubble = true)
+    }
+
+    fun retrySameProvider() {
+        val err = _uiState.value.failoverError ?: return
+        if (_uiState.value.isGenerating) return
+        dispatchPrompt(prompt = err.originalPrompt, provider = err.failedProvider, appendUserBubble = false)
+    }
+
+    fun switchToAlternateAiAndRetry() {
+        val err = _uiState.value.failoverError ?: return
+        if (_uiState.value.isGenerating) return
+        val alternate = err.alternateProvider
+        _uiState.update { it.copy(selectedProvider = alternate) }
+        dispatchPrompt(prompt = err.originalPrompt, provider = alternate, appendUserBubble = false)
+    }
+
+    private fun dispatchPrompt(
+        prompt: String,
+        provider: AiProvider,
+        appendUserBubble: Boolean
+    ) {
+        val studioState = DeveloperControlStore.state.value
+        val config: RemoteControlConfig = studioState.effectiveConfig
+        val isDevUnlimited = studioState.isPinUnlockedSession
+
+        val isOnline = NetworkConnectivityHelper.isConnectedToInternet(appContext)
+        if (!isOnline) {
+            _uiState.update {
+                it.copy(
+                    isOffline = true,
+                    quotaNotice = "You are offline. Cached ${config.creatorName} & Club info is shown below — no daily AI quota used."
+                )
+            }
+            return
+        }
+
+        when (
+            val check = quotaPrefs.checkCanSend(
+                dailyLimit = config.dailyAiMessageLimit,
+                cooldownSeconds = config.aiRateLimitSeconds,
+                isUnlimitedDevMode = isDevUnlimited
+            )
+        ) {
+            is AiQuotaCheckResult.Blocked -> {
+                _uiState.update { it.copy(quotaNotice = check.reason) }
+                return
+            }
+            AiQuotaCheckResult.Allowed -> Unit
+        }
+
+        quotaPrefs.recordSend(isUnlimitedDevMode = isDevUnlimited)
+        val refreshedUsage = quotaPrefs.getUsageSnapshot(
+            dailyLimit = config.dailyAiMessageLimit,
+            isUnlimitedDevMode = isDevUnlimited
+        )
+
+        val priorHistory = _uiState.value.messages
+            .filter { !it.isStreaming && it.id.startsWith("welcome_greeting").not() }
+
+        val userBubble = if (appendUserBubble) {
+            AiChatMessage(isUser = true, text = prompt)
+        } else null
+        val streamingId = "stream_${System.currentTimeMillis()}"
+        val placeholderAssistant = AiChatMessage(
+            id = streamingId,
+            isUser = false,
+            text = "",
+            provider = provider,
+            isStreaming = true
+        )
+
+        _uiState.update { state ->
+            val nextList = buildList {
+                addAll(state.messages)
+                if (userBubble != null) add(userBubble)
+                add(placeholderAssistant)
+            }
+            state.copy(
+                messages = nextList,
+                isGenerating = true,
+                isOffline = false,
+                failoverError = null,
+                quotaNotice = null,
+                usage = refreshedUsage
+            )
+        }
+
+        activeJob = viewModelScope.launch {
+            val systemPrompt = buildCreatorSystemPrompt(config)
+            try {
+                when (provider) {
+                    AiProvider.GEMINI -> {
+                        val result = firebaseAiEngine.streamReply(
+                            userPrompt = prompt,
+                            priorTurns = priorHistory,
+                            systemPrompt = systemPrompt,
+                            maxReplyTokens = config.aiMaxReplyTokens,
+                            onPartialText = { partial, modelName ->
+                                updateStreamingBubble(streamingId, partial, AiProvider.GEMINI, modelName, isDone = false)
+                            }
+                        )
+                        updateStreamingBubble(
+                            id = streamingId,
+                            text = result.fullText,
+                            provider = AiProvider.GEMINI,
+                            modelLabel = result.modelUsed,
+                            isDone = true
+                        )
+                    }
+
+                    AiProvider.GROQ -> {
+                        val result = groqAiEngine.streamReply(
+                            userPrompt = prompt,
+                            priorTurns = priorHistory,
+                            systemPrompt = systemPrompt,
+                            modelId = config.groqModel,
+                            maxReplyTokens = config.aiMaxReplyTokens,
+                            remoteApiKeyOverride = config.groqApiKeyOverride,
+                            onPartialText = { partial ->
+                                updateStreamingBubble(
+                                    id = streamingId,
+                                    text = partial,
+                                    provider = AiProvider.GROQ,
+                                    modelLabel = config.groqModel,
+                                    isDone = false
+                                )
+                            }
+                        )
+                        updateStreamingBubble(
+                            id = streamingId,
+                            text = result.fullText,
+                            provider = AiProvider.GROQ,
+                            modelLabel = result.modelUsed,
+                            isDone = true
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val friendly = when (provider) {
+                    AiProvider.GEMINI -> firebaseAiEngine.toFriendlyErrorMessage(e)
+                    AiProvider.GROQ -> groqAiEngine.toFriendlyErrorMessage(e)
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        messages = state.messages.filterNot { it.id == streamingId },
+                        isGenerating = false,
+                        failoverError = AiFailoverError(
+                            failedProvider = provider,
+                            message = friendly,
+                            originalPrompt = prompt
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateStreamingBubble(
+        id: String,
+        text: String,
+        provider: AiProvider,
+        modelLabel: String,
+        isDone: Boolean
+    ) {
+        _uiState.update { state ->
+            val updated = state.messages.map { msg ->
+                if (msg.id == id) {
+                    msg.copy(
+                        text = text,
+                        provider = provider,
+                        modelLabel = modelLabel,
+                        isStreaming = !isDone
+                    )
+                } else {
+                    msg
+                }
+            }
+            state.copy(
+                messages = updated,
+                isGenerating = if (isDone) false else state.isGenerating
+            )
+        }
+    }
+}

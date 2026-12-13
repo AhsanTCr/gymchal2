@@ -22,10 +22,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,13 +45,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.features.notifications.NotificationPreferencesDialog
 import com.example.features.notifications.NotificationsViewModel
+import com.example.remote.BannerPlacement
 import com.example.remote.RemoteControlConfig
+import com.example.remote.RemoteCustomPromoBannerCard
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.InfoCalloutBanner
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManager
 import com.example.updater.AppUpdateStage
 import kotlinx.coroutines.delay
@@ -58,6 +75,7 @@ fun MemberProfileScreen(
     onOpenDeveloperPinGate: () -> Unit = {},
     isAdminAuthorized: Boolean = false,
     onNavigateToAdminPreview: () -> Unit,
+    onNavigateToCreatorAi: () -> Unit = {},
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -71,6 +89,7 @@ fun MemberProfileScreen(
     var showAttendanceHistoryDialog by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showSignOutConfirmDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showAvatarLightbox by remember { mutableStateOf(false) }
     var pendingCropImageUri by remember { mutableStateOf<String?>(null) }
     var cropSavePending by remember { mutableStateOf(false) }
@@ -166,7 +185,12 @@ fun MemberProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 14.dp),
+            contentPadding = PaddingValues(
+                start = horizontalPad,
+                end = horizontalPad,
+                top = 14.dp,
+                bottom = if (remoteConfig.aiAssistantEnabled) 88.dp else 14.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Gradient Cover Banner + Centered Overlapping Avatar Ring Hero
@@ -181,8 +205,31 @@ fun MemberProfileScreen(
                         onChangePhotoTap = launchPhotoPicker,
                         onEditProfileTap = { showEditProfileDialog = true },
                         onCopyReferral = copyReferralToClipboard,
+                        onDeleteAccountTap = {
+                            profileViewModel.resetDeleteAccountState()
+                            showDeleteAccountDialog = true
+                        },
                         onDismissStatus = { profileViewModel.clearProfileMessage() }
                     )
+                }
+            }
+
+            if (remoteConfig.profileNoticeOverride.isNotBlank()) {
+                item {
+                    val semantic = LocalGymSemanticColors.current
+                    InfoCalloutBanner(
+                        title = "Profile Notice",
+                        description = remoteConfig.profileNoticeOverride,
+                        icon = Icons.Rounded.Campaign,
+                        accentColor = semantic.infoCyan,
+                        containerColor = semantic.infoCyanContainer
+                    )
+                }
+            }
+
+            if (remoteConfig.shouldShowPromoBannerFor(BannerPlacement.PROFILE)) {
+                item {
+                    RemoteCustomPromoBannerCard(config = remoteConfig)
                 }
             }
 
@@ -248,7 +295,19 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 7. Personal Creator Branding, Donate Support Sheet & Silent Version Badge
+            // 7. Creator & Club AI Assistant Quick Access
+            if (remoteConfig.aiAssistantEnabled) {
+                item {
+                    StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 300) {
+                        ProfileCreatorAiCard(
+                            remoteConfig = remoteConfig,
+                            onClick = onNavigateToCreatorAi
+                        )
+                    }
+                }
+            }
+
+            // 8. Personal Creator Branding, Donate Support Sheet & Silent Version Badge
             item {
                 StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 330) {
                     CreatorBrandingSection(
@@ -344,6 +403,39 @@ fun MemberProfileScreen(
             onDismiss = { showSignOutConfirmDialog = false }
         )
     }
+
+    if (showDeleteAccountDialog) {
+        StyledDeleteAccountConfirmDialog(
+            email = member.email,
+            deleteState = state.deleteState,
+            onConfirmDelete = {
+                profileViewModel.deleteAccount(
+                    context = context,
+                    withReauth = false,
+                    onCompleted = {
+                        showDeleteAccountDialog = false
+                        Toast.makeText(context, "Account deleted.", Toast.LENGTH_SHORT).show()
+                        onLogout()
+                    }
+                )
+            },
+            onReauthAndDelete = {
+                profileViewModel.deleteAccount(
+                    context = context,
+                    withReauth = true,
+                    onCompleted = {
+                        showDeleteAccountDialog = false
+                        Toast.makeText(context, "Account deleted.", Toast.LENGTH_SHORT).show()
+                        onLogout()
+                    }
+                )
+            },
+            onDismiss = {
+                profileViewModel.resetDeleteAccountState()
+                showDeleteAccountDialog = false
+            }
+        )
+    }
 }
 
 @Composable
@@ -370,5 +462,64 @@ private fun StaggeredProfileSection(
         )
     ) {
         content()
+    }
+}
+
+@Composable
+private fun ProfileCreatorAiCard(
+    remoteConfig: RemoteControlConfig,
+    onClick: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = semantic.infoCyanContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("profile_ask_ai_card")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = semantic.infoCyan.copy(alpha = 0.18f),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Ask Creator AI",
+                        tint = semantic.infoCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = remoteConfig.aiAssistantName.ifBlank { "AhsanTCr & Club AI" },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Chat with Gemini & Groq about ${remoteConfig.creatorName.ifBlank { com.example.config.AppConfig.CREATOR_NAME }} & your gym",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = "Open",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = semantic.infoCyan
+            )
+        }
     }
 }

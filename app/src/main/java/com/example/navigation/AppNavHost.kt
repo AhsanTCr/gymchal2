@@ -1,6 +1,10 @@
 package com.example.navigation
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -13,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import com.example.ChatDeepLink
 import com.example.config.AppConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,9 +31,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -40,12 +50,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -68,6 +82,8 @@ import com.example.database.toFriendlyFirestoreMessage
 // import com.example.features.admin.AdminViewModel
 import com.example.features.announcements.AnnouncementsScreen
 import com.example.features.announcements.AnnouncementsViewModel
+import com.example.features.ai.CreatorAiAssistantScreen
+import com.example.features.ai.CreatorAiViewModel
 import com.example.features.attendance.QrAttendanceScreen
 import com.example.features.attendance.QrAttendanceViewModel
 import com.example.features.auth.AuthViewModel
@@ -76,6 +92,7 @@ import com.example.features.auth.RegisterScreen
 import com.example.features.chat.ChatDomainUtils
 import com.example.features.chat.ChatInAppNotificationToast
 import com.example.features.chat.ChatLocalPrefs
+import com.example.features.chat.ChatMemberSummary
 import com.example.features.chat.ChatRoomScreen
 import com.example.features.chat.ChatsHubScreen
 import com.example.features.chat.MemberChatViewModel
@@ -105,6 +122,7 @@ import com.example.remote.TimedPromotionalPopupDialog
 import com.example.services.GymAuthManager
 import com.example.ui.components.EmptyStateView
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManager
 import com.example.updater.AutoUpdateDialog
 import com.example.updater.InAppStorefrontDialog
@@ -123,6 +141,8 @@ private sealed class ProfileGateState {
 fun ApexPulseAppNavHost(
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
+    pendingChatDeepLink: ChatDeepLink? = null,
+    onConsumeChatDeepLink: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -309,6 +329,8 @@ fun ApexPulseAppNavHost(
                         authViewModel = authViewModel,
                         currentThemeMode = currentThemeMode,
                         onChangeThemeMode = onChangeThemeMode,
+                        pendingChatDeepLink = pendingChatDeepLink,
+                        onConsumeChatDeepLink = onConsumeChatDeepLink,
                         modifier = modifier
                     )
                 }
@@ -327,6 +349,8 @@ private fun AuthenticatedMemberNavShell(
     onPreviewSignOut: (() -> Unit)? = null,
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
+    pendingChatDeepLink: ChatDeepLink? = null,
+    onConsumeChatDeepLink: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -343,6 +367,14 @@ private fun AuthenticatedMemberNavShell(
 
     var showPinGate by remember { mutableStateOf(false) }
     var showDeveloperStudio by remember { mutableStateOf(false) }
+    var hasAutoPeekedRankThisLaunch by rememberSaveable { mutableStateOf(false) }
+    var hasPromptedNotificationPermission by rememberSaveable { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { /* System notification alerts automatically enable once granted */ }
+    )
+
     val openHiddenDeveloperGate: () -> Unit = {
         if (DeveloperControlStore.state.value.isPinUnlockedSession) {
             showDeveloperStudio = true
@@ -353,6 +385,16 @@ private fun AuthenticatedMemberNavShell(
 
     LaunchedEffect(uid) {
         DeveloperControlStore.initializeAndSubscribe(appContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !hasPromptedNotificationPermission &&
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            hasPromptedNotificationPermission = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     // Authenticated ViewModels strictly scoped to the verified Google user UID
@@ -413,10 +455,47 @@ private fun AuthenticatedMemberNavShell(
         key = "prof_$uid",
         factory = viewModelFactory { initializer { ProfileViewModel(repository, uid) } }
     )
+    val creatorAiViewModel: CreatorAiViewModel = viewModel(
+        key = "ai_$uid",
+        factory = viewModelFactory { initializer { CreatorAiViewModel(appContext, uid) } }
+    )
 
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(uid) {
         NotificationHelper.ensureChannels(appContext)
+    }
+    LaunchedEffect(pendingChatDeepLink, effectiveConfig.featureChatEnabled, isOverlayActive) {
+        val deepLink = pendingChatDeepLink ?: return@LaunchedEffect
+        if (isOverlayActive) return@LaunchedEffect
+        if (!effectiveConfig.featureChatEnabled) {
+            onConsumeChatDeepLink()
+            return@LaunchedEffect
+        }
+        val wasInRoom = currentRoute == AppRoutes.ROUTE_CLUB_LOUNGE_ROOM ||
+            currentRoute == AppRoutes.ROUTE_DIRECT_CHAT_ROOM
+        val targetRoute = when {
+            deepLink.roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE || !deepLink.isDirect -> {
+                chatViewModel.openClubLoungeRoom()
+                AppRoutes.ROUTE_CLUB_LOUNGE_ROOM
+            }
+            !deepLink.partnerUid.isNullOrBlank() -> {
+                chatViewModel.openDirectThread(
+                    ChatMemberSummary(
+                        userId = deepLink.partnerUid,
+                        memberName = deepLink.partnerName?.ifBlank { "Club Member" } ?: "Club Member"
+                    )
+                )
+                AppRoutes.ROUTE_DIRECT_CHAT_ROOM
+            }
+            else -> AppRoutes.ROUTE_MEMBER_CHAT
+        }
+        navController.navigate(targetRoute) {
+            if (wasInRoom && currentRoute != null) {
+                popUpTo(currentRoute) { inclusive = true }
+            }
+            launchSingleTop = true
+        }
+        onConsumeChatDeepLink()
     }
     LaunchedEffect(uid, homeState.member != null, homeState.membership != null) {
         val currentMembership = homeState.membership
@@ -499,6 +578,49 @@ private fun AuthenticatedMemberNavShell(
                     .weight(1f)
                     .fillMaxSize(),
                 contentWindowInsets = if (showBottomBar) WindowInsets.statusBars else WindowInsets(0, 0, 0, 0),
+                floatingActionButton = {
+                    val showAskAiFab = effectiveConfig.aiAssistantEnabled &&
+                        !isOverlayActive &&
+                        !showDeveloperStudio &&
+                        !showPinGate &&
+                        currentRoute in setOf(
+                            AppRoutes.ROUTE_MEMBER_HOME,
+                            AppRoutes.ROUTE_LEADERBOARD,
+                            AppRoutes.ROUTE_DAILY_GOALS,
+                            AppRoutes.ROUTE_MEMBER_PROFILE
+                        )
+                    AnimatedVisibility(
+                        visible = showAskAiFab,
+                        enter = scaleIn(tween(180)) + fadeIn(tween(180)),
+                        exit = scaleOut(tween(150)) + fadeOut(tween(150))
+                    ) {
+                        val semantic = LocalGymSemanticColors.current
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                navController.navigate(AppRoutes.ROUTE_CREATOR_AI) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Ask Creator AI"
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "Ask AI",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            shape = CircleShape,
+                            containerColor = semantic.infoCyan,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                            modifier = Modifier.testTag("global_ask_ai_fab")
+                        )
+                    }
+                },
                 bottomBar = {
                     AnimatedVisibility(
                         visible = showBottomBar && !useNavigationRail,
@@ -570,13 +692,24 @@ private fun AuthenticatedMemberNavShell(
                         onNavigateToProfile = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_PROFILE) },
                         updateState = appUpdateState,
                         onNavigateToAppUpdates = { AppUpdateManager.openUpdateDialog() },
-                        onDismissUpdateBanner = { AppUpdateManager.dismissHomeBanner() }
+                        onDismissUpdateBanner = { AppUpdateManager.dismissHomeBanner() },
+                        remoteConfig = effectiveConfig,
+                        shouldAutoPeekRank = !hasAutoPeekedRankThisLaunch,
+                        onAutoPeekRankCompleted = { hasAutoPeekedRankThisLaunch = true },
+                        onNavigateToCreatorAi = {
+                            navController.navigate(AppRoutes.ROUTE_CREATOR_AI) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
                 composable(AppRoutes.ROUTE_LEADERBOARD) {
                     if (effectiveConfig.featureLeaderboardEnabled) {
-                        LeaderboardScreen(viewModel = leaderboardViewModel)
+                        LeaderboardScreen(
+                            viewModel = leaderboardViewModel,
+                            remoteConfig = effectiveConfig
+                        )
                     } else {
                         FeaturePausedPlaceholder(
                             title = "Leaderboard Paused",
@@ -644,6 +777,12 @@ private fun AuthenticatedMemberNavShell(
                             onOpenNewDirectPartner = { member ->
                                 chatViewModel.openDirectThread(member)
                                 navController.navigate(AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            remoteConfig = effectiveConfig,
+                            onOpenCreatorAi = {
+                                navController.navigate(AppRoutes.ROUTE_CREATOR_AI) {
                                     launchSingleTop = true
                                 }
                             }
@@ -739,7 +878,8 @@ private fun AuthenticatedMemberNavShell(
                     if (effectiveConfig.featureQrCheckInEnabled) {
                         QrAttendanceScreen(
                             viewModel = qrAttendanceViewModel,
-                            onNavigateBack = { navController.popBackStack() }
+                            onNavigateBack = { navController.popBackStack() },
+                            remoteConfig = effectiveConfig
                         )
                     } else {
                         FeaturePausedPlaceholder(
@@ -752,7 +892,10 @@ private fun AuthenticatedMemberNavShell(
 
             composable(AppRoutes.ROUTE_DAILY_GOALS) {
                 if (effectiveConfig.featureNutritionEnabled) {
-                    DailyGoalsScreen(viewModel = nutritionViewModel)
+                    DailyGoalsScreen(
+                        viewModel = nutritionViewModel,
+                        remoteConfig = effectiveConfig
+                    )
                 } else {
                     FeaturePausedPlaceholder(
                         title = "Nutrition Paused",
@@ -779,6 +922,11 @@ private fun AuthenticatedMemberNavShell(
                     onOpenDeveloperPinGate = openHiddenDeveloperGate,
                     isAdminAuthorized = false,
                     onNavigateToAdminPreview = {},
+                    onNavigateToCreatorAi = {
+                        navController.navigate(AppRoutes.ROUTE_CREATOR_AI) {
+                            launchSingleTop = true
+                        }
+                    },
                     onLogout = {
                         if (onPreviewSignOut != null) {
                             onPreviewSignOut()
@@ -796,7 +944,8 @@ private fun AuthenticatedMemberNavShell(
             ) {
                 MyMembershipScreen(
                     viewModel = membershipViewModel,
-                    onNavigateBack = { navController.popBackStack() }
+                    onNavigateBack = { navController.popBackStack() },
+                    remoteConfig = effectiveConfig
                 )
             }
 
@@ -809,6 +958,26 @@ private fun AuthenticatedMemberNavShell(
                     viewModel = announcementsViewModel,
                     onNavigateBack = { navController.popBackStack() }
                 )
+            }
+
+            composable(
+                route = AppRoutes.ROUTE_CREATOR_AI,
+                enterTransition = { slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(220)) },
+                popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)) }
+            ) {
+                if (effectiveConfig.aiAssistantEnabled) {
+                    CreatorAiAssistantScreen(
+                        viewModel = creatorAiViewModel,
+                        remoteConfig = effectiveConfig,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                } else {
+                    FeaturePausedPlaceholder(
+                        title = "Creator AI Paused",
+                        subtitle = "The Creator & Club AI assistant is temporarily paused.",
+                        onAction = { navController.popBackStack() }
+                    )
+                }
             }
 
             /* [ARCHIVED: Admin Portal] Moved to archived/admin_portal/

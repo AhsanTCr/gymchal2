@@ -91,4 +91,10 @@
     <string name="updater_install_cached">Install Update</string>
     <string name="creator_support_donate">Support / Donate</string>
     <string name="creator_tell_us_cta">Chat on WhatsApp</string>
+    <string name="profile_delete_account">Delete Account</string>
+    <string name="profile_delete_account_title">Delete GymChal Account?</string>
+    <string name="profile_delete_account_message">This permanently deletes your member profile, attendance logs, nutrition entries, and leaderboard entry. This action cannot be undone.</string>
+    <string name="profile_delete_account_confirm_hint">Type DELETE to confirm</string>
+    <string name="profile_delete_account_reauth">Verify with Google &amp; Delete</string>
+    <string name="notification_permission_rationale">Enable notifications to receive instant Club Lounge and direct message alerts.</string>
 </resources>

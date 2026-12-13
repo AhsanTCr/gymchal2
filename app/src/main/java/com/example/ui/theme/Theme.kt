@@ -237,6 +237,7 @@ private val SunsetCrimsonColorScheme = darkColorScheme(
 @Composable
 fun ApexPulseTheme(
     themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    accentOverrideHex: String? = null,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -258,7 +259,7 @@ fun ApexPulseTheme(
         }
     }
 
-    val colorScheme = when (resolvedMode) {
+    val baseColorScheme = when (resolvedMode) {
         AppThemeMode.LIGHT -> SkyLuxuryLightColorScheme
         AppThemeMode.DARK -> MidnightDarkColorScheme
         AppThemeMode.EMERALD -> EmeraldCarbonColorScheme
@@ -266,7 +267,7 @@ fun ApexPulseTheme(
         AppThemeMode.SYSTEM -> MidnightDarkColorScheme
     }
 
-    val semanticColors = when (resolvedMode) {
+    val baseSemanticColors = when (resolvedMode) {
         AppThemeMode.LIGHT -> GymSemanticColors(
             activeGreen = EmeraldActive,
             activeGreenContainer = EmeraldContainerLight,
@@ -339,6 +340,26 @@ fun ApexPulseTheme(
             heroBannerEnd = Color(0xFF0E1933),
             heroContourColor = DarkCyanAzure
         )
+    }
+
+    val overrideColor = com.example.remote.parseHexColorOrNull(accentOverrideHex)
+    val colorScheme = if (overrideColor != null) {
+        baseColorScheme.copy(
+            primary = overrideColor,
+            primaryContainer = overrideColor.copy(alpha = if (useDarkTheme) 0.24f else 0.14f)
+        )
+    } else {
+        baseColorScheme
+    }
+    val semanticColors = if (overrideColor != null) {
+        baseSemanticColors.copy(
+            accentVolt = overrideColor,
+            infoCyan = overrideColor,
+            infoCyanContainer = overrideColor.copy(alpha = if (useDarkTheme) 0.22f else 0.13f),
+            heroContourColor = overrideColor
+        )
+    } else {
+        baseSemanticColors
     }
 
     CompositionLocalProvider(LocalGymSemanticColors provides semanticColors) {

@@ -1890,6 +1890,69 @@ class MemberFirestoreRepository(
         }
     }
 
+    suspend fun deleteCurrentUserAccountData(): Result<Unit> {
+        if (isPausedGuestSession) {
+            guestPaymentRequestsFlow.value = emptyList()
+            guestAttendanceFlow.value = emptyList()
+            guestFoodLogsFlow.value = emptyList()
+            guestSettingsFlow.value = null
+            return Result.success(Unit)
+        }
+        val firestore = db ?: return Result.success(Unit)
+        val uid = auth?.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("Sign in again to delete your account."))
+
+        return try {
+            val userRef = firestore.collection("users").document(uid)
+            val subcollections = listOf(
+                "memberships",
+                "payment_requests",
+                "payments",
+                "attendance",
+                "food_logs",
+                "settings"
+            )
+            for (sub in subcollections) {
+                val snap = runCatching { userRef.collection(sub).get().await() }.getOrNull() ?: continue
+                for (chunk in snap.documents.chunked(400)) {
+                    val batch = firestore.batch()
+                    chunk.forEach { doc -> batch.delete(doc.reference) }
+                    batch.commit().await()
+                }
+            }
+
+            runCatching {
+                firestore.collection("leaderboard_stats").document(uid).delete().await()
+            }
+            runCatching {
+                firestore.collection(DatabaseConfig.Collections.PRESENCE).document(uid).delete().await()
+            }
+            runCatching {
+                firestore.collection("popup_telemetry").document(uid).delete().await()
+            }
+            val referralSnap = runCatching {
+                firestore.collection("referrals")
+                    .whereEqualTo("referredUserId", uid)
+                    .get()
+                    .await()
+            }.getOrNull()
+            referralSnap?.documents?.forEach { doc ->
+                runCatching { doc.reference.delete().await() }
+            }
+            runCatching {
+                firestore.collection("referrals").document("ref_$uid").delete().await()
+            }
+
+            userRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$uid") { auth }
+            Result.failure(e)
+        }
+    }
+
     /**
      * Convenience date key helper for YYYY-MM-DD formatting.
      */

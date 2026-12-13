@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -323,6 +324,45 @@ fun ChatRoomScreen(
                 }
             }
 
+            // Club Lounge Moderator Notice Strip (from Developer Studio)
+            val moderatorNoticeBanner = if (isClubLounge) {
+                state.loungePinnedModeratorNotice.ifBlank { state.loungeNoticeText }
+            } else {
+                ""
+            }
+            AnimatedVisibility(visible = moderatorNoticeBanner.isNotBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chat_lounge_moderator_notice"),
+                    color = semantic.infoCyanContainer,
+                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.32f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Club Lounge notice",
+                            tint = semantic.infoCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = moderatorNoticeBanner,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
             // Dismissible Error Banner
             state.errorMessage?.let { err ->
                 Surface(
@@ -513,8 +553,66 @@ fun ChatRoomScreen(
                 }
             }
 
-            // Single-Owner IME + NavigationBars Composer (or Blocked Unblock Bar in DM)
-            if (!isClubLounge && state.isActiveDmPartnerBlocked && state.activeDmPartner != null) {
+            // Single-Owner IME + NavigationBars Composer (or Blocked/Read-Only Bar)
+            if (state.isGloballyChatBlocked) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .testTag("chat_global_blocked_banner"),
+                    color = semantic.alertCoralContainer,
+                    border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Block,
+                            contentDescription = "Chat access paused",
+                            tint = semantic.alertCoral,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Chat access paused by club moderator.",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = semantic.alertCoral
+                        )
+                    }
+                }
+            } else if (isClubLounge && state.clubLoungeReadOnly && !state.isDeveloperOwner) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .testTag("chat_lounge_readonly_banner"),
+                    color = semantic.warningAmberContainer,
+                    border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Read only mode",
+                            tint = semantic.warningAmber,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Club Lounge is currently in read-only mode (Admins & Owner only).",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            } else if (!isClubLounge && state.isActiveDmPartnerBlocked && state.activeDmPartner != null) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -557,6 +655,7 @@ fun ChatRoomScreen(
                     isCompressingPhoto = state.isCompressingPhoto,
                     replyTarget = state.activeReplyTarget,
                     isEditing = state.editingMessageId != null,
+                    maxEditMinutes = state.maxChatEditMinutes,
                     pendingPhotoDataUri = state.pendingPhotoDataUri,
                     pendingWorkoutCardSummary = state.pendingWorkoutCardSummary,
                     onDraftChanged = viewModel::onDraftChanged,
@@ -926,6 +1025,7 @@ private fun ChatComposerBar(
     isCompressingPhoto: Boolean,
     replyTarget: ChatReplyTarget?,
     isEditing: Boolean,
+    maxEditMinutes: Int,
     pendingPhotoDataUri: String?,
     pendingWorkoutCardSummary: String?,
     onDraftChanged: (String) -> Unit,
@@ -988,7 +1088,7 @@ private fun ChatComposerBar(
                     icon = Icons.Rounded.Edit,
                     accent = semantic.warningAmber,
                     title = "Editing message",
-                    subtitle = "Save changes within 10 minutes",
+                    subtitle = "Save changes within $maxEditMinutes minutes",
                     onClear = onCancelEdit
                 )
             }
