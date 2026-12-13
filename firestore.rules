@@ -22,6 +22,12 @@ service cloud.firestore {
       );
     }
 
+    function isDeveloperStudioOwner() {
+      return isSignedIn() &&
+             request.auth.token.email == 'ahaan.pc.in@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -135,6 +141,11 @@ service cloud.firestore {
                data.mutedRoomIds is list &&
                data.mutedRoomIds.size() <= 100 &&
                (data.mutedRoomIds.size() == 0 || data.mutedRoomIds[0] is string)
+             )) &&
+             (!('blockedUserIds' in data) || (
+               data.blockedUserIds is list &&
+               data.blockedUserIds.size() <= 100 &&
+               (data.blockedUserIds.size() == 0 || data.blockedUserIds[0] is string)
              ));
     }
 
@@ -539,7 +550,14 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // --- App Version / Update Metadata ---
+    // --- App Version / Update Metadata & Live Developer Remote Control ---
+    match /app_config/remote_control {
+      allow get: if isSignedIn();
+      allow list: if isAdmin() || isDeveloperStudioOwner();
+      allow create, update: if isDeveloperStudioOwner() || isAdmin();
+      allow delete: if isAdmin();
+    }
+
     match /app_config/{docId} {
       allow get: if isValidId(docId) && isSignedIn();
       allow list: if isAdmin();

@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoDelete
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Forum
@@ -254,8 +255,10 @@ internal fun RoomInfoBottomSheet(
     onlineCount: Int,
     partner: ChatMemberSummary?,
     isMuted: Boolean,
+    isPartnerBlocked: Boolean = false,
     sharedPhotos: List<ChatMessageUi>,
     onToggleMute: () -> Unit,
+    onToggleBlockPartner: (() -> Unit)? = null,
     onOpenPhoto: (ChatMessageUi) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -413,6 +416,45 @@ internal fun RoomInfoBottomSheet(
                         onCheckedChange = { onToggleMute() },
                         modifier = Modifier.testTag("chat_room_mute_switch")
                     )
+                }
+            }
+
+            if (!isClubLounge && partner != null && onToggleBlockPartner != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isPartnerBlocked) MaterialTheme.colorScheme.surfaceContainerLow else semantic.alertCoralContainer.copy(alpha = 0.7f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPartnerBlocked) MaterialTheme.colorScheme.outlineVariant else semantic.alertCoral.copy(alpha = 0.45f)
+                    ),
+                    onClick = onToggleBlockPartner,
+                    modifier = Modifier.testTag("chat_room_block_partner_row")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Block,
+                            contentDescription = null,
+                            tint = if (isPartnerBlocked) MaterialTheme.colorScheme.primary else semantic.alertCoral
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isPartnerBlocked) "Unblock ${partner.memberName}" else "Block ${partner.memberName}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isPartnerBlocked) MaterialTheme.colorScheme.primary else semantic.alertCoral
+                            )
+                            Text(
+                                text = if (isPartnerBlocked) "Allow messages and Lounge posts again" else "Hide their messages from Club Lounge and Direct Messages",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -678,4 +720,113 @@ internal fun DeleteMessageConfirmDialog(
             }
         }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BlockedMembersBottomSheet(
+    blockedMembers: List<ChatMemberSummary>,
+    onUnblock: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = semantic.modalSurface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 6.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Block,
+                    contentDescription = null,
+                    tint = semantic.alertCoral
+                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.chat_blocked_members_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Messages from blocked members are hidden across Club Lounge and DMs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (blockedMembers.isEmpty()) {
+                Text(
+                    text = "No blocked members.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(blockedMembers, key = { it.userId }) { member ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MemberAvatar(
+                                    fullName = member.memberName,
+                                    avatarUri = member.avatarData,
+                                    size = 40.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = member.memberName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!member.handle.isNullOrBlank()) {
+                                        Text(
+                                            text = "@${member.handle}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { onUnblock(member.userId) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("chat_unblock_member_${member.userId}")
+                                ) {
+                                    Text("Unblock", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

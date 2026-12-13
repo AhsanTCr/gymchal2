@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class NotificationsViewModel(
     private val repository: MemberFirestoreRepository,
@@ -63,13 +66,72 @@ class NotificationsViewModel(
         }
     }
 
-    @Suppress("UNUSED_PARAMETER")
     fun sendTestReminder(context: Context) {
-        val preview = NotificationHelper.formatInAppReminder(
+        val delivered = NotificationHelper.showReminderNotification(
+            context = context,
+            notificationId = 2099,
             title = "GymChal Daily Reminder",
-            body = "Scan the entrance QR at reception and log your daily protein."
+            body = "Scan entrance QR at reception and lock in today's protein target."
         )
-        _statusMessage.value = "In-app alert ready — $preview"
+        _statusMessage.value = if (delivered) {
+            "Notification sent to your status bar!"
+        } else {
+            "Allow system notifications in device settings to receive alerts."
+        }
+    }
+
+    fun evaluateSessionNudges(
+        context: Context,
+        checkedInToday: Boolean,
+        daysRemaining: Int,
+        isExpiringOrOverdue: Boolean
+    ) {
+        if (!NotificationHelper.hasNotificationPermission(context)) return
+        val prefs = preferences.value
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val store = context.applicationContext.getSharedPreferences(
+            "gymchal_notif_throttle_$currentUserId",
+            Context.MODE_PRIVATE
+        )
+
+        if (prefs.membershipExpiryAlerts && isExpiringOrOverdue) {
+            val expiryNotifiedKey = "expiry_last_day"
+            if (store.getString(expiryNotifiedKey, null) != todayKey) {
+                val msg = if (daysRemaining <= 0) {
+                    "Your GymChal pass needs renewal to keep entrance QR active."
+                } else {
+                    "Only ${daysRemaining}d left on your membership pass."
+                }
+                if (NotificationHelper.showClubNoticeNotification(
+                        context = context,
+                        notificationId = 3005,
+                        title = "Membership Pass Alert",
+                        body = msg
+                    )
+                ) {
+                    store.edit().putString(expiryNotifiedKey, todayKey).apply()
+                }
+            }
+        }
+
+        if (prefs.attendanceReminders && !checkedInToday) {
+            val reminderKey = "daily_checkin_nudge_day"
+            if (store.getString(reminderKey, null) != todayKey) {
+                if (NotificationHelper.showReminderNotification(
+                        context = context,
+                        notificationId = 2004,
+                        title = "Keep Your Streak Alive",
+                        body = "Ready for today's workout? Scan reception QR when you arrive."
+                    )
+                ) {
+                    store.edit().putString(reminderKey, todayKey).apply()
+                }
+            }
+        }
+    }
+
+    fun setStatusMessage(message: String) {
+        _statusMessage.value = message
     }
 
     fun clearStatusMessage() {

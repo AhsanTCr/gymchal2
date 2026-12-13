@@ -230,6 +230,7 @@ data class MemberSettingsDoc(
     val dailyFoodTarget: Long = com.example.config.AppConfig.DEFAULT_FOOD_TARGET_COUNT.toLong(),
     val waterGoalGlasses: Long = com.example.config.AppConfig.DEFAULT_WATER_GOAL_GLASSES.toLong(),
     val mutedRoomIds: List<String> = emptyList(),
+    val blockedUserIds: List<String> = emptyList(),
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun toWriteMap(): Map<String, Any> = buildMap {
@@ -246,6 +247,9 @@ data class MemberSettingsDoc(
         put("dailyFoodTarget", dailyFoodTarget.coerceIn(1L, 12L))
         put("waterGoalGlasses", waterGoalGlasses.coerceIn(4L, 16L))
         put("mutedRoomIds", mutedRoomIds.distinct().take(100))
+        if (blockedUserIds.isNotEmpty()) {
+            put("blockedUserIds", blockedUserIds.distinct().take(100))
+        }
         put("updatedAt", FieldValue.serverTimestamp())
     }
 }

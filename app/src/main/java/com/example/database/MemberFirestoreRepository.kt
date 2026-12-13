@@ -173,11 +173,21 @@ class MemberFirestoreRepository(
         email: String,
         avatarData: String?,
         fitnessGoal: String?,
-        referredByCode: String?
+        referredByCode: String?,
+        selectedGymName: String = AppConfig.DEFAULT_CLUB_BRAND_NAME,
+        joiningDateMillis: Long? = null
     ): UserProfileDoc {
         val uid = requireUserId()
         val now = Calendar.getInstance()
-        val joinedDate = shortDateFormat.format(now.time)
+        val joinCal = Calendar.getInstance().apply {
+            if (joiningDateMillis != null && joiningDateMillis > 0L) {
+                timeInMillis = joiningDateMillis
+            }
+        }
+        val joinedDate = shortDateFormat.format(joinCal.time)
+        val endCal = (joinCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 30) }
+        val cycleEndDate = shortDateFormat.format(endCal.time)
+        val cleanGymName = selectedGymName.trim().ifBlank { AppConfig.DEFAULT_CLUB_BRAND_NAME }
         val numericSuffix = (1000 + kotlin.math.abs(uid.hashCode()) % 9000)
         val memberCode = "GP-$numericSuffix"
         val referralCode = "GP-REF-$numericSuffix"
@@ -216,12 +226,12 @@ class MemberFirestoreRepository(
         if (existingMembership == null || !existingMembership.exists()) {
             val starterMembership = MembershipRecordDoc(
                 userId = uid,
-                planName = AppConfig.DEFAULT_PLAN_NAME,
+                planName = "$cleanGymName • All-Access".take(80),
                 monthlyFeeUsd = AppConfig.DEFAULT_MONTHLY_FEE_USD,
                 membershipStartDate = joinedDate,
                 cycleStartDate = joinedDate,
-                cycleEndDate = joinedDate,
-                nextRenewalDate = joinedDate,
+                cycleEndDate = cycleEndDate,
+                nextRenewalDate = cycleEndDate,
                 status = "EXPIRED",
                 autoRenewEnabled = false
             )
@@ -1825,6 +1835,52 @@ class MemberFirestoreRepository(
                 current.mutedRoomIds.filterNot { it == cleanRoomId }
             }
             settingsRef.set(current.copy(userId = uid, mutedRoomIds = nextMuted).toWriteMap()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setUserBlocked(targetUserId: String, blocked: Boolean): Result<Unit> {
+        val cleanTarget = targetUserId.trim().take(128)
+        if (cleanTarget.isBlank()) return Result.success(Unit)
+        if (isPausedGuestSession) {
+            val current = guestSettingsFlow.value ?: MemberSettingsDoc(userId = AppConfig.PREVIEW_GUEST_UID)
+            val next = if (blocked) {
+                (current.blockedUserIds + cleanTarget).distinct().take(100)
+            } else {
+                current.blockedUserIds.filterNot { it == cleanTarget }
+            }
+            guestSettingsFlow.value = current.copy(blockedUserIds = next)
+            return Result.success(Unit)
+        }
+        val uid = requireUserId()
+        if (cleanTarget == uid) return Result.success(Unit)
+        val path = "users/$uid/settings/notifications"
+        return try {
+            val firestore = requireDb()
+            val settingsRef = firestore.collection("users").document(uid)
+                .collection("settings").document("notifications")
+            val snap = runCatching { settingsRef.get().await() }.getOrNull()
+            val current = if (snap != null && snap.exists()) {
+                snap.toObject(MemberSettingsDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?: MemberSettingsDoc(userId = uid)
+            } else {
+                MemberSettingsDoc(userId = uid)
+            }
+            val nextBlocked = if (blocked) {
+                (current.blockedUserIds + cleanTarget).distinct().take(100)
+            } else {
+                current.blockedUserIds.filterNot { it == cleanTarget }
+            }
+            val writeMap = current.copy(userId = uid, blockedUserIds = nextBlocked)
+                .toWriteMap()
+                .toMutableMap()
+                .apply { put("blockedUserIds", nextBlocked) }
+            settingsRef.set(writeMap).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddComment
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
@@ -73,6 +74,7 @@ fun ChatsHubScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val semantic = LocalGymSemanticColors.current
     var showMemberPicker by remember { mutableStateOf(false) }
+    var showBlockedSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (state.activeRoomId != null) {
@@ -111,7 +113,7 @@ fun ChatsHubScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.chat_screen_title),
                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -123,28 +125,60 @@ fun ChatsHubScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = semantic.activeGreenContainer,
-                            border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.35f))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            if (state.blockedMembers.isNotEmpty()) {
+                                Surface(
+                                    onClick = { showBlockedSheet = true },
+                                    shape = CircleShape,
+                                    color = semantic.alertCoralContainer,
+                                    border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.4f)),
+                                    modifier = Modifier.testTag("chat_blocked_users_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Block,
+                                            contentDescription = "Blocked members",
+                                            tint = semantic.alertCoral,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "${state.blockedMembers.size}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = semantic.alertCoral
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = semantic.activeGreenContainer,
+                                border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.35f))
                             ) {
-                                OnlinePulseDot(
-                                    isOnline = state.totalActiveNowCount > 0,
-                                    size = 8.dp,
-                                    borderColor = semantic.activeGreenContainer
-                                )
-                                Text(
-                                    text = "${state.totalActiveNowCount} active now",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = semantic.activeGreen,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OnlinePulseDot(
+                                        isOnline = state.totalActiveNowCount > 0,
+                                        size = 8.dp,
+                                        borderColor = semantic.activeGreenContainer
+                                    )
+                                    Text(
+                                        text = "${state.totalActiveNowCount} active now",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = semantic.activeGreen,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -314,6 +348,14 @@ fun ChatsHubScreen(
                 onOpenNewDirectPartner(member)
             },
             onDismiss = { showMemberPicker = false }
+        )
+    }
+
+    if (showBlockedSheet) {
+        BlockedMembersBottomSheet(
+            blockedMembers = state.blockedMembers,
+            onUnblock = { uid -> viewModel.unblockUser(uid) },
+            onDismiss = { showBlockedSheet = false }
         )
     }
 }

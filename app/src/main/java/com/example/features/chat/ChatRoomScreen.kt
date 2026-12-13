@@ -52,9 +52,11 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Forum
@@ -63,6 +65,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,6 +78,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +92,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -101,6 +107,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.components.EmptyStateView
@@ -130,6 +137,7 @@ fun ChatRoomScreen(
     var showRoomInfo by remember { mutableStateOf(false) }
     var lightboxMessage by remember { mutableStateOf<ChatMessageUi?>(null) }
     var deleteCandidate by remember { mutableStateOf<ChatMessageUi?>(null) }
+    var blockCandidate by remember { mutableStateOf<Pair<String, String>?>(null) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     var newWhileScrolledUp by remember { mutableIntStateOf(0) }
 
@@ -362,6 +370,7 @@ fun ChatRoomScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .clipToBounds()
             ) {
                 if (state.isLoading && messages.isEmpty()) {
                     Box(
@@ -437,6 +446,9 @@ fun ChatRoomScreen(
                                         onDeleteRequest = { deleteCandidate = it },
                                         onOpenPhoto = { lightboxMessage = it },
                                         onJumpToMessage = { targetId -> jumpToMessage(targetId) },
+                                        onBlockUser = { msg ->
+                                            blockCandidate = msg.senderId to msg.senderName
+                                        },
                                         modifier = Modifier.animateItem()
                                     )
                                 }
@@ -501,37 +513,74 @@ fun ChatRoomScreen(
                 }
             }
 
-            // Single-Owner IME + NavigationBars Composer
-            ChatComposerBar(
-                isClubLounge = isClubLounge,
-                draftText = draftText,
-                isSending = state.isSending,
-                isCompressingPhoto = state.isCompressingPhoto,
-                replyTarget = state.activeReplyTarget,
-                isEditing = state.editingMessageId != null,
-                pendingPhotoDataUri = state.pendingPhotoDataUri,
-                pendingWorkoutCardSummary = state.pendingWorkoutCardSummary,
-                onDraftChanged = viewModel::onDraftChanged,
-                onPickGalleryPhoto = {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                onToggleProgressCard = viewModel::toggleAttachTodayProgress,
-                onClearReply = viewModel::cancelReply,
-                onCancelEdit = viewModel::cancelEdit,
-                onClearPhoto = viewModel::clearPendingPhoto,
-                onClearProgressCard = viewModel::clearPendingWorkoutCard,
-                onSubmit = {
-                    viewModel.submitActiveMessage {
-                        scope.launch {
-                            if (timeline.isNotEmpty()) {
-                                listState.animateScrollToItem(timeline.lastIndex + if (canLoadEarlier) 1 else 0)
-                            }
+            // Single-Owner IME + NavigationBars Composer (or Blocked Unblock Bar in DM)
+            if (!isClubLounge && state.isActiveDmPartnerBlocked && state.activeDmPartner != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars),
+                    color = semantic.alertCoralContainer,
+                    border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "You blocked ${state.activeDmPartner?.memberName ?: "this member"}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = semantic.alertCoral
+                            )
+                            Text(
+                                text = "Unblock to send or view new messages.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = { state.activeDmPartner?.userId?.let { viewModel.unblockUser(it) } },
+                            modifier = Modifier.testTag("chat_unblock_partner_button")
+                        ) {
+                            Text("Unblock", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            )
+            } else {
+                ChatComposerBar(
+                    isClubLounge = isClubLounge,
+                    draftText = draftText,
+                    isSending = state.isSending,
+                    isCompressingPhoto = state.isCompressingPhoto,
+                    replyTarget = state.activeReplyTarget,
+                    isEditing = state.editingMessageId != null,
+                    pendingPhotoDataUri = state.pendingPhotoDataUri,
+                    pendingWorkoutCardSummary = state.pendingWorkoutCardSummary,
+                    onDraftChanged = viewModel::onDraftChanged,
+                    onPickGalleryPhoto = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onToggleProgressCard = viewModel::toggleAttachTodayProgress,
+                    onClearReply = viewModel::cancelReply,
+                    onCancelEdit = viewModel::cancelEdit,
+                    onClearPhoto = viewModel::clearPendingPhoto,
+                    onClearProgressCard = viewModel::clearPendingWorkoutCard,
+                    onSubmit = {
+                        viewModel.submitActiveMessage {
+                            scope.launch {
+                                if (timeline.isNotEmpty()) {
+                                    listState.animateScrollToItem(timeline.lastIndex + if (canLoadEarlier) 1 else 0)
+                                }
+                            }
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -541,8 +590,20 @@ fun ChatRoomScreen(
             onlineCount = state.loungeOnlineCount,
             partner = state.activeDmPartner,
             isMuted = isMuted,
+            isPartnerBlocked = state.isActiveDmPartnerBlocked,
             sharedPhotos = sharedPhotos,
             onToggleMute = viewModel::toggleActiveRoomMuted,
+            onToggleBlockPartner = {
+                val partner = state.activeDmPartner
+                if (partner != null) {
+                    if (state.isActiveDmPartnerBlocked) {
+                        viewModel.unblockUser(partner.userId)
+                    } else {
+                        showRoomInfo = false
+                        blockCandidate = partner.userId to partner.memberName
+                    }
+                }
+            },
             onOpenPhoto = { msg ->
                 showRoomInfo = false
                 lightboxMessage = msg
@@ -567,6 +628,52 @@ fun ChatRoomScreen(
             onDismiss = { deleteCandidate = null }
         )
     }
+
+    blockCandidate?.let { (targetUid, targetName) ->
+        AlertDialog(
+            onDismissRequest = { blockCandidate = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Block,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = "Block $targetName?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = "You will no longer see messages from $targetName in Club Lounge or Direct Messages. You can unblock them anytime.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.blockUser(targetUid)
+                        blockCandidate = null
+                        if (!isClubLounge && state.activeDmPartner?.userId == targetUid) {
+                            onNavigateBack()
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("chat_confirm_block_button")
+                ) {
+                    Text("Block", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { blockCandidate = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -582,7 +689,9 @@ private fun ChatRoomHeader(
 ) {
     val semantic = LocalGymSemanticColors.current
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(2f),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp
     ) {
@@ -830,8 +939,12 @@ private fun ChatComposerBar(
 ) {
     val semantic = LocalGymSemanticColors.current
     var showAttachMenu by remember { mutableStateOf(false) }
+    var showEmojiBar by remember { mutableStateOf(false) }
     var isInputFocused by remember { mutableStateOf(false) }
     val isImeVisible = WindowInsets.isImeVisible
+    val quickEmojis = remember {
+        listOf("🔥", "💪", "🙌", "👏", "❤️", "⚡", "🏆", "💯", "👊", "🥳", "🥗", "🏃")
+    }
 
     val canSend = if (isEditing) {
         draftText.isNotBlank() && !isSending
@@ -977,6 +1090,50 @@ private fun ChatComposerBar(
                 }
             }
 
+            // Quick Emoji Bar: toggled from the capsule smile icon
+            AnimatedVisibility(
+                visible = showEmojiBar,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("chat_quick_emoji_bar"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(quickEmojis) { emoji ->
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                onClick = {
+                                    if (draftText.length < 498) {
+                                        onDraftChanged(draftText + emoji)
+                                    }
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = emoji,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Compact Capsule Input Row (maximizes message viewport above keyboard)
             Row(
                 modifier = Modifier
@@ -1046,54 +1203,81 @@ private fun ChatComposerBar(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(
                         width = 1.dp,
-                        color = if (isInputFocused) {
+                        color = if (isInputFocused || showEmojiBar) {
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
                         } else {
                             MaterialTheme.colorScheme.outlineVariant
                         }
                     )
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 42.dp)
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.CenterStart
+                            .padding(start = 14.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (draftText.isEmpty()) {
-                            Text(
-                                text = stringResource(
-                                    if (isClubLounge) R.string.chat_composer_placeholder
-                                    else R.string.chat_dm_composer_placeholder
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (draftText.isEmpty()) {
+                                Text(
+                                    text = stringResource(
+                                        if (isClubLounge) R.string.chat_composer_placeholder
+                                        else R.string.chat_dm_composer_placeholder
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = draftText,
+                                onValueChange = onDraftChanged,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
                                 ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                maxLines = 4,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Send
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        if (canSend) {
+                                            showEmojiBar = false
+                                            onSubmit()
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { focusState ->
+                                        isInputFocused = focusState.isFocused
+                                    }
+                                    .testTag("chat_message_input")
                             )
                         }
-                        BasicTextField(
-                            value = draftText,
-                            onValueChange = onDraftChanged,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            maxLines = 4,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Sentences,
-                                imeAction = ImeAction.Send
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onSend = { if (canSend) onSubmit() }
-                            ),
+                        IconButton(
+                            onClick = { showEmojiBar = !showEmojiBar },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { focusState ->
-                                    isInputFocused = focusState.isFocused
-                                }
-                                .testTag("chat_message_input")
-                        )
+                                .minimumInteractiveComponentSize()
+                                .size(38.dp)
+                                .testTag("chat_emoji_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EmojiEmotions,
+                                contentDescription = "Quick emojis",
+                                tint = if (showEmojiBar) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1115,7 +1299,10 @@ private fun ChatComposerBar(
                         .size(44.dp)
                         .clip(CircleShape)
                         .background(sendBrush)
-                        .clickable(enabled = canSend, onClick = onSubmit)
+                        .clickable(enabled = canSend) {
+                            showEmojiBar = false
+                            onSubmit()
+                        }
                         .testTag("chat_send_button"),
                     contentAlignment = Alignment.Center
                 ) {

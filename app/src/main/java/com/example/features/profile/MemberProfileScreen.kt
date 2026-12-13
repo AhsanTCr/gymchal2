@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.features.notifications.NotificationPreferencesDialog
 import com.example.features.notifications.NotificationsViewModel
+import com.example.remote.RemoteControlConfig
 import com.example.ui.components.EmptyStateView
 import com.example.ui.theme.AppThemeMode
 import com.example.updater.AppUpdateManager
@@ -53,6 +54,8 @@ fun MemberProfileScreen(
     onChangeThemeMode: (AppThemeMode) -> Unit,
     onNavigateToMembership: () -> Unit,
     onNavigateToAppUpdates: () -> Unit,
+    remoteConfig: RemoteControlConfig = RemoteControlConfig(),
+    onOpenDeveloperPinGate: () -> Unit = {},
     isAdminAuthorized: Boolean = false,
     onNavigateToAdminPreview: () -> Unit,
     onLogout: () -> Unit,
@@ -241,6 +244,17 @@ fun MemberProfileScreen(
                     SessionControlCard(
                         email = member.email,
                         onSignOutClick = { showSignOutConfirmDialog = true }
+                    )
+                }
+            }
+
+            // 7. Personal Creator Branding, Donate Support Sheet & Silent Version Badge
+            item {
+                StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 330) {
+                    CreatorBrandingSection(
+                        remoteConfig = remoteConfig,
+                        installedVersion = updaterState.installedVersion,
+                        onSilentSevenTap = onOpenDeveloperPinGate
                     )
                 }
             }

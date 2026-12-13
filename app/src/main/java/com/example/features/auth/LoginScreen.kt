@@ -734,6 +734,30 @@ fun LoginScreen(
                     }
                 }
             }
+
+            AnimatedVisibility(
+                visible = phase >= 5,
+                enter = fadeIn(tween(420)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+                    .zIndex(2f)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF0B1428).copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, cyanAccent.copy(alpha = 0.24f)),
+                    modifier = Modifier.testTag("login_creator_footer")
+                ) {
+                    Text(
+                        text = "${com.example.config.AppConfig.CREATOR_NAME} • ${com.example.config.AppConfig.CREATOR_TAGLINE}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color(0xFFCBD5E1),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+            }
         }
     }
 }

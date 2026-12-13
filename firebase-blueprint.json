@@ -128,6 +128,7 @@
         "dailyFoodTarget": { "type": "integer" },
         "waterGoalGlasses": { "type": "integer" },
         "mutedRoomIds": { "type": "array", "description": "Optional list of muted chat room IDs" },
+        "blockedUserIds": { "type": "array", "description": "Optional list of member UIDs blocked by this user in chat" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "attendanceReminders", "nutritionGoalReminders", "membershipExpiryAlerts", "gymAnnouncements", "leaderboardUpdates", "updatedAt"]

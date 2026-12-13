@@ -169,6 +169,9 @@ data class MemberChatUiState(
     val inRoomMatchMessageIds: List<String> = emptyList(),
     val inRoomMatchCursor: Int = 0,
     val availableMembers: List<ChatMemberSummary> = emptyList(),
+    val blockedUserIds: Set<String> = emptySet(),
+    val blockedMembers: List<ChatMemberSummary> = emptyList(),
+    val isActiveDmPartnerBlocked: Boolean = false,
     val inAppToast: InAppChatToast? = null,
     val isSending: Boolean = false,
     val errorMessage: String? = null

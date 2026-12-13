@@ -17,6 +17,7 @@ import com.example.database.UserProfileDoc
 import com.example.database.toFriendlyFirestoreMessage
 import com.example.utils.DateTimeUtils
 import com.example.utils.ImageCompressionUtils
+import com.example.utils.NotificationHelper
 import com.example.utils.StreakAndLeaderboardEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -63,7 +64,9 @@ private data class ChatControlState(
     val isLoadingEarlierDirect: Boolean = false,
     val inAppToast: InAppChatToast? = null,
     val isSending: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val locallyBlockedIds: Set<String> = emptySet(),
+    val locallyUnblockedIds: Set<String> = emptySet()
 )
 
 private data class ChatSocialStreams(
@@ -86,7 +89,8 @@ private data class ChatContextStreams(
 class MemberChatViewModel(
     private val repository: MemberFirestoreRepository,
     private val currentUserId: String,
-    private val localPrefs: ChatLocalPrefs? = null
+    private val localPrefs: ChatLocalPrefs? = null,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val sessionStartMillis = System.currentTimeMillis()
@@ -105,7 +109,8 @@ class MemberChatViewModel(
     private val uiControl = MutableStateFlow(
         ChatControlState(
             loungeLastReadMillis = localPrefs?.getLoungeLastReadMillis(0L) ?: 0L,
-            draftsByRoom = localPrefs?.loadAllDrafts(listOf(ChatDomainUtils.ROOM_CLUB_LOUNGE)).orEmpty()
+            draftsByRoom = localPrefs?.loadAllDrafts(listOf(ChatDomainUtils.ROOM_CLUB_LOUNGE)).orEmpty(),
+            locallyBlockedIds = localPrefs?.getBlockedUserIds().orEmpty()
         )
     )
 
@@ -200,6 +205,9 @@ class MemberChatViewModel(
         val memberLookup = social.leaderboard.associateBy { it.userId }
         val presenceLookup = ctx.presenceList.associateBy { it.userId }
         val mutedRooms = ctx.settings?.mutedRoomIds.orEmpty().toSet()
+        val effectiveBlockedIds = (
+            ctx.settings?.blockedUserIds.orEmpty().toSet() - ctrl.locallyUnblockedIds
+            ) + ctrl.locallyBlockedIds
         val profileName = social.profile?.fullName?.ifBlank { "Club Member" } ?: "Club Member"
 
         // Compute online members
@@ -212,9 +220,10 @@ class MemberChatViewModel(
             if (isAppForeground) 1 else 0
         )
 
-        // Merge & map Club Lounge messages
+        // Merge & map Club Lounge messages (excluding blocked senders)
         val mergedLounge = (ctrl.earlierLoungeDocs + social.loungeLive)
             .distinctBy { it.id }
+            .filter { it.senderId !in effectiveBlockedIds }
             .sortedWith(compareBy<ClubChatMessageDoc> { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }.thenBy { it.id })
             .map { doc ->
                 val lbEntry = memberLookup[doc.senderId]
@@ -274,9 +283,10 @@ class MemberChatViewModel(
         val loungeLatestPreview = latestLounge?.previewSnippet ?: "Drop a check-in or say hello to the club"
         val loungeLatestTimeLabel = latestLounge?.let { DateTimeUtils.formatChatHubTime(it.timestampMillis, nowMs) }.orEmpty()
 
-        // Map Direct Message threads
+        // Map Direct Message threads (hide blocked partners from main list)
         val directThreadUis = social.threads.mapNotNull { thread ->
             val partnerUid = thread.participantUids.firstOrNull { it != currentUserId } ?: return@mapNotNull null
+            if (partnerUid in effectiveBlockedIds) return@mapNotNull null
             val threadId = thread.id.ifBlank { repository.canonicalChatThreadId(currentUserId, partnerUid) }
             val lbPartner = memberLookup[partnerUid]
             val partnerName = thread.participantNames[partnerUid]
@@ -387,7 +397,7 @@ class MemberChatViewModel(
         )
 
         val availableMembers = social.leaderboard
-            .filter { it.userId.isNotBlank() && it.userId != currentUserId }
+            .filter { it.userId.isNotBlank() && it.userId != currentUserId && it.userId !in effectiveBlockedIds }
             .distinctBy { it.userId }
             .map { stat ->
                 val presence = presenceLookup[stat.userId]
@@ -404,9 +414,26 @@ class MemberChatViewModel(
             }
             .sortedWith(compareByDescending<ChatMemberSummary> { it.isOnline }.thenByDescending { it.streakDays })
 
+        val blockedMembers = effectiveBlockedIds.map { blockedUid ->
+            val stat = memberLookup[blockedUid]
+            val threadName = social.threads
+                .firstOrNull { blockedUid in it.participantUids }
+                ?.participantNames?.get(blockedUid)
+            ChatMemberSummary(
+                userId = blockedUid,
+                memberName = stat?.memberName?.ifBlank { threadName ?: "Blocked Member" }
+                    ?: threadName?.ifBlank { "Blocked Member" }
+                    ?: "Blocked Member",
+                handle = stat?.handle?.takeIf { it.isNotBlank() },
+                avatarData = stat?.avatarData,
+                streakDays = stat?.currentStreakDays?.toInt() ?: 0
+            )
+        }.sortedBy { it.memberName.lowercase() }
+
         val resolvedActivePartner = activePartner?.let { partner ->
             availableMembers.firstOrNull { it.userId == partner.userId } ?: partner
         }
+        val isActiveDmPartnerBlocked = activePartner?.userId?.let { it in effectiveBlockedIds } == true
         val activeDmOnline = resolvedActivePartner?.isOnline == true
         val activeDmTyping = activePartner?.userId?.let { pid ->
             ChatDomainUtils.isTypingFresh(activeThreadDoc?.typingByUser?.get(pid), nowMs)
@@ -493,6 +520,9 @@ class MemberChatViewModel(
             inRoomMatchMessageIds = currentSearchMatches,
             inRoomMatchCursor = if (currentSearchMatches.isEmpty()) 0 else ctrl.inRoomMatchCursor.coerceIn(0, currentSearchMatches.lastIndex),
             availableMembers = availableMembers,
+            blockedUserIds = effectiveBlockedIds,
+            blockedMembers = blockedMembers,
+            isActiveDmPartnerBlocked = isActiveDmPartnerBlocked,
             inAppToast = ctrl.inAppToast,
             isSending = ctrl.isSending,
             errorMessage = ctrl.errorMessage
@@ -524,29 +554,40 @@ class MemberChatViewModel(
             if (!thread.lastMessageFromMe &&
                 thread.updatedAtMillis > prevUpdated &&
                 thread.updatedAtMillis > sessionStartMillis - 5_000L &&
-                ctrl.activeRoomId != thread.threadId &&
+                (ctrl.activeRoomId != thread.threadId || !isAppForeground) &&
                 !thread.isMuted
             ) {
                 val lbPartner = memberLookup[thread.partnerUid]
-                showToast(
-                    InAppChatToast(
-                        id = "dm_${thread.threadId}_${thread.updatedAtMillis}",
-                        roomId = thread.threadId,
-                        partner = ChatMemberSummary(
-                            userId = thread.partnerUid,
-                            memberName = thread.partnerName,
-                            handle = lbPartner?.handle,
-                            bio = lbPartner?.bio,
-                            avatarData = thread.partnerAvatarData,
-                            streakDays = thread.partnerStreakDays,
-                            isOnline = thread.partnerIsOnline
-                        ),
-                        senderName = thread.partnerName,
-                        roomTitle = "Direct Message",
-                        previewText = thread.lastMessageText,
-                        avatarData = thread.partnerAvatarData
+                if (isAppForeground) {
+                    showToast(
+                        InAppChatToast(
+                            id = "dm_${thread.threadId}_${thread.updatedAtMillis}",
+                            roomId = thread.threadId,
+                            partner = ChatMemberSummary(
+                                userId = thread.partnerUid,
+                                memberName = thread.partnerName,
+                                handle = lbPartner?.handle,
+                                bio = lbPartner?.bio,
+                                avatarData = thread.partnerAvatarData,
+                                streakDays = thread.partnerStreakDays,
+                                isOnline = thread.partnerIsOnline
+                            ),
+                            senderName = thread.partnerName,
+                            roomTitle = "Direct Message",
+                            previewText = thread.lastMessageText,
+                            avatarData = thread.partnerAvatarData
+                        )
                     )
-                )
+                }
+                appContext?.let { ctx ->
+                    NotificationHelper.showChatNotification(
+                        context = ctx,
+                        roomId = thread.threadId,
+                        senderName = thread.partnerName,
+                        previewText = thread.lastMessageText,
+                        isDirect = true
+                    )
+                }
                 return
             }
         }
@@ -556,21 +597,32 @@ class MemberChatViewModel(
             latestLounge.id !in seenToastMessageIds &&
             !latestLounge.isMine &&
             latestLounge.timestampMillis > sessionStartMillis - 5_000L &&
-            ctrl.activeRoomId != ChatDomainUtils.ROOM_CLUB_LOUNGE &&
+            (ctrl.activeRoomId != ChatDomainUtils.ROOM_CLUB_LOUNGE || !isAppForeground) &&
             ChatDomainUtils.ROOM_CLUB_LOUNGE !in mutedRooms
         ) {
             seenToastMessageIds.add(latestLounge.id)
-            showToast(
-                InAppChatToast(
-                    id = "lounge_${latestLounge.id}",
-                    roomId = ChatDomainUtils.ROOM_CLUB_LOUNGE,
-                    partner = null,
-                    senderName = latestLounge.senderName,
-                    roomTitle = "Club Lounge",
-                    previewText = latestLounge.previewSnippet,
-                    avatarData = latestLounge.avatarData
+            if (isAppForeground) {
+                showToast(
+                    InAppChatToast(
+                        id = "lounge_${latestLounge.id}",
+                        roomId = ChatDomainUtils.ROOM_CLUB_LOUNGE,
+                        partner = null,
+                        senderName = latestLounge.senderName,
+                        roomTitle = "Club Lounge",
+                        previewText = latestLounge.previewSnippet,
+                        avatarData = latestLounge.avatarData
+                    )
                 )
-            )
+            }
+            appContext?.let { ctx ->
+                NotificationHelper.showChatNotification(
+                    context = ctx,
+                    roomId = ChatDomainUtils.ROOM_CLUB_LOUNGE,
+                    senderName = latestLounge.senderName,
+                    previewText = latestLounge.previewSnippet,
+                    isDirect = false
+                )
+            }
         } else if (latestLounge != null) {
             seenToastMessageIds.add(latestLounge.id)
         }
@@ -1232,6 +1284,36 @@ class MemberChatViewModel(
 
     fun clearError() {
         uiControl.update { it.copy(errorMessage = null) }
+    }
+
+    fun blockUser(targetUid: String) {
+        val clean = targetUid.trim()
+        if (clean.isBlank() || clean == currentUserId) return
+        localPrefs?.setUserBlocked(clean, true)
+        uiControl.update {
+            it.copy(
+                locallyBlockedIds = it.locallyBlockedIds + clean,
+                locallyUnblockedIds = it.locallyUnblockedIds - clean
+            )
+        }
+        viewModelScope.launch {
+            runCatching { repository.setUserBlocked(clean, true) }
+        }
+    }
+
+    fun unblockUser(targetUid: String) {
+        val clean = targetUid.trim()
+        if (clean.isBlank()) return
+        localPrefs?.setUserBlocked(clean, false)
+        uiControl.update {
+            it.copy(
+                locallyBlockedIds = it.locallyBlockedIds - clean,
+                locallyUnblockedIds = it.locallyUnblockedIds + clean
+            )
+        }
+        viewModelScope.launch {
+            runCatching { repository.setUserBlocked(clean, false) }
+        }
     }
 
     override fun onCleared() {

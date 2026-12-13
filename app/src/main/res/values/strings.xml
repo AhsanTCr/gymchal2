@@ -75,4 +75,20 @@
     <string name="cd_hydration_status">Daily hydration status</string>
     <string name="cd_hydration_add">Add one glass of water</string>
     <string name="cd_hydration_remove">Remove one glass of water</string>
+    <string name="club_wali_and_sons">Wali &amp; Sons</string>
+    <string name="onboarding_tap_gym_title">Tap on your gym</string>
+    <string name="onboarding_gym_code_label">Club Access Code</string>
+    <string name="onboarding_gym_code_hint">Enter your 6-digit gym code</string>
+    <string name="onboarding_joining_date_title">Select your joining date</string>
+    <string name="onboarding_complete_setup">Complete Setup</string>
+    <string name="chat_blocked_members_title">Blocked Members</string>
+    <string name="cd_updater_icon">App update status</string>
+    <string name="updater_ready_to_install">Install Ready</string>
+    <string name="updater_required_title">Update Required</string>
+    <string name="updater_optional_title">Update Available</string>
+    <string name="updater_downloading_in_app">Downloading inside GymChal…</string>
+    <string name="updater_download_in_app">Download Update</string>
+    <string name="updater_install_cached">Install Update</string>
+    <string name="creator_support_donate">Support / Donate</string>
+    <string name="creator_tell_us_cta">Chat on WhatsApp</string>
 </resources>

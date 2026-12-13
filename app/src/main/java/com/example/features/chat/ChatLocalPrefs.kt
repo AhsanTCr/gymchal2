@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * Lightweight local storage for per-room unsent message drafts and the Club Lounge
- * last-read watermark (used only for client-side unread badges & unread divider).
+ * Lightweight local storage for per-room unsent message drafts, the Club Lounge
+ * last-read watermark, and locally persisted blocked member UIDs.
  */
 class ChatLocalPrefs(context: Context, userId: String) {
 
@@ -39,8 +39,19 @@ class ChatLocalPrefs(context: Context, userId: String) {
         }
     }
 
+    fun getBlockedUserIds(): Set<String> =
+        prefs.getStringSet(KEY_BLOCKED_USER_IDS, emptySet())?.toSet().orEmpty()
+
+    fun setUserBlocked(targetUid: String, blocked: Boolean): Set<String> {
+        val current = getBlockedUserIds().toMutableSet()
+        if (blocked) current.add(targetUid) else current.remove(targetUid)
+        prefs.edit().putStringSet(KEY_BLOCKED_USER_IDS, current.toSet()).apply()
+        return current
+    }
+
     private companion object {
         const val KEY_LOUNGE_LAST_READ = "lounge_last_read_ms"
         const val KEY_DRAFT_PREFIX = "draft_"
+        const val KEY_BLOCKED_USER_IDS = "blocked_user_ids"
     }
 }

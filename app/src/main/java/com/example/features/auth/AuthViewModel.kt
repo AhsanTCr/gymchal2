@@ -3,6 +3,7 @@ package com.example.features.auth
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.config.AppConfig
 import com.example.database.MemberFirestoreRepository
 import com.example.database.safeFirebaseAuth
 import com.example.database.toFriendlyFirestoreMessage
@@ -17,6 +18,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class RegisterStep {
+    DETAILS,
+    SELECT_GYM,
+    JOINING_DATE
+}
+
 data class LoginUiState(
     val selectedRole: UserRole = UserRole.MEMBER,
     val isSigningIn: Boolean = false,
@@ -25,12 +32,16 @@ data class LoginUiState(
 )
 
 data class RegisterUiState(
+    val currentStep: RegisterStep = RegisterStep.DETAILS,
     val fullName: String = "",
     val phone: String = "",
     val email: String = "",
     val fitnessGoal: String = "Lean Strength & 140g Daily Protein",
     val referralCode: String = "",
     val selectedAvatarUri: String? = null,
+    val selectedGymName: String = "",
+    val gymAccessCode: String = "",
+    val joiningDateMillis: Long = System.currentTimeMillis(),
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null
 )
@@ -117,6 +128,91 @@ class AuthViewModel(
         _registerState.update { it.copy(selectedAvatarUri = uri) }
     }
 
+    fun selectGym(gymName: String) {
+        _registerState.update {
+            it.copy(
+                selectedGymName = gymName,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun updateGymAccessCode(code: String) {
+        val clean = code.filter { it.isDigit() || it.isLetter() }.take(12)
+        _registerState.update {
+            it.copy(
+                gymAccessCode = clean,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun updateJoiningDate(millis: Long) {
+        _registerState.update {
+            it.copy(
+                joiningDateMillis = millis,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun proceedToGymSelection() {
+        val state = _registerState.value
+        when {
+            state.fullName.trim().length < 2 -> {
+                _registerState.update { it.copy(errorMessage = "Please enter your full name (at least 2 characters).") }
+                return
+            }
+            state.phone.isNotBlank() && !ValidationUtils.isValidEmailOrPhone(state.phone) -> {
+                _registerState.update { it.copy(errorMessage = "Please enter a valid phone number.") }
+                return
+            }
+        }
+        _registerState.update {
+            it.copy(
+                currentStep = RegisterStep.SELECT_GYM,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun proceedToJoiningDate() {
+        val state = _registerState.value
+        if (state.selectedGymName.isBlank()) {
+            _registerState.update { it.copy(errorMessage = "Please tap on your gym to continue.") }
+            return
+        }
+        if (state.selectedGymName == AppConfig.DEFAULT_CLUB_BRAND_NAME &&
+            state.gymAccessCode.trim() != AppConfig.WALI_AND_SONS_CLUB_CODE
+        ) {
+            _registerState.update {
+                it.copy(errorMessage = "Invalid club code. Please enter the 6-digit access code for ${AppConfig.DEFAULT_CLUB_BRAND_NAME}.")
+            }
+            return
+        }
+        _registerState.update {
+            it.copy(
+                currentStep = RegisterStep.JOINING_DATE,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun goBackRegisterStep(): Boolean {
+        val current = _registerState.value.currentStep
+        return when (current) {
+            RegisterStep.JOINING_DATE -> {
+                _registerState.update { it.copy(currentStep = RegisterStep.SELECT_GYM, errorMessage = null) }
+                true
+            }
+            RegisterStep.SELECT_GYM -> {
+                _registerState.update { it.copy(currentStep = RegisterStep.DETAILS, errorMessage = null) }
+                true
+            }
+            RegisterStep.DETAILS -> false
+        }
+    }
+
     fun submitRegistration(context: Context, onSuccess: () -> Unit) {
         val state = _registerState.value
         if (state.isSubmitting) return
@@ -128,6 +224,25 @@ class AuthViewModel(
             }
             state.phone.isNotBlank() && !ValidationUtils.isValidEmailOrPhone(state.phone) -> {
                 _registerState.update { it.copy(errorMessage = "Please enter a valid phone number.") }
+                return
+            }
+            state.selectedGymName.isBlank() -> {
+                _registerState.update {
+                    it.copy(
+                        currentStep = RegisterStep.SELECT_GYM,
+                        errorMessage = "Please tap on your gym first."
+                    )
+                }
+                return
+            }
+            state.selectedGymName == AppConfig.DEFAULT_CLUB_BRAND_NAME &&
+                state.gymAccessCode.trim() != AppConfig.WALI_AND_SONS_CLUB_CODE -> {
+                _registerState.update {
+                    it.copy(
+                        currentStep = RegisterStep.SELECT_GYM,
+                        errorMessage = "Invalid club code for ${AppConfig.DEFAULT_CLUB_BRAND_NAME}."
+                    )
+                }
                 return
             }
         }
@@ -188,13 +303,22 @@ class AuthViewModel(
                 )
                 val finalEmail = state.email.ifBlank { currentUser.email.orEmpty() }
 
+                // Save selected gym locally as backup metadata
+                context.applicationContext.getSharedPreferences("gymchal_club_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("selected_gym_name_${currentUser.uid}", state.selectedGymName)
+                    .putLong("joining_date_ms_${currentUser.uid}", state.joiningDateMillis)
+                    .apply()
+
                 repository.registerMemberProfile(
                     fullName = state.fullName.trim(),
                     phone = state.phone.trim().takeIf { it.isNotBlank() },
                     email = finalEmail,
                     avatarData = compressedAvatar,
                     fitnessGoal = state.fitnessGoal.trim(),
-                    referredByCode = state.referralCode.trim().takeIf { it.isNotBlank() }
+                    referredByCode = state.referralCode.trim().takeIf { it.isNotBlank() },
+                    selectedGymName = state.selectedGymName,
+                    joiningDateMillis = state.joiningDateMillis
                 )
 
                 _registerState.update { it.copy(isSubmitting = false) }

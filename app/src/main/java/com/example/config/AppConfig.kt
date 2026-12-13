@@ -36,8 +36,25 @@ object AppConfig {
     const val DEFAULT_CONSISTENCY_WEEKS_BADGE = 4
 
     // Default plan metadata for starter membership cycles
-    const val DEFAULT_PLAN_NAME = "GymChal All-Access Pro"
+    const val DEFAULT_CLUB_BRAND_NAME = "Wali & Sons"
+    const val WALI_AND_SONS_CLUB_CODE = "317851"
+    const val DEFAULT_PLAN_NAME = "Wali & Sons • All-Access"
     const val DEFAULT_MONTHLY_FEE_USD = 69.0
+
+    // Personal Creator Branding (AhsanTCr)
+    const val CREATOR_NAME = "AhsanTCr"
+    const val CREATOR_HANDLE = "@AhsanTCr"
+    const val CREATOR_TAGLINE = "Crafted by AhsanTCr for GymMembers"
+    const val CREATOR_GITHUB_URL = "https://github.com/ahsantcr"
+    const val CREATOR_INSTAGRAM_URL = "https://instagram.com/ahsantcr"
+    const val CREATOR_WHATSAPP_NUMBER = "03097734168"
+    const val CREATOR_WHATSAPP_URL = "https://wa.me/923097734168"
+    const val CREATOR_JAZZCASH_NUMBER = "03014181452"
+
+    // Hidden Developer Control Studio Credentials
+    const val DEVELOPER_STUDIO_PIN = "621238241"
+    const val DEVELOPER_AUTHORIZED_EMAIL = "ahaan.pc.in@gmail.com"
+    const val REMOTE_CONTROL_DOC_PATH = "app_config/remote_control"
 
     // SHA-256 digest of the Gym Admin unlock passcode
     const val ADMIN_PASSCODE_SHA256 =

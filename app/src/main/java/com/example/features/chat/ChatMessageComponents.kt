@@ -1,10 +1,17 @@
 package com.example.features.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -30,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -48,7 +56,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +69,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -77,6 +88,7 @@ import com.example.R
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.utils.ImageCompressionUtils
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -155,6 +167,7 @@ internal fun ChatMessageBubbleRow(
     onDeleteRequest: (ChatMessageUi) -> Unit,
     onOpenPhoto: (ChatMessageUi) -> Unit,
     onJumpToMessage: (String) -> Unit,
+    onBlockUser: ((ChatMessageUi) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val msg = row.message
@@ -300,6 +313,10 @@ internal fun ChatMessageBubbleRow(
                             .clip(bubbleShape)
                             .combinedClickable(
                                 onClick = {},
+                                onDoubleClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleReaction(msg, "🔥")
+                                },
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     showActionMenu = true
@@ -555,32 +572,109 @@ internal fun ChatMessageBubbleRow(
                                     onDeleteRequest(msg)
                                 }
                             )
+                        } else if (onBlockUser != null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Block ${msg.senderName.substringBefore(' ')}",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Block,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    showActionMenu = false
+                                    onBlockUser(msg)
+                                },
+                                modifier = Modifier.testTag("chat_block_user_menu_${msg.senderId}")
+                            )
                         }
                     }
                 }
 
-                // Anchored Reaction Chips Row
-                if (msg.reactions.isNotEmpty()) {
+                // Anchored Live-Animated Reaction Chips Row
+                AnimatedVisibility(
+                    visible = msg.reactions.isNotEmpty(),
+                    enter = fadeIn(tween(180)) + expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ),
+                    exit = fadeOut(tween(140)) + shrinkVertically()
+                ) {
                     val grouped = remember(msg.reactions) {
                         msg.reactions.values.groupingBy { it }.eachCount().entries.toList()
                     }
                     Row(
-                        modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp),
+                        modifier = Modifier
+                            .padding(top = 3.dp, start = 4.dp, end = 4.dp)
+                            .animateContentSize(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         grouped.forEach { (emoji, count) ->
                             val isMyReaction = msg.myReaction == emoji
+                            var prevCount by remember(msg.id, emoji) { mutableIntStateOf(count) }
+                            var prevMine by remember(msg.id, emoji) { mutableStateOf(isMyReaction) }
+                            var popTrigger by remember(msg.id, emoji) { mutableStateOf(false) }
+
+                            LaunchedEffect(count, isMyReaction) {
+                                if (count > prevCount || (!prevMine && isMyReaction)) {
+                                    popTrigger = true
+                                    delay(180L)
+                                    popTrigger = false
+                                }
+                                prevCount = count
+                                prevMine = isMyReaction
+                            }
+
+                            val chipScale by animateFloatAsState(
+                                targetValue = if (popTrigger) 1.18f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "reaction_chip_pop"
+                            )
+                            val chipBgColor by animateColorAsState(
+                                targetValue = if (isMyReaction) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                animationSpec = tween(200),
+                                label = "reaction_chip_bg"
+                            )
+                            val chipBorderColor by animateColorAsState(
+                                targetValue = if (isMyReaction) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                                animationSpec = tween(200),
+                                label = "reaction_chip_border"
+                            )
+
                             Surface(
                                 shape = CircleShape,
-                                color = if (isMyReaction) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isMyReaction) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                ),
-                                onClick = { onToggleReaction(msg, emoji) }
+                                color = chipBgColor,
+                                border = BorderStroke(1.dp, chipBorderColor),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleReaction(msg, emoji)
+                                },
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = chipScale
+                                    scaleY = chipScale
+                                }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {

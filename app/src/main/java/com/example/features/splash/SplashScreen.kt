@@ -63,13 +63,14 @@ fun SplashScreen(
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(Unit) {
-        delay(650)
+        delay(1250)
         onSplashFinished()
     }
 
     ClearLoadingScreen(
         statusLabel = null,
         useStudioDarkBackdrop = true,
+        showCreatorBranding = true,
         modifier = modifier.testTag("splash_loading_root")
     )
 }
@@ -78,6 +79,7 @@ fun SplashScreen(
 fun ClearLoadingScreen(
     statusLabel: String? = null,
     useStudioDarkBackdrop: Boolean = false,
+    showCreatorBranding: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalGymSemanticColors.current
@@ -237,6 +239,40 @@ fun ClearLoadingScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        if (showCreatorBranding) {
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFF0C152B).copy(alpha = 0.78f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 22.dp)
+                    .alpha(entryAlpha)
+                    .border(
+                        width = 1.dp,
+                        color = cyan.copy(alpha = 0.28f),
+                        shape = CircleShape
+                    )
+                    .testTag("splash_creator_branding")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "${com.example.config.AppConfig.CREATOR_NAME} • ${com.example.config.AppConfig.CREATOR_HANDLE}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFE2E8F0)
+                    )
+                    Text(
+                        text = com.example.config.AppConfig.CREATOR_TAGLINE,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cyan.copy(alpha = 0.88f)
+                    )
                 }
             }
         }

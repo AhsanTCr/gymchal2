@@ -1,9 +1,13 @@
 package com.example.navigation
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -18,9 +22,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -84,11 +92,24 @@ import com.example.features.profile.MemberProfileScreen
 import com.example.features.profile.ProfileViewModel
 import com.example.features.splash.ClearLoadingScreen
 import com.example.features.splash.SplashScreen
+import com.example.models.MembershipStatus
+import com.example.models.TodayAttendanceState
+import com.example.remote.ConstructionBlurOverlay
+import com.example.remote.DeveloperControlStore
+import com.example.remote.FullScreenLockOverlay
+import com.example.remote.HiddenDeveloperStudioModal
+import com.example.remote.HiddenPinGateDialog
+import com.example.remote.RemoteOverlayMode
+import com.example.remote.RemoteTopAnnouncementTicker
+import com.example.remote.TimedPromotionalPopupDialog
 import com.example.services.GymAuthManager
+import com.example.ui.components.EmptyStateView
 import com.example.ui.theme.AppThemeMode
 import com.example.updater.AppUpdateManager
 import com.example.updater.AutoUpdateDialog
 import com.example.updater.InAppStorefrontDialog
+import com.example.utils.NotificationHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
@@ -123,6 +144,18 @@ fun ApexPulseAppNavHost(
         }
     }
 
+    // Resume external APK installer cleanly after granting "Install unknown apps" permission
+    val rootLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(rootLifecycleOwner, appContext) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                AppUpdateManager.onAppResumed(appContext)
+            }
+        }
+        rootLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { rootLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     if (!splashFinished) {
         SplashScreen(
             onSplashFinished = { splashFinished = true },
@@ -138,6 +171,10 @@ fun ApexPulseAppNavHost(
     )
 
     if (firebaseUser == null) {
+        // Keep remote overlays/tickers/popups isolated during unauthenticated / onboarding flows
+        LaunchedEffect(Unit) {
+            DeveloperControlStore.stopFirestoreListener()
+        }
         // Unauthenticated Root: strictly no authenticated ViewModels or Firestore listeners exist here
         val authNavController = rememberNavController()
         NavHost(
@@ -299,7 +336,24 @@ private fun AuthenticatedMemberNavShell(
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in AppRoutes.bottomBarRoutes
     val appUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+    val studioState by DeveloperControlStore.state.collectAsStateWithLifecycle()
+    val effectiveConfig = studioState.effectiveConfig
+    val isOverlayActive = effectiveConfig.isOverlayActiveNow()
     val chatPrefs = remember(appContext, uid) { ChatLocalPrefs(appContext, uid) }
+
+    var showPinGate by remember { mutableStateOf(false) }
+    var showDeveloperStudio by remember { mutableStateOf(false) }
+    val openHiddenDeveloperGate: () -> Unit = {
+        if (DeveloperControlStore.state.value.isPinUnlockedSession) {
+            showDeveloperStudio = true
+        } else {
+            showPinGate = true
+        }
+    }
+
+    LaunchedEffect(uid) {
+        DeveloperControlStore.initializeAndSubscribe(appContext)
+    }
 
     // Authenticated ViewModels strictly scoped to the verified Google user UID
     val homeViewModel: HomeDashboardViewModel = viewModel(
@@ -312,7 +366,7 @@ private fun AuthenticatedMemberNavShell(
     )
     val chatViewModel: MemberChatViewModel = viewModel(
         key = "chat_$uid",
-        factory = viewModelFactory { initializer { MemberChatViewModel(repository, uid, chatPrefs) } }
+        factory = viewModelFactory { initializer { MemberChatViewModel(repository, uid, chatPrefs, appContext) } }
     )
     val chatUiState by chatViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -360,6 +414,47 @@ private fun AuthenticatedMemberNavShell(
         factory = viewModelFactory { initializer { ProfileViewModel(repository, uid) } }
     )
 
+    val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(uid) {
+        NotificationHelper.ensureChannels(appContext)
+    }
+    LaunchedEffect(uid, homeState.member != null, homeState.membership != null) {
+        val currentMembership = homeState.membership
+        if (homeState.member != null && currentMembership != null) {
+            notificationsViewModel.evaluateSessionNudges(
+                context = appContext,
+                checkedInToday = homeState.todayAttendance == TodayAttendanceState.CHECKED_IN,
+                daysRemaining = currentMembership.currentCycle.daysRemaining,
+                isExpiringOrOverdue = currentMembership.status != MembershipStatus.ACTIVE
+            )
+        }
+    }
+
+    // Dual independent timed promotional popup scheduler (suppressed behind updates/overlays/studio)
+    LaunchedEffect(
+        uid,
+        effectiveConfig.featurePopupsEnabled,
+        effectiveConfig.popupMode,
+        effectiveConfig.donatePopup,
+        effectiveConfig.tellUsPopup,
+        isOverlayActive,
+        appUpdateState.shouldShowAutoUpdateDialog,
+        showPinGate,
+        showDeveloperStudio
+    ) {
+        if (isOverlayActive || appUpdateState.shouldShowAutoUpdateDialog || showPinGate || showDeveloperStudio) {
+            return@LaunchedEffect
+        }
+        val candidate = DeveloperControlStore.evaluateAndSelectPopupKind(appContext) ?: return@LaunchedEffect
+        val waitSec = DeveloperControlStore.delaySecondsForKind(candidate).coerceAtLeast(0)
+        delay(waitSec * 1000L)
+        if (!DeveloperControlStore.state.value.effectiveConfig.isOverlayActiveNow() &&
+            !AppUpdateManager.state.value.shouldShowAutoUpdateDialog
+        ) {
+            DeveloperControlStore.showTimedPopupAndRecord(appContext, candidate)
+        }
+    }
+
     fun navigateToMemberTab(route: String) {
         navController.navigate(route) {
             popUpTo(AppRoutes.ROUTE_MEMBER_HOME) {
@@ -375,8 +470,18 @@ private fun AuthenticatedMemberNavShell(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
+        val blurBehindConstruction = if (
+            isOverlayActive &&
+            effectiveConfig.overlayMode == RemoteOverlayMode.CONSTRUCTION_BLUR &&
+            !showDeveloperStudio &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        ) {
+            Modifier.blur(18.dp)
+        } else {
+            Modifier
+        }
 
-        Row(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxSize().then(blurBehindConstruction)) {
             AnimatedVisibility(
                 visible = showBottomBar && useNavigationRail,
                 enter = slideInHorizontally(tween(200)) { -it } + fadeIn(tween(180)),
@@ -385,7 +490,7 @@ private fun AuthenticatedMemberNavShell(
                 MemberNavigationRail(
                     currentRoute = currentRoute,
                     onNavigate = ::navigateToMemberTab,
-                    chatUnreadCount = chatUiState.totalUnreadCount
+                    chatUnreadCount = if (effectiveConfig.featureChatEnabled) chatUiState.totalUnreadCount else 0
                 )
             }
 
@@ -403,45 +508,57 @@ private fun AuthenticatedMemberNavShell(
                         MemberBottomBar(
                             currentRoute = currentRoute,
                             onNavigate = ::navigateToMemberTab,
-                            chatUnreadCount = chatUiState.totalUnreadCount
+                            chatUnreadCount = if (effectiveConfig.featureChatEnabled) chatUiState.totalUnreadCount else 0
                         )
                     }
                 }
             ) { innerPadding ->
-                NavHost(
-                    navController = navController,
-                    // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
-                    startDestination = AppRoutes.ROUTE_MEMBER_HOME,
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
-                    enterTransition = {
-                        val fromIdx = tabIndex(initialState.destination.route)
-                        val toIdx = tabIndex(targetState.destination.route)
-                        if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
-                            val dir = if (toIdx > fromIdx) 1 else -1
-                            slideInHorizontally(tween(220)) { (it / 6) * dir } + fadeIn(tween(200))
-                        } else {
-                            fadeIn(animationSpec = tween(210))
-                        }
-                    },
-                    exitTransition = {
-                        val fromIdx = tabIndex(initialState.destination.route)
-                        val toIdx = tabIndex(targetState.destination.route)
-                        if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
-                            val dir = if (toIdx > fromIdx) -1 else 1
-                            slideOutHorizontally(tween(190)) { (it / 6) * dir } + fadeOut(tween(160))
-                        } else {
+                        .padding(innerPadding)
+                ) {
+                    if (effectiveConfig.tickerEnabled &&
+                        effectiveConfig.tickerText.isNotBlank() &&
+                        !isOverlayActive
+                    ) {
+                        RemoteTopAnnouncementTicker(text = effectiveConfig.tickerText)
+                    }
+
+                    NavHost(
+                        navController = navController,
+                        // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
+                        startDestination = AppRoutes.ROUTE_MEMBER_HOME,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        enterTransition = {
+                            val fromIdx = tabIndex(initialState.destination.route)
+                            val toIdx = tabIndex(targetState.destination.route)
+                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                val dir = if (toIdx > fromIdx) 1 else -1
+                                slideInHorizontally(tween(220)) { (it / 6) * dir } + fadeIn(tween(200))
+                            } else {
+                                fadeIn(animationSpec = tween(210))
+                            }
+                        },
+                        exitTransition = {
+                            val fromIdx = tabIndex(initialState.destination.route)
+                            val toIdx = tabIndex(targetState.destination.route)
+                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                val dir = if (toIdx > fromIdx) -1 else 1
+                                slideOutHorizontally(tween(190)) { (it / 6) * dir } + fadeOut(tween(160))
+                            } else {
+                                fadeOut(animationSpec = tween(170))
+                            }
+                        },
+                        popEnterTransition = {
+                            fadeIn(animationSpec = tween(200))
+                        },
+                        popExitTransition = {
                             fadeOut(animationSpec = tween(170))
                         }
-                    },
-                    popEnterTransition = {
-                        fadeIn(animationSpec = tween(200))
-                    },
-                    popExitTransition = {
-                        fadeOut(animationSpec = tween(170))
-                    }
-                ) {
+                    ) {
                 composable(AppRoutes.ROUTE_MEMBER_HOME) {
                     MemberHomeScreen(
                         viewModel = homeViewModel,
@@ -458,61 +575,160 @@ private fun AuthenticatedMemberNavShell(
                 }
 
                 composable(AppRoutes.ROUTE_LEADERBOARD) {
-                    LeaderboardScreen(viewModel = leaderboardViewModel)
+                    if (effectiveConfig.featureLeaderboardEnabled) {
+                        LeaderboardScreen(viewModel = leaderboardViewModel)
+                    } else {
+                        FeaturePausedPlaceholder(
+                            title = "Leaderboard Paused",
+                            subtitle = "Club rankings are temporarily paused by club management.",
+                            onAction = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_HOME) }
+                        )
+                    }
                 }
 
-                composable(AppRoutes.ROUTE_MEMBER_CHAT) {
-                    ChatsHubScreen(
-                        viewModel = chatViewModel,
-                        onOpenClubLounge = {
-                            chatViewModel.openClubLoungeRoom()
-                            navController.navigate(AppRoutes.ROUTE_CLUB_LOUNGE_ROOM) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenDirectThread = { thread ->
-                            chatViewModel.openDirectThreadFromRow(thread)
-                            navController.navigate(AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenNewDirectPartner = { member ->
-                            chatViewModel.openDirectThread(member)
-                            navController.navigate(AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
-                                launchSingleTop = true
+                composable(
+                    route = AppRoutes.ROUTE_MEMBER_CHAT,
+                    exitTransition = {
+                        val targetRoute = targetState.destination.route
+                        if (targetRoute == AppRoutes.ROUTE_CLUB_LOUNGE_ROOM ||
+                            targetRoute == AppRoutes.ROUTE_DIRECT_CHAT_ROOM
+                        ) {
+                            slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -(it / 5) } +
+                                scaleOut(
+                                    targetScale = 0.96f,
+                                    animationSpec = tween(280, easing = FastOutSlowInEasing)
+                                ) +
+                                fadeOut(tween(220))
+                        } else {
+                            val fromIdx = tabIndex(initialState.destination.route)
+                            val toIdx = tabIndex(targetRoute)
+                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                val dir = if (toIdx > fromIdx) -1 else 1
+                                slideOutHorizontally(tween(190)) { (it / 6) * dir } + fadeOut(tween(160))
+                            } else {
+                                fadeOut(animationSpec = tween(170))
                             }
                         }
-                    )
+                    },
+                    popEnterTransition = {
+                        val fromRoute = initialState.destination.route
+                        if (fromRoute == AppRoutes.ROUTE_CLUB_LOUNGE_ROOM ||
+                            fromRoute == AppRoutes.ROUTE_DIRECT_CHAT_ROOM
+                        ) {
+                            slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { -(it / 5) } +
+                                scaleIn(
+                                    initialScale = 0.96f,
+                                    animationSpec = tween(280, easing = FastOutSlowInEasing)
+                                ) +
+                                fadeIn(tween(240))
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
+                    }
+                ) {
+                    if (effectiveConfig.featureChatEnabled) {
+                        ChatsHubScreen(
+                            viewModel = chatViewModel,
+                            onOpenClubLounge = {
+                                chatViewModel.openClubLoungeRoom()
+                                navController.navigate(AppRoutes.ROUTE_CLUB_LOUNGE_ROOM) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenDirectThread = { thread ->
+                                chatViewModel.openDirectThreadFromRow(thread)
+                                navController.navigate(AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenNewDirectPartner = { member ->
+                                chatViewModel.openDirectThread(member)
+                                navController.navigate(AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        )
+                    } else {
+                        FeaturePausedPlaceholder(
+                            title = "Member Chat Paused",
+                            subtitle = "Chat Lounge and Direct Messages are temporarily paused.",
+                            onAction = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_HOME) }
+                        )
+                    }
                 }
 
                 composable(
                     route = AppRoutes.ROUTE_CLUB_LOUNGE_ROOM,
-                    enterTransition = { slideInHorizontally(tween(240)) { it } + fadeIn(tween(200)) },
-                    popExitTransition = { slideOutHorizontally(tween(240)) { it } + fadeOut(tween(180)) }
+                    enterTransition = {
+                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                            scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = tween(280, easing = FastOutSlowInEasing)
+                            ) +
+                            fadeIn(tween(220))
+                    },
+                    popExitTransition = {
+                        slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                            scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = tween(280, easing = FastOutSlowInEasing)
+                            ) +
+                            fadeOut(tween(200))
+                    }
                 ) {
-                    ChatRoomScreen(
-                        viewModel = chatViewModel,
-                        isClubLounge = true,
-                        onNavigateBack = {
-                            chatViewModel.closeActiveRoom()
-                            navController.popBackStack()
-                        }
-                    )
+                    if (effectiveConfig.featureChatEnabled) {
+                        ChatRoomScreen(
+                            viewModel = chatViewModel,
+                            isClubLounge = true,
+                            onNavigateBack = {
+                                chatViewModel.closeActiveRoom()
+                                navController.popBackStack()
+                            }
+                        )
+                    } else {
+                        FeaturePausedPlaceholder(
+                            title = "Club Lounge Paused",
+                            subtitle = "Club Lounge is temporarily paused.",
+                            onAction = { navController.popBackStack() }
+                        )
+                    }
                 }
 
                 composable(
                     route = AppRoutes.ROUTE_DIRECT_CHAT_ROOM,
-                    enterTransition = { slideInHorizontally(tween(240)) { it } + fadeIn(tween(200)) },
-                    popExitTransition = { slideOutHorizontally(tween(240)) { it } + fadeOut(tween(180)) }
+                    enterTransition = {
+                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                            scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = tween(280, easing = FastOutSlowInEasing)
+                            ) +
+                            fadeIn(tween(220))
+                    },
+                    popExitTransition = {
+                        slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                            scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = tween(280, easing = FastOutSlowInEasing)
+                            ) +
+                            fadeOut(tween(200))
+                    }
                 ) {
-                    ChatRoomScreen(
-                        viewModel = chatViewModel,
-                        isClubLounge = false,
-                        onNavigateBack = {
-                            chatViewModel.closeActiveRoom()
-                            navController.popBackStack()
-                        }
-                    )
+                    if (effectiveConfig.featureChatEnabled) {
+                        ChatRoomScreen(
+                            viewModel = chatViewModel,
+                            isClubLounge = false,
+                            onNavigateBack = {
+                                chatViewModel.closeActiveRoom()
+                                navController.popBackStack()
+                            }
+                        )
+                    } else {
+                        FeaturePausedPlaceholder(
+                            title = "Direct Chat Paused",
+                            subtitle = "Direct messaging is temporarily paused.",
+                            onAction = { navController.popBackStack() }
+                        )
+                    }
                 }
 
                 composable(
@@ -520,14 +736,30 @@ private fun AuthenticatedMemberNavShell(
                     enterTransition = { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)) },
                     popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(170)) }
                 ) {
-                    QrAttendanceScreen(
-                        viewModel = qrAttendanceViewModel,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
+                    if (effectiveConfig.featureQrCheckInEnabled) {
+                        QrAttendanceScreen(
+                            viewModel = qrAttendanceViewModel,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    } else {
+                        FeaturePausedPlaceholder(
+                            title = "QR Check-In Paused",
+                            subtitle = "Front-desk QR check-in is temporarily paused.",
+                            onAction = { navController.popBackStack() }
+                        )
+                    }
                 }
 
             composable(AppRoutes.ROUTE_DAILY_GOALS) {
-                DailyGoalsScreen(viewModel = nutritionViewModel)
+                if (effectiveConfig.featureNutritionEnabled) {
+                    DailyGoalsScreen(viewModel = nutritionViewModel)
+                } else {
+                    FeaturePausedPlaceholder(
+                        title = "Nutrition Paused",
+                        subtitle = "Daily Nutrition & Hydration goals are temporarily paused.",
+                        onAction = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_HOME) }
+                    )
+                }
             }
 
             composable(AppRoutes.ROUTE_MEMBER_PROFILE) {
@@ -543,6 +775,8 @@ private fun AuthenticatedMemberNavShell(
                             profileViewModel.checkForAppUpdates(context)
                         }
                     },
+                    remoteConfig = effectiveConfig,
+                    onOpenDeveloperPinGate = openHiddenDeveloperGate,
                     isAdminAuthorized = false,
                     onNavigateToAdminPreview = {},
                     onLogout = {
@@ -581,12 +815,13 @@ private fun AuthenticatedMemberNavShell(
             composable(AppRoutes.ROUTE_ADMIN_PORTAL) { ... }
             */
             }
-        }
+                }
+            }
         }
 
         val activeToast = chatUiState.inAppToast
         AnimatedVisibility(
-            visible = activeToast != null,
+            visible = activeToast != null && effectiveConfig.featureChatEnabled && !isOverlayActive,
             enter = slideInVertically(tween(220)) { -it } + fadeIn(tween(180)),
             exit = slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -618,6 +853,39 @@ private fun AuthenticatedMemberNavShell(
                 )
             }
         }
+
+        // Priority Overlays (Full-Screen Lock & Blurred Construction)
+        if (isOverlayActive && !showDeveloperStudio) {
+            when (effectiveConfig.overlayMode) {
+                RemoteOverlayMode.FULL_LOCK -> {
+                    FullScreenLockOverlay(
+                        config = effectiveConfig,
+                        onSilentSevenTap = openHiddenDeveloperGate
+                    )
+                }
+                RemoteOverlayMode.CONSTRUCTION_BLUR -> {
+                    ConstructionBlurOverlay(
+                        config = effectiveConfig,
+                        onSilentSevenTap = openHiddenDeveloperGate
+                    )
+                }
+                RemoteOverlayMode.NONE -> Unit
+            }
+        }
+    }
+
+    val activeTimedPopup = studioState.activeTimedPopup
+    if (activeTimedPopup != null &&
+        !isOverlayActive &&
+        !appUpdateState.shouldShowAutoUpdateDialog &&
+        !showDeveloperStudio &&
+        !showPinGate
+    ) {
+        TimedPromotionalPopupDialog(
+            kind = activeTimedPopup,
+            remoteConfig = effectiveConfig,
+            onDismiss = { DeveloperControlStore.dismissActiveTimedPopup() }
+        )
     }
 
     if (appUpdateState.shouldShowAutoUpdateDialog) {
@@ -634,5 +902,54 @@ private fun AuthenticatedMemberNavShell(
             onOpenOutside = { url -> AppUpdateManager.openStorefrontInBrowser(context, url) },
             onDismiss = { AppUpdateManager.closeInAppStorefront() }
         )
+    }
+
+    if (showPinGate) {
+        HiddenPinGateDialog(
+            onUnlocked = {
+                showPinGate = false
+                showDeveloperStudio = true
+            },
+            onDismiss = { showPinGate = false }
+        )
+    }
+
+    if (showDeveloperStudio) {
+        HiddenDeveloperStudioModal(
+            studioState = studioState,
+            updaterState = appUpdateState,
+            isCloudPublishAuthorized = DeveloperControlStore.canPublishToGlobalCloud(context),
+            signedInEmail = userEmail,
+            onDismiss = { showDeveloperStudio = false }
+        )
+    }
+}
+
+@Composable
+private fun FeaturePausedPlaceholder(
+    title: String,
+    subtitle: String,
+    onAction: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            EmptyStateView(
+                icon = Icons.Rounded.PauseCircleOutline,
+                title = title,
+                subtitle = subtitle
+            )
+            OutlinedButton(onClick = onAction) {
+                Text("Back to Home")
+            }
+        }
     }
 }

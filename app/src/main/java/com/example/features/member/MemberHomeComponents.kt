@@ -2,9 +2,17 @@ package com.example.features.member
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +23,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -38,14 +48,17 @@ import androidx.compose.material.icons.rounded.Hotel
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,8 +70,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,9 +88,11 @@ import com.example.models.MembershipOverview
 import com.example.models.TodayAttendanceState
 import com.example.ui.components.MembershipStatusBadge
 import com.example.ui.theme.LocalGymSemanticColors
+import kotlin.math.PI
+import kotlin.math.sin
 
 private enum class HeroDialMode {
-    WEEKLY_RING,
+    DAILY_PULSE,
     LIVE_RANK
 }
 
@@ -83,281 +102,452 @@ internal fun StudioHeroStreakAndRankCard(
     member: MemberProfile,
     membership: MembershipOverview,
     onCheckInClick: () -> Unit,
-    onRankDetailsClick: () -> Unit
+    onRankDetailsClick: () -> Unit,
+    onGoalsClick: () -> Unit = {}
 ) {
     val semantic = LocalGymSemanticColors.current
-    val isDark = semantic.isDark
+    val haptic = LocalHapticFeedback.current
     val checkedIn = state.todayAttendance == TodayAttendanceState.CHECKED_IN
-    var dialMode by remember { mutableStateOf(HeroDialMode.WEEKLY_RING) }
+    var dialMode by remember { mutableStateOf(HeroDialMode.DAILY_PULSE) }
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
 
-    val glassSurface = if (isDark) Color(0xFF121C33) else MaterialTheme.colorScheme.surface
-    val glassBorder = if (isDark) {
-        Brush.linearGradient(
-            listOf(Color(0xFF38BDF8).copy(alpha = 0.42f), Color(0xFF1E2D4D))
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(Color(0xFF93C5FD), MaterialTheme.colorScheme.outlineVariant)
-        )
-    }
+    val ambientTransition = rememberInfiniteTransition(label = "home_hero_ambient")
+    val wavePhase by ambientTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "home_hero_wave_phase"
+    )
+    val auraPulse by ambientTransition.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.42f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "home_hero_aura_pulse"
+    )
 
-    val weeklyProgress = (state.weeklyCompletedCount.toFloat() /
-        state.weeklyTargetCount.coerceAtLeast(1)).coerceIn(0.08f, 1f)
+    val proteinGoal = state.proteinGoalGrams.coerceAtLeast(1)
+    val proteinRatio = (state.proteinLoggedGrams.toFloat() / proteinGoal.toFloat()).coerceIn(0f, 1f)
+    val weeklyRatio = (state.weeklyCompletedCount.toFloat() /
+        state.weeklyTargetCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val momentumScore = (
+        (if (checkedIn) 0.45f else 0.10f) +
+            (weeklyRatio * 0.30f) +
+            (proteinRatio * 0.25f)
+        ).coerceIn(0.10f, 1f)
     val rankProgress = if (state.clubRank > 0 && state.totalClubMembers > 0) {
         ((state.totalClubMembers - state.clubRank + 1).toFloat() / state.totalClubMembers).coerceIn(0.15f, 1f)
     } else 0.15f
 
-    val targetProgress = if (dialMode == HeroDialMode.WEEKLY_RING) weeklyProgress else rankProgress
+    val targetProgress = if (dialMode == HeroDialMode.DAILY_PULSE) {
+        if (revealed) momentumScore else 0f
+    } else {
+        if (revealed) rankProgress else 0f
+    }
     val animatedProgress by animateFloatAsState(
         targetValue = targetProgress,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessLow
         ),
         label = "hero_dial_sweep"
     )
+    val animatedStreak by animateIntAsState(
+        targetValue = if (revealed) member.stats.currentStreakDays else 0,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "hero_streak_count"
+    )
+    val animatedProtein by animateIntAsState(
+        targetValue = if (revealed) state.proteinLoggedGrams else 0,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "hero_protein_count"
+    )
+
+    val motiveTitle = when {
+        checkedIn && proteinRatio >= 0.8f -> "All Cylinders Firing"
+        checkedIn -> "Session Locked • Keep Fueling"
+        member.stats.currentStreakDays >= 7 -> "Protect Your ${member.stats.currentStreakDays}d Streak"
+        else -> "Own Today's Session"
+    }
+
+    val heroCardBg = Brush.verticalGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.colorScheme.surface
+        )
+    )
+    val heroBorderBrush = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
+            semantic.infoCyan.copy(alpha = 0.35f),
+            MaterialTheme.colorScheme.outlineVariant
+        )
+    )
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        color = glassSurface,
-        border = BorderStroke(1.2.dp, glassBorder)
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_motive_hero_card"),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.2.dp, heroBorderBrush)
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        if (isDark) listOf(Color(0xFF14213D), Color(0xFF0E172B))
-                        else listOf(Color(0xFFF0F6FF), Color(0xFFE5EFFD))
-                    )
-                )
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .background(heroCardBg)
         ) {
-            // Dual-mode Hero Switcher + Streak pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (isDark) Color(0xFF0B1324) else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isDark) Color(0xFF233559) else MaterialTheme.colorScheme.outlineVariant
-                    )
-                ) {
-                    Row(modifier = Modifier.padding(3.dp)) {
-                        HeroModePill(
-                            label = "Weekly Ring",
-                            selected = dialMode == HeroDialMode.WEEKLY_RING,
-                            onClick = { dialMode = HeroDialMode.WEEKLY_RING }
-                        )
-                        HeroModePill(
-                            label = "Live Rank",
-                            selected = dialMode == HeroDialMode.LIVE_RANK,
-                            onClick = { dialMode = HeroDialMode.LIVE_RANK }
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = semantic.warningAmberContainer,
-                    border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.45f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalFireDepartment,
-                            contentDescription = null,
-                            tint = semantic.warningAmber,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${member.stats.currentStreakDays}D",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = semantic.warningAmber
-                        )
-                    }
-                }
-            }
-
-            // Kinetic Dial Core
-            AnimatedContent(
-                targetState = dialMode,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "hero_dial_mode_content"
-            ) { mode ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    KineticDialRing(
-                        progress = animatedProgress,
-                        primaryColor = if (mode == HeroDialMode.WEEKLY_RING) {
-                            if (checkedIn) Color(0xFF34D399) else Color(0xFF38BDF8)
-                        } else {
-                            Color(0xFFF59E0B)
-                        },
-                        secondaryColor = if (mode == HeroDialMode.WEEKLY_RING) {
-                            Color(0xFF34D399)
-                        } else {
-                            Color(0xFF38BDF8)
-                        },
-                        trackColor = if (isDark) Color(0xFF1F2E4D) else Color(0xFFC8DCFF),
-                        centerValue = if (mode == HeroDialMode.WEEKLY_RING) {
-                            "${member.stats.currentStreakDays}d"
-                        } else {
-                            if (state.clubRank > 0) "#${state.clubRank}" else "--"
-                        },
-                        centerLabel = if (mode == HeroDialMode.WEEKLY_RING) {
-                            "STREAK"
-                        } else {
-                            "OF ${state.totalClubMembers}"
-                        }
-                    )
-
-                    Text(
-                        text = if (mode == HeroDialMode.WEEKLY_RING) {
-                            if (checkedIn) "Session Verified Today" else "Ready for Today's Session"
-                        } else {
-                            if (state.clubRank == 1 && state.leaderStreakDays > 0) {
-                                "Club Streak Leader"
-                            } else if (state.leaderName.isNotBlank()) {
-                                "${state.streakDeltaToLeader}d behind ${state.leaderName}"
-                            } else {
-                                "Club Leaderboard Standing"
-                            }
-                        },
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Text(
-                        text = if (mode == HeroDialMode.WEEKLY_RING) {
-                            "${state.weeklyCompletedCount}/${state.weeklyTargetCount} weekly sessions • ${membership.currentCycle.daysRemaining}d left on pass"
-                        } else {
-                            "Tap below to view full standings"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = if (mode == HeroDialMode.LIVE_RANK) {
-                            Modifier.clip(RoundedCornerShape(8.dp))
-                        } else Modifier
-                    )
-                }
-            }
-
-            // Telemetry Strip
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = if (isDark) Color(0xFF0B1324).copy(alpha = 0.85f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                border = BorderStroke(
-                    1.dp,
-                    if (isDark) Color(0xFF223354) else MaterialTheme.colorScheme.outlineVariant
-                ),
-                onClick = { if (dialMode == HeroDialMode.LIVE_RANK) onRankDetailsClick() }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TelemetryCell(
-                        label = "Weekly",
-                        value = "${state.weeklyCompletedCount}/${state.weeklyTargetCount}",
-                        modifier = Modifier.weight(1f)
-                    )
-                    TelemetryDivider()
-                    TelemetryCell(
-                        label = "Workouts",
-                        value = "${member.stats.totalWorkouts}",
-                        modifier = Modifier.weight(1f)
-                    )
-                    TelemetryDivider()
-                    TelemetryCell(
-                        label = "Protein",
-                        value = "${state.proteinLoggedGrams}g",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Embedded CHECK IN / ENTRANCE VERIFIED CTA Dock
-            val ctaGradient = if (checkedIn) {
-                listOf(Color(0xFF10B981), Color(0xFF0D9488))
-            } else {
-                listOf(Color(0xFF0284C7), Color(0xFF38BDF8))
-            }
-            Surface(
+            // Subtle Animated Studio Canvas Energy Contours
+            val contourColor = MaterialTheme.colorScheme.primary
+            val accentContour = semantic.infoCyan
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .testTag("home_today_attendance_card"),
-                shape = CircleShape,
-                shadowElevation = 4.dp,
-                onClick = onCheckInClick
+                    .height(210.dp)
+                    .align(Alignment.TopCenter)
             ) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentContour.copy(alpha = auraPulse * 0.45f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, h * 0.46f),
+                        radius = w * 0.44f
+                    ),
+                    center = Offset(w * 0.5f, h * 0.46f),
+                    radius = w * 0.44f
+                )
+
+                for (layer in 0..2) {
+                    val path = Path()
+                    val baseY = h * (0.28f + layer * 0.20f)
+                    val amp = h * (0.06f + layer * 0.02f)
+                    val freq = 1.25f + layer * 0.3f
+                    path.moveTo(0f, baseY)
+                    var x = 0f
+                    while (x <= w + 16f) {
+                        val t = (x / w) * (2f * PI.toFloat()) * freq
+                        val y = baseY + sin(t + wavePhase + layer * 0.85f) * amp
+                        path.lineTo(x, y)
+                        x += 16f
+                    }
+                    drawPath(
+                        path = path,
+                        color = contourColor.copy(alpha = 0.12f - layer * 0.025f),
+                        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Mode Switcher + Motive Badge
                 Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Brush.horizontalGradient(ctaGradient))
-                        .padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Icon(
-                            imageVector = if (checkedIn) Icons.Rounded.CheckCircle else Icons.Rounded.QrCodeScanner,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
+                        Row(modifier = Modifier.padding(3.dp)) {
+                            HeroModePill(
+                                label = "Daily Pulse",
+                                selected = dialMode == HeroDialMode.DAILY_PULSE,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    dialMode = HeroDialMode.DAILY_PULSE
+                                }
+                            )
+                            HeroModePill(
+                                label = "Live Rank",
+                                selected = dialMode == HeroDialMode.LIVE_RANK,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    dialMode = HeroDialMode.LIVE_RANK
+                                }
+                            )
+                        }
                     }
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.Center
+
+                    Surface(
+                        shape = CircleShape,
+                        color = if (checkedIn) semantic.activeGreenContainer else semantic.warningAmberContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            (if (checkedIn) semantic.activeGreen else semantic.warningAmber).copy(alpha = 0.45f)
+                        )
                     ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (checkedIn) Icons.Rounded.AutoAwesome else Icons.Rounded.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = if (checkedIn) semantic.activeGreen else semantic.warningAmber,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${animatedStreak}d Streak",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (checkedIn) semantic.activeGreen else semantic.warningAmber,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                // Animated Momentum Dial Core
+                AnimatedContent(
+                    targetState = dialMode,
+                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
+                    label = "hero_dial_mode_content"
+                ) { mode ->
+                    val dialPrimary = when {
+                        mode == HeroDialMode.LIVE_RANK -> semantic.warningAmber
+                        checkedIn -> semantic.activeGreen
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    val dialSecondary = if (mode == HeroDialMode.LIVE_RANK) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        semantic.infoCyan
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        KineticDialRing(
+                            progress = animatedProgress,
+                            primaryColor = dialPrimary,
+                            secondaryColor = dialSecondary,
+                            trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            centerValue = if (mode == HeroDialMode.DAILY_PULSE) {
+                                "${(momentumScore * 100).toInt()}%"
+                            } else {
+                                if (state.clubRank > 0) "#${state.clubRank}" else "--"
+                            },
+                            centerLabel = if (mode == HeroDialMode.DAILY_PULSE) {
+                                "MOMENTUM"
+                            } else {
+                                "OF ${state.totalClubMembers}"
+                            }
+                        )
+
                         Text(
-                            text = if (checkedIn) "ENTRANCE VERIFIED" else "CHECK IN",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
+                            text = if (mode == HeroDialMode.DAILY_PULSE) {
+                                motiveTitle
+                            } else {
+                                when {
+                                    state.clubRank == 1 && state.leaderStreakDays > 0 -> "Club Streak Leader"
+                                    state.leaderName.isNotBlank() -> "${state.streakDeltaToLeader}d behind ${state.leaderName}"
+                                    else -> "Club Standings"
+                                }
+                            },
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(17.dp)
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
+                // 3 Core Pillars Strip (GymChal's Best Features)
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val isCompact = maxWidth < 330.dp
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
+                    ) {
+                        HeroPillarTile(
+                            icon = Icons.Rounded.LocalFireDepartment,
+                            label = "Weekly Pace",
+                            value = "${state.weeklyCompletedCount}/${state.weeklyTargetCount}",
+                            accent = semantic.warningAmber,
+                            progress = weeklyRatio,
+                            onClick = onRankDetailsClick,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hero_pillar_pace")
+                        )
+                        HeroPillarTile(
+                            icon = Icons.Rounded.Restaurant,
+                            label = "Protein",
+                            value = "${animatedProtein}/${proteinGoal}g",
+                            accent = semantic.infoCyan,
+                            progress = proteinRatio,
+                            onClick = onGoalsClick,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hero_pillar_protein")
+                        )
+                        HeroPillarTile(
+                            icon = Icons.Rounded.EmojiEvents,
+                            label = "Rank",
+                            value = if (state.clubRank > 0) "#${state.clubRank}" else "--",
+                            accent = MaterialTheme.colorScheme.primary,
+                            progress = rankProgress,
+                            onClick = onRankDetailsClick,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("hero_pillar_rank")
+                        )
+                    }
+                }
+
+                // Embedded CHECK IN / ENTRANCE VERIFIED CTA Dock
+                val ctaGradient = if (checkedIn) {
+                    listOf(semantic.activeGreen, semantic.infoCyan)
+                } else {
+                    listOf(MaterialTheme.colorScheme.primary, semantic.infoCyan)
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("home_today_attendance_card"),
+                    shape = CircleShape,
+                    shadowElevation = 4.dp,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCheckInClick()
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Brush.horizontalGradient(ctaGradient))
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (checkedIn) Icons.Rounded.CheckCircle else Icons.Rounded.QrCodeScanner,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (checkedIn) "Checked In Today" else "Scan Entrance QR",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun HeroPillarTile(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    accent: Color,
+    progress: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.minimumInteractiveComponentSize(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0.06f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape),
+                color = accent,
+                trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            )
         }
     }
 }

@@ -1,5 +1,11 @@
 package com.example.features.notifications
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,24 +19,38 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.models.NotificationPreferences
 import com.example.ui.components.StudioModalSurface
 import com.example.ui.theme.LocalGymSemanticColors
+import com.example.utils.NotificationHelper
 
 @Composable
 fun NotificationPreferencesDialog(
@@ -41,10 +61,51 @@ fun NotificationPreferencesDialog(
     onDismiss: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var hasPermission by remember {
+        mutableStateOf(NotificationHelper.hasNotificationPermission(context))
+    }
+    var sendPendingAfterGrant by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasPermission = NotificationHelper.hasNotificationPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasPermission = granted && NotificationHelper.hasNotificationPermission(context)
+        if (hasPermission && sendPendingAfterGrant) {
+            sendPendingAfterGrant = false
+            onSendTestReminder()
+        } else {
+            sendPendingAfterGrant = false
+        }
+    }
+
+    fun requestNotificationPermission(triggerTestAfter: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            sendPendingAfterGrant = triggerTestAfter
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+            runCatching { context.startActivity(intent) }
+        }
+    }
 
     StudioModalSurface(
-        title = "In-App Alerts",
-        subtitle = "Permissionless studio reminders",
+        title = "Alerts & Reminders",
+        subtitle = "System notifications & preferences",
         icon = Icons.Rounded.NotificationsActive,
         accentColor = semantic.infoCyan,
         onDismiss = onDismiss,
@@ -53,13 +114,54 @@ fun NotificationPreferencesDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 360.dp)
+                .heightIn(max = 390.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // System Permission Status Banner
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = if (hasPermission) semantic.activeGreenContainer else semantic.warningAmberContainer,
+                border = BorderStroke(
+                    1.dp,
+                    (if (hasPermission) semantic.activeGreen else semantic.warningAmber).copy(alpha = 0.45f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (hasPermission) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsOff,
+                        contentDescription = null,
+                        tint = if (hasPermission) semantic.activeGreen else semantic.warningAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (hasPermission) "System notifications active" else "System notifications are off",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!hasPermission) {
+                        TextButton(
+                            onClick = { requestNotificationPermission(triggerTestAfter = false) },
+                            colors = ButtonDefaults.textButtonColors(contentColor = semantic.warningAmber),
+                            modifier = Modifier.testTag("notifications_allow_button")
+                        ) {
+                            Text("Allow", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             PrefToggleItem(
                 title = "Attendance Streak Alerts",
-                subtitle = "In-app nudge if you haven't scanned today",
+                subtitle = "Daily reminder if you haven't scanned today",
                 checked = preferences.attendanceReminders,
                 onCheckedChange = { checked ->
                     onUpdate { it.copy(attendanceReminders = checked) }
@@ -75,7 +177,7 @@ fun NotificationPreferencesDialog(
             )
             PrefToggleItem(
                 title = "Membership Expiry Alerts",
-                subtitle = "Banner 5 days before renewal date",
+                subtitle = "Alert 5 days before pass renewal date",
                 checked = preferences.membershipExpiryAlerts,
                 onCheckedChange = { checked ->
                     onUpdate { it.copy(membershipExpiryAlerts = checked) }
@@ -99,7 +201,13 @@ fun NotificationPreferencesDialog(
             )
 
             OutlinedButton(
-                onClick = onSendTestReminder,
+                onClick = {
+                    if (hasPermission) {
+                        onSendTestReminder()
+                    } else {
+                        requestNotificationPermission(triggerTestAfter = true)
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -113,7 +221,7 @@ fun NotificationPreferencesDialog(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.size(6.dp))
-                Text("Preview In-App Alert")
+                Text("Send Test Notification")
             }
 
             if (!statusMessage.isNullOrBlank()) {
