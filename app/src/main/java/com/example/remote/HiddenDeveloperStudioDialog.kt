@@ -189,7 +189,7 @@ fun HiddenDeveloperStudioModal(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Remote Control Studio",
+                            text = "Professional Command Center",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -225,6 +225,98 @@ fun HiddenDeveloperStudioModal(
                         )
                     }
                 }
+
+                // Summary Metric Card
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Overlay: ${draft.overlayMode.name}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Popups: ${draft.popupMode.name}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = if (studioState.isPreviewingLocally) "Local Preview" else "Cloud Synced",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (studioState.isPreviewingLocally) semantic.warningAmber else semantic.activeGreen
+                            )
+                            Text(
+                                text = if (draft.updatedByEmail.isNotBlank()) "By: ${draft.updatedByEmail.substringBefore('@')}" else "Fee: PKR ${draft.monthlyFeeAmount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // Quick Preset Mode Bar
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            draft = draft.copy(
+                                overlayMode = RemoteOverlayMode.NONE,
+                                popupMode = PopupDisplayMode.ALTERNATE,
+                                tickerEnabled = false
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 36.dp)
+                    ) {
+                        Text("Preset: Normal", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            draft = draft.copy(
+                                overlayMode = RemoteOverlayMode.CONSTRUCTION_BLUR,
+                                overlayTitle = "Scheduled Maintenance",
+                                overlayMessage = "Upgrading servers and database. Back shortly!",
+                                showWhatsAppOnLock = true
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 36.dp)
+                    ) {
+                        Text("Preset: Maintenance", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            draft = draft.copy(
+                                popupMode = PopupDisplayMode.ALTERNATE,
+                                tickerEnabled = true,
+                                tickerText = "🔥 GymChal Championship & Monthly Perks Are Live!"
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 36.dp)
+                    ) {
+                        Text("Preset: Promo Event", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                Spacer(modifier = Modifier.size(4.dp))
 
                 // Section Chips
                 FlowRow(
