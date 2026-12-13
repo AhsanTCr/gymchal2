@@ -126,6 +126,17 @@ data class RemoteControlConfig(
     val upiId: String = "",
     val supportLink: String = "",
 
+    // Deep Business & Operational Rules
+    val monthlyFeeAmount: Int = 3000,
+    val membershipGraceDays: Int = 3,
+    val qrRefreshSeconds: Int = 15,
+    val allowOfflineGuestMode: Boolean = true,
+    val aiAssistantEnabled: Boolean = true,
+    val aiSystemPromptOverride: String = "You are GymChal Pro fitness and nutrition coach.",
+    val maxChatEditMinutes: Int = 10,
+    val broadcastNotificationTitle: String = "GymChal Club Announcement",
+    val broadcastNotificationBody: String = "Check out the latest club updates and workout schedules!",
+
     // Sync metadata
     val updatedByEmail: String = "",
     val updatedAtMs: Long = 0L
@@ -169,6 +180,15 @@ data class RemoteControlConfig(
         put("easyPaisaNumber", easyPaisaNumber.trim())
         put("upiId", upiId.trim())
         put("supportLink", supportLink.trim())
+        put("monthlyFeeAmount", monthlyFeeAmount.coerceIn(0, 100000))
+        put("membershipGraceDays", membershipGraceDays.coerceIn(0, 30))
+        put("qrRefreshSeconds", qrRefreshSeconds.coerceIn(5, 120))
+        put("allowOfflineGuestMode", allowOfflineGuestMode)
+        put("aiAssistantEnabled", aiAssistantEnabled)
+        put("aiSystemPromptOverride", aiSystemPromptOverride.trim())
+        put("maxChatEditMinutes", maxChatEditMinutes.coerceIn(1, 1440))
+        put("broadcastNotificationTitle", broadcastNotificationTitle.trim())
+        put("broadcastNotificationBody", broadcastNotificationBody.trim())
         put("updatedByEmail", publisherEmail)
         put("updatedAtMs", System.currentTimeMillis())
         put("updatedAt", FieldValue.serverTimestamp())
@@ -233,6 +253,18 @@ data class RemoteControlConfig(
                 easyPaisaNumber = (map["easyPaisaNumber"] as? String).orEmpty(),
                 upiId = (map["upiId"] as? String).orEmpty(),
                 supportLink = (map["supportLink"] as? String).orEmpty(),
+                monthlyFeeAmount = (map["monthlyFeeAmount"] as? Number)?.toInt() ?: defaults.monthlyFeeAmount,
+                membershipGraceDays = (map["membershipGraceDays"] as? Number)?.toInt() ?: defaults.membershipGraceDays,
+                qrRefreshSeconds = (map["qrRefreshSeconds"] as? Number)?.toInt() ?: defaults.qrRefreshSeconds,
+                allowOfflineGuestMode = (map["allowOfflineGuestMode"] as? Boolean) ?: defaults.allowOfflineGuestMode,
+                aiAssistantEnabled = (map["aiAssistantEnabled"] as? Boolean) ?: defaults.aiAssistantEnabled,
+                aiSystemPromptOverride = (map["aiSystemPromptOverride"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: defaults.aiSystemPromptOverride,
+                maxChatEditMinutes = (map["maxChatEditMinutes"] as? Number)?.toInt() ?: defaults.maxChatEditMinutes,
+                broadcastNotificationTitle = (map["broadcastNotificationTitle"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: defaults.broadcastNotificationTitle,
+                broadcastNotificationBody = (map["broadcastNotificationBody"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: defaults.broadcastNotificationBody,
                 updatedByEmail = (map["updatedByEmail"] as? String).orEmpty(),
                 updatedAtMs = updatedAtMs
             )

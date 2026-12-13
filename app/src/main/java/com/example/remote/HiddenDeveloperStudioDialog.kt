@@ -58,6 +58,7 @@ import com.example.config.AppConfig
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManager
 import com.example.updater.AppUpdateManagerState
+import com.example.utils.NotificationHelper
 
 /**
  * Completely plain, unbranded numeric passcode prompt so casual users see zero Developer clues.
@@ -141,7 +142,10 @@ private enum class StudioSectionTab(val label: String) {
     POPUPS("Popups"),
     FEATURES("Toggles"),
     UPDATES("Updates"),
-    BRANDING("Branding")
+    BRANDING("Branding"),
+    BUSINESS("Business"),
+    AI_CHAT("AI & Chat"),
+    BROADCAST("Broadcast")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -687,6 +691,114 @@ fun HiddenDeveloperStudioModal(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                        }
+
+                        StudioSectionTab.BUSINESS -> {
+                            Text(
+                                text = "Business & Membership Rules",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            OutlinedTextField(
+                                value = draft.monthlyFeeAmount.toString(),
+                                onValueChange = { v ->
+                                    val parsed = v.filter { it.isDigit() }.toIntOrNull() ?: 3000
+                                    draft = draft.copy(monthlyFeeAmount = parsed.coerceIn(0, 100000))
+                                },
+                                label = { Text("Monthly Fee Amount (PKR / USD)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = draft.membershipGraceDays.toString(),
+                                onValueChange = { v ->
+                                    val parsed = v.filter { it.isDigit() }.toIntOrNull() ?: 3
+                                    draft = draft.copy(membershipGraceDays = parsed.coerceIn(0, 30))
+                                },
+                                label = { Text("Membership Grace Period (Days)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = draft.qrRefreshSeconds.toString(),
+                                onValueChange = { v ->
+                                    val parsed = v.filter { it.isDigit() }.toIntOrNull() ?: 15
+                                    draft = draft.copy(qrRefreshSeconds = parsed.coerceIn(5, 120))
+                                },
+                                label = { Text("QR Code Rotation Interval (Sec)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            FeatureToggleRow("Allow Offline Guest Mode", draft.allowOfflineGuestMode) {
+                                draft = draft.copy(allowOfflineGuestMode = it)
+                            }
+                        }
+
+                        StudioSectionTab.AI_CHAT -> {
+                            Text(
+                                text = "AI Assistant & Lounge Rules",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            FeatureToggleRow("Enable AI Assistant & Gemini", draft.aiAssistantEnabled) {
+                                draft = draft.copy(aiAssistantEnabled = it)
+                            }
+                            OutlinedTextField(
+                                value = draft.aiSystemPromptOverride,
+                                onValueChange = { draft = draft.copy(aiSystemPromptOverride = it) },
+                                label = { Text("AI System Prompt Override") },
+                                minLines = 3,
+                                maxLines = 5,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = draft.maxChatEditMinutes.toString(),
+                                onValueChange = { v ->
+                                    val parsed = v.filter { it.isDigit() }.toIntOrNull() ?: 10
+                                    draft = draft.copy(maxChatEditMinutes = parsed.coerceIn(1, 1440))
+                                },
+                                label = { Text("Chat Message Edit Window (Min)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        StudioSectionTab.BROADCAST -> {
+                            Text(
+                                text = "Instant Push Notification Broadcast",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            OutlinedTextField(
+                                value = draft.broadcastNotificationTitle,
+                                onValueChange = { draft = draft.copy(broadcastNotificationTitle = it) },
+                                label = { Text("Broadcast Title") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = draft.broadcastNotificationBody,
+                                onValueChange = { draft = draft.copy(broadcastNotificationBody = it) },
+                                label = { Text("Broadcast Message Body") },
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    NotificationHelper.showSystemNotification(
+                                        context = context,
+                                        channelId = NotificationHelper.CHANNEL_CLUB,
+                                        notificationId = 7777,
+                                        title = draft.broadcastNotificationTitle,
+                                        body = draft.broadcastNotificationBody
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Dispatch Test Broadcast Now")
+                            }
                         }
                     }
 

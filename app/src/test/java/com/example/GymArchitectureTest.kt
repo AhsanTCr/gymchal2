@@ -360,7 +360,10 @@ class GymArchitectureTest {
         )
         assertTrue(stateAvailable.shouldShowAutoUpdateDialog)
 
-        val stateDismissed = stateAvailable.copy(dialogDismissedForTag = parsed.tagName)
+        val stateDismissed = stateAvailable.copy(
+            forceUpdateEnabled = false,
+            dialogDismissedForTag = parsed.tagName
+        )
         assertFalse(stateDismissed.shouldShowAutoUpdateDialog)
 
         val stateUpToDate = AppUpdateManagerState(
