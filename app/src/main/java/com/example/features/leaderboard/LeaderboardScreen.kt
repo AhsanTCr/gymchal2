@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.models.LeaderboardCategory
 import com.example.models.LeaderboardEntry
 import com.example.remote.RemoteControlConfig
+import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
@@ -99,7 +100,7 @@ fun LeaderboardScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = remoteConfig.leaderboardHeaderOverride.ifBlank { "CLUB LEADERBOARDS" }.uppercase(),
+                            text = remoteConfig.leaderboardOverride.resolvedText().ifBlank { "CLUB LEADERBOARDS" }.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
                             color = semantic.accentVolt
                         )
@@ -127,6 +128,17 @@ fun LeaderboardScreen(
                         Spacer(modifier = Modifier.size(4.dp))
                         Text("Winners", style = MaterialTheme.typography.labelMedium)
                     }
+                }
+            }
+
+            if (remoteConfig.leaderboardOverride.resolvedImageUrl().isNotBlank()) {
+                item {
+                    ScreenOverrideBanner(
+                        override = remoteConfig.leaderboardOverride.copy(text = ""),
+                        title = "Ranks Highlight",
+                        accentColor = semantic.accentVolt,
+                        containerColor = semantic.accentVolt.copy(alpha = 0.12f)
+                    )
                 }
             }
 

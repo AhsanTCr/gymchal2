@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -47,6 +46,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -70,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.config.AppConfig
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlinx.coroutines.delay
 
@@ -78,31 +79,46 @@ private data class SplashRipple(
     val startTimeMs: Long
 )
 
+/**
+ * Unified launch screen synchronizing orbital entrance animations with concurrent session/profile
+ * hydration so the app enters Home/Login seamlessly with zero post-splash loading spinner.
+ */
 @Composable
 fun SplashScreen(
+    isReadyToAdvance: Boolean = true,
     onSplashFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var progress by remember { mutableFloatStateOf(0f) }
     var stageLabel by remember { mutableStateOf("Initializing GymCore") }
+    val readyState by rememberUpdatedState(isReadyToAdvance)
 
     LaunchedEffect(Unit) {
-        val totalDurationMs = 3500L
-        val stepDelayMs = 35L
+        val minDurationMs = 3300L
+        val maxWaitMs = 7800L
+        val stepDelayMs = 32L
         val start = System.currentTimeMillis()
         while (true) {
             val elapsed = System.currentTimeMillis() - start
-            val fraction = (elapsed.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
-            progress = fraction
-            stageLabel = when {
-                fraction < 0.36f -> "Initializing GymCore"
-                fraction < 0.74f -> "Syncing Club Telemetry"
-                else -> "Launching Studio"
+            val baseFraction = (elapsed.toFloat() / minDurationMs.toFloat()).coerceIn(0f, 1f)
+            if (elapsed < minDurationMs) {
+                progress = baseFraction * 0.94f
+                stageLabel = when {
+                    baseFraction < 0.34f -> "Initializing GymCore"
+                    baseFraction < 0.72f -> "Syncing Club Telemetry"
+                    else -> "Preparing Workspace"
+                }
+            } else if (readyState || elapsed >= maxWaitMs) {
+                progress = 1f
+                stageLabel = "Launching Studio"
+                delay(140L)
+                break
+            } else {
+                progress = 0.96f
+                stageLabel = "Syncing Member Session"
             }
-            if (elapsed >= totalDurationMs) break
             delay(stepDelayMs)
         }
-        progress = 1f
         onSplashFinished()
     }
 
@@ -177,18 +193,27 @@ fun ClearLoadingScreen(
     )
 
     val infiniteTransition = rememberInfiniteTransition(label = "clear_loading_orbit")
-    val orbitAngle by infiniteTransition.animateFloat(
+    val outerOrbitAngle by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "orbit_angle"
+        label = "outer_orbit_angle"
+    )
+    val innerOrbitAngle by infiniteTransition.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "inner_orbit_angle"
     )
     val haloBreath by infiniteTransition.animateFloat(
         initialValue = 0.90f,
-        targetValue = 1.10f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -247,14 +272,14 @@ fun ClearLoadingScreen(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         primary.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.24f else 0.14f),
-                        cyan.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.10f else 0.05f),
+                        cyan.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.11f else 0.05f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.5f, size.height * 0.5f),
-                    radius = size.minDimension * 0.44f * haloBreath
+                    radius = size.minDimension * 0.46f * haloBreath
                 ),
                 center = Offset(size.width * 0.5f, size.height * 0.5f),
-                radius = size.minDimension * 0.44f * haloBreath
+                radius = size.minDimension * 0.46f * haloBreath
             )
 
             if (interactiveSplashMode) {
@@ -289,36 +314,51 @@ fun ClearLoadingScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Box(
-                modifier = Modifier.size(116.dp),
+                modifier = Modifier.size(128.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawCircle(
-                        color = primary.copy(alpha = 0.18f),
-                        style = Stroke(width = 2.5.dp.toPx())
+                        color = primary.copy(alpha = 0.16f),
+                        style = Stroke(width = 2.dp.toPx())
                     )
-                    rotate(degrees = orbitAngle) {
+                    rotate(degrees = outerOrbitAngle) {
                         drawArc(
                             brush = Brush.sweepGradient(
                                 0.0f to Color.Transparent,
-                                0.55f to primary.copy(alpha = 0.28f),
+                                0.55f to primary.copy(alpha = 0.30f),
                                 0.85f to cyan,
                                 1.0f to primary
                             ),
                             startAngle = 0f,
-                            sweepAngle = 210f,
+                            sweepAngle = 215f,
                             useCenter = false,
                             style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    rotate(degrees = innerOrbitAngle) {
+                        val inset = 9.dp.toPx()
+                        drawArc(
+                            color = cyan.copy(alpha = 0.55f),
+                            startAngle = 30f,
+                            sweepAngle = 110f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = androidx.compose.ui.geometry.Size(
+                                size.width - inset * 2f,
+                                size.height - inset * 2f
+                            ),
+                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
                 }
 
                 Surface(
                     modifier = Modifier
-                        .size(84.dp)
+                        .size(86.dp)
                         .border(
                             1.5.dp,
-                            cyan.copy(alpha = 0.45f),
+                            cyan.copy(alpha = 0.48f),
                             RoundedCornerShape(24.dp)
                         ),
                     shape = RoundedCornerShape(24.dp),
@@ -373,7 +413,7 @@ fun ClearLoadingScreen(
                 LinearProgressIndicator(
                     progress = { splashProgress.coerceIn(0f, 1f) },
                     modifier = Modifier
-                        .width(196.dp)
+                        .width(204.dp)
                         .height(4.dp)
                         .clip(CircleShape),
                     color = cyan,
@@ -411,12 +451,12 @@ fun ClearLoadingScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "${com.example.config.AppConfig.CREATOR_NAME} • ${com.example.config.AppConfig.CREATOR_HANDLE}",
+                        text = "${AppConfig.CREATOR_NAME} • ${AppConfig.CREATOR_HANDLE}",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = Color(0xFFE2E8F0)
                     )
                     Text(
-                        text = com.example.config.AppConfig.CREATOR_TAGLINE,
+                        text = AppConfig.CREATOR_TAGLINE,
                         style = MaterialTheme.typography.labelSmall,
                         color = cyan.copy(alpha = 0.88f)
                     )
@@ -425,4 +465,3 @@ fun ClearLoadingScreen(
         }
     }
 }
-

@@ -13,9 +13,15 @@ import com.example.features.ai.sanitizeGroqKey
 import com.example.features.chat.ChatDomainUtils
 import com.example.features.chat.ChatMessageUi
 import com.example.features.chat.ChatTimelineRow
+import com.example.navigation.AppRoutes
 import com.example.remote.BannerPlacement
+import com.example.remote.OverlayLayerConfig
+import com.example.remote.OverlayLinkButton
+import com.example.remote.OverlayLinkType
+import com.example.remote.OverlayTargetScreen
 import com.example.remote.PopupTelemetryRecord
 import com.example.remote.RemoteControlConfig
+import com.example.remote.ScreenOverrideConfig
 import com.example.remote.SinglePopupConfig
 import com.google.firebase.Timestamp
 // [ARCHIVED: Admin Portal]
@@ -741,5 +747,106 @@ class GymArchitectureTest {
             totalPopupTaps = 4
         )
         assertEquals(5, record.totalImpressions)
+        assertEquals("Sonnet 5.5", AiProvider.GEMINI.displayName)
+        assertEquals("GPT Astra 6.3", AiProvider.GROQ.displayName)
+        assertEquals("Creator Assistant", cfg.copy(aiAssistantName = "GymChal AI").sanitizedAiName())
+    }
+
+    @Test
+    fun `overlays isolate full lock from per screen blurred construction and support dynamic links and popups`() {
+        val now = 1_765_000_000_000L
+        val cfg = RemoteControlConfig(
+            fullLockConfig = OverlayLayerConfig(
+                enabled = true,
+                title = "Server Upgrade",
+                message = "Locked briefly",
+                scheduleStartMs = now - 60_000L,
+                scheduleEndMs = now + 60_000L,
+                links = listOf(
+                    OverlayLinkButton(
+                        id = "gh1",
+                        type = OverlayLinkType.GITHUB,
+                        label = "Source",
+                        url = "https://github.com/AhsanTCr"
+                    )
+                )
+            ),
+            blurredConstructionConfig = OverlayLayerConfig(
+                enabled = true,
+                title = "Leaderboard Upgrading",
+                message = "Rebuilding rankings"
+            ),
+            blurredConstructionScreens = listOf(
+                OverlayTargetScreen.LEADERBOARD.id,
+                OverlayTargetScreen.CHAT.id
+            ),
+            tickerEnabled = true,
+            tickerText = "Scheduled Notice",
+            tickerScheduleStartMs = now - 10_000L,
+            tickerScheduleEndMs = now + 10_000L,
+            tickerAccentHex = "#10B981",
+            promoBannerImageUrl = "https://example.com/banner.png",
+            qrOverride = ScreenOverrideConfig(
+                text = "Show pass at desk",
+                imageUrl = "https://example.com/qr_banner.png",
+                scheduleStartMs = now - 5_000L,
+                scheduleEndMs = now + 5_000L
+            ),
+            customPopups = listOf(
+                SinglePopupConfig(
+                    id = "custom_eid",
+                    enabled = true,
+                    title = "Eid Offer",
+                    imageUrl = "https://example.com/eid.jpg",
+                    showTextWithImage = false,
+                    imageOnlyNoButtons = true,
+                    showJazzCash = true,
+                    showWhatsApp = false
+                )
+            ),
+            aiPausedTitle = "Model Offline",
+            aiPausedMessage = "AI paused for maintenance.",
+            broadcastId = "bc_1",
+            broadcastScheduleMs = now + 30_000L,
+            broadcastSoundEnabled = true
+        )
+
+        assertTrue(cfg.isFullLockActiveNow(now))
+        assertFalse(cfg.isFullLockActiveNow(now + 120_000L))
+        assertTrue(cfg.isBlurredConstructionActiveForRoute(AppRoutes.ROUTE_LEADERBOARD, now))
+        assertTrue(cfg.isBlurredConstructionActiveForRoute(AppRoutes.ROUTE_CLUB_LOUNGE_ROOM, now))
+        assertFalse(cfg.isBlurredConstructionActiveForRoute(AppRoutes.ROUTE_MEMBER_HOME, now))
+        assertTrue(cfg.isTickerActiveNow(now))
+        assertFalse(cfg.isTickerActiveNow(now + 30_000L))
+        assertEquals("Show pass at desk", cfg.qrOverride.resolvedText(now))
+        assertEquals("", cfg.qrOverride.resolvedImageUrl(now + 30_000L))
+        assertEquals(3, cfg.allPopups().size)
+        assertEquals("Eid Offer", cfg.findPopupById("custom_eid")?.title)
+
+        val roundTripped = RemoteControlConfig.fromMap(cfg.toFirestoreMap("ahaan.pc.in@gmail.com"))
+        assertEquals(listOf("LEADERBOARD", "CHAT"), roundTripped.blurredConstructionScreens)
+        assertEquals("https://github.com/AhsanTCr", roundTripped.fullLockConfig.links.first().url)
+        assertEquals("#10B981", roundTripped.tickerAccentHex)
+        assertEquals("https://example.com/banner.png", roundTripped.promoBannerImageUrl)
+        assertEquals("Model Offline", roundTripped.aiPausedTitle)
+        assertTrue(roundTripped.broadcastSoundEnabled)
+        assertEquals(1, roundTripped.customPopups.size)
+        assertTrue(roundTripped.customPopups.first().imageOnlyNoButtons)
+
+        // Legacy map compatibility: old CONSTRUCTION_BLUR & TELL_US_ONLY migrate cleanly
+        val legacyParsed = RemoteControlConfig.fromMap(
+            mapOf(
+                "overlayMode" to "CONSTRUCTION_BLUR",
+                "overlayTitle" to "Legacy Upgrade",
+                "popupMode" to "TELL_US_ONLY",
+                "aiAssistantName" to "GymChal AI"
+            )
+        )
+        assertFalse(legacyParsed.fullLockConfig.enabled)
+        assertTrue(legacyParsed.blurredConstructionConfig.enabled)
+        assertEquals("Legacy Upgrade", legacyParsed.blurredConstructionConfig.title)
+        assertFalse(legacyParsed.donatePopup.enabled)
+        assertTrue(legacyParsed.tellUsPopup.enabled)
+        assertEquals("Creator Assistant", legacyParsed.sanitizedAiName())
     }
 }

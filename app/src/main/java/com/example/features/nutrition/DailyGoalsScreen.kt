@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.models.HealthyFoodItem
 import com.example.remote.RemoteControlConfig
+import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.InfoCalloutBanner
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.LocalGymSemanticColors
@@ -214,11 +215,13 @@ fun DailyGoalsScreen(
                 }
             }
 
-            if (remoteConfig.nutritionTipOverride.isNotBlank()) {
+            if (remoteConfig.nutritionOverride.resolvedText().isNotBlank() ||
+                remoteConfig.nutritionOverride.resolvedImageUrl().isNotBlank()
+            ) {
                 item {
-                    InfoCalloutBanner(
+                    ScreenOverrideBanner(
+                        override = remoteConfig.nutritionOverride,
                         title = "Coach Tip",
-                        description = remoteConfig.nutritionTipOverride,
                         icon = Icons.Rounded.Restaurant,
                         accentColor = semantic.infoCyan,
                         containerColor = semantic.infoCyanContainer

@@ -16,6 +16,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,20 +29,28 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,18 +59,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.features.profile.buildWhatsAppUrl
 import com.example.features.profile.openExternalLink
 import com.example.ui.theme.LocalGymSemanticColors
@@ -71,15 +84,19 @@ import java.util.Locale
 @Composable
 fun RemoteTopAnnouncementTicker(
     text: String,
+    accentHex: String = "#0EA5E9",
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalGymSemanticColors.current
+    val accent = remember(accentHex, semantic.infoCyan) {
+        parseHexColorOrNull(accentHex) ?: semantic.infoCyan
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("remote_top_ticker_banner"),
-        color = semantic.infoCyanContainer,
-        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f))
+        color = accent.copy(alpha = if (semantic.isDark) 0.18f else 0.11f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f))
     ) {
         Row(
             modifier = Modifier
@@ -91,7 +108,7 @@ fun RemoteTopAnnouncementTicker(
             Icon(
                 imageVector = Icons.Rounded.Campaign,
                 contentDescription = "Club announcement",
-                tint = semantic.infoCyan,
+                tint = accent,
                 modifier = Modifier.size(18.dp)
             )
             Text(
@@ -119,6 +136,7 @@ fun RemoteCustomPromoBannerCard(
     }
     val hasAction = config.promoBannerCtaLabel.isNotBlank() &&
         (config.promoBannerActionUrl.isNotBlank() || config.whatsAppNumber.isNotBlank() || onActionClick != null)
+    val imageUrl = config.promoBannerImageUrl.trim()
 
     Surface(
         modifier = modifier
@@ -132,8 +150,19 @@ fun RemoteCustomPromoBannerCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (imageUrl.isNotBlank()) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = config.promoBannerTitle.ifBlank { "Promotional banner" },
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                )
+            }
             if (config.promoBannerTitle.isNotBlank()) {
                 Text(
                     text = config.promoBannerTitle,
@@ -181,6 +210,73 @@ fun RemoteCustomPromoBannerCard(
     }
 }
 
+/**
+ * Reusable scheduled override banner rendered only when text or image is configured and active.
+ * Never reserves image space when `imageUrl` is blank.
+ */
+@Composable
+fun ScreenOverrideBanner(
+    override: ScreenOverrideConfig,
+    title: String,
+    accentColor: Color,
+    containerColor: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Campaign,
+    modifier: Modifier = Modifier
+) {
+    val text = override.resolvedText()
+    val imageUrl = override.resolvedImageUrl()
+    if (text.isBlank() && imageUrl.isBlank()) return
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.38f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (imageUrl.isNotBlank()) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            }
+            if (text.isNotBlank()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 fun parseHexColorOrNull(rawHex: String?): Color? {
     val clean = rawHex?.trim().orEmpty()
     if (clean.isEmpty()) return null
@@ -189,20 +285,23 @@ fun parseHexColorOrNull(rawHex: String?): Color? {
 }
 
 /**
- * Full-Screen Lock Banner Overlay (`RemoteOverlayMode.FULL_LOCK`).
+ * Full-Screen Lock Banner Overlay (`fullLockConfig`).
  * Blocks all underlying navigation & interactions. Silent 7-tap on the top lock emblem opens
  * the hidden PIN gate without any visible developer clue for regular members.
  */
 @Composable
 fun FullScreenLockOverlay(
+    layer: OverlayLayerConfig,
     config: RemoteControlConfig,
     onSilentSevenTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler { /* Locked screen intentionally consumes back press */ }
 
-    val context = LocalContext.current
     val semantic = LocalGymSemanticColors.current
+    val accent = remember(layer.accentHex, semantic.infoCyan) {
+        parseHexColorOrNull(layer.accentHex) ?: semantic.infoCyan
+    }
     var tapCount by remember { mutableIntStateOf(0) }
     var windowStartMs by remember { mutableLongStateOf(0L) }
 
@@ -236,19 +335,20 @@ fun FullScreenLockOverlay(
                 .widthIn(max = 440.dp),
             shape = RoundedCornerShape(28.dp),
             color = Color(0xFF0F1930).copy(alpha = 0.96f),
-            border = BorderStroke(1.2.dp, semantic.infoCyan.copy(alpha = 0.45f)),
+            border = BorderStroke(1.2.dp, accent.copy(alpha = 0.48f)),
             tonalElevation = 10.dp
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Silent 7-tap crest (no visual hint)
                 Surface(
                     shape = CircleShape,
-                    color = semantic.infoCyan.copy(alpha = 0.14f),
-                    border = BorderStroke(1.5.dp, semantic.infoCyan.copy(alpha = 0.5f)),
+                    color = accent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.5.dp, accent.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .size(72.dp)
                         .clickable(
@@ -275,27 +375,27 @@ fun FullScreenLockOverlay(
                         Icon(
                             imageVector = Icons.Rounded.Lock,
                             contentDescription = "App locked notice",
-                            tint = semantic.infoCyan,
+                            tint = accent,
                             modifier = Modifier.size(34.dp)
                         )
                     }
                 }
 
                 Text(
-                    text = config.overlayTitle,
+                    text = layer.title,
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
-                    text = config.overlayMessage,
+                    text = layer.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFCBD5E1),
                     textAlign = TextAlign.Center
                 )
 
-                val scheduleSummary = formatScheduleWindow(config.overlayScheduleStartMs, config.overlayScheduleEndMs)
+                val scheduleSummary = formatScheduleWindow(layer.scheduleStartMs, layer.scheduleEndMs)
                 if (scheduleSummary != null) {
                     Surface(
                         shape = CircleShape,
@@ -309,7 +409,7 @@ fun FullScreenLockOverlay(
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = null,
-                                tint = semantic.infoCyan,
+                                tint = accent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
@@ -321,33 +421,12 @@ fun FullScreenLockOverlay(
                     }
                 }
 
-                if (config.showWhatsAppOnLock && config.whatsAppNumber.isNotBlank()) {
-                    Button(
-                        onClick = {
-                            openExternalLink(context, buildWhatsAppUrl(config.whatsAppNumber))
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("full_lock_whatsapp_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = semantic.activeGreen,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Chat,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(
-                            text = config.overlayButtonLabel.ifBlank { "Contact on WhatsApp" },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                }
+                OverlayActionsBlock(
+                    layer = layer,
+                    config = config,
+                    accent = accent,
+                    primaryTag = "full_lock_whatsapp_button"
+                )
 
                 Text(
                     text = "${config.creatorName} • ${config.creatorHandle}",
@@ -360,20 +439,20 @@ fun FullScreenLockOverlay(
 }
 
 /**
- * Blurred Construction Screen (`RemoteOverlayMode.CONSTRUCTION_BLUR`).
- * NO top banner! Shows blurred underlying app behind a frosted dark scrim with a centered
- * orbiting orbital animation + custom message. Silent 7-tap on the central emblem opens PIN gate.
+ * Blurred Construction Screen (`blurredConstructionConfig`) covering ONLY selected screens.
+ * Does NOT consume system Back presses so users can leave a blurred sub-screen cleanly.
  */
 @Composable
 fun ConstructionBlurOverlay(
+    layer: OverlayLayerConfig,
     config: RemoteControlConfig,
     onSilentSevenTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { /* Construction lock intentionally consumes back press */ }
-
-    val context = LocalContext.current
     val semantic = LocalGymSemanticColors.current
+    val accent = remember(layer.accentHex, semantic.warningAmber) {
+        parseHexColorOrNull(layer.accentHex) ?: semantic.warningAmber
+    }
     var tapCount by remember { mutableIntStateOf(0) }
     var windowStartMs by remember { mutableLongStateOf(0L) }
 
@@ -417,7 +496,6 @@ fun ConstructionBlurOverlay(
                     }
                 }
             }
-            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(24.dp)
             .testTag("remote_construction_blur_overlay"),
         contentAlignment = Alignment.Center
@@ -427,19 +505,20 @@ fun ConstructionBlurOverlay(
                 .fillMaxWidth()
                 .widthIn(max = 400.dp),
             shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF0B1426).copy(alpha = 0.90f),
-            border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.45f)),
+            color = Color(0xFF0B1426).copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.48f)),
             tonalElevation = 8.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Animated orbiting construction emblem (silent 7-tap unlock)
                 Box(
                     modifier = Modifier
-                        .size(104.dp)
+                        .size(100.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -467,8 +546,8 @@ fun ConstructionBlurOverlay(
                                 brush = Brush.sweepGradient(
                                     listOf(
                                         Color.Transparent,
-                                        semantic.warningAmber.copy(alpha = 0.45f),
-                                        semantic.warningAmber
+                                        accent.copy(alpha = 0.45f),
+                                        accent
                                     )
                                 ),
                                 startAngle = 0f,
@@ -495,59 +574,157 @@ fun ConstructionBlurOverlay(
 
                     Surface(
                         shape = CircleShape,
-                        color = semantic.warningAmber.copy(alpha = 0.16f),
-                        modifier = Modifier.size((54 * pulseScale).dp)
+                        color = accent.copy(alpha = 0.16f),
+                        modifier = Modifier.size((52 * pulseScale).dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Construction,
                                 contentDescription = "Under construction",
-                                tint = semantic.warningAmber,
-                                modifier = Modifier.size(28.dp)
+                                tint = accent,
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
                 }
 
                 Text(
-                    text = config.overlayTitle,
+                    text = layer.title,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
-                    text = config.overlayMessage,
+                    text = layer.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFCBD5E1),
                     textAlign = TextAlign.Center
                 )
 
-                if (config.showWhatsAppOnLock && config.whatsAppNumber.isNotBlank()) {
-                    Button(
-                        onClick = {
-                            openExternalLink(context, buildWhatsAppUrl(config.whatsAppNumber))
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("construction_whatsapp_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = semantic.activeGreen,
-                            contentColor = Color.White
-                        )
+                val scheduleSummary = formatScheduleWindow(layer.scheduleStartMs, layer.scheduleEndMs)
+                if (scheduleSummary != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF1E293B)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Chat,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(
-                            text = config.overlayButtonLabel.ifBlank { "Contact on WhatsApp" },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = scheduleSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFE2E8F0)
+                            )
+                        }
+                    }
+                }
+
+                OverlayActionsBlock(
+                    layer = layer,
+                    config = config,
+                    accent = accent,
+                    primaryTag = "construction_whatsapp_button"
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OverlayActionsBlock(
+    layer: OverlayLayerConfig,
+    config: RemoteControlConfig,
+    accent: Color,
+    primaryTag: String
+) {
+    val context = LocalContext.current
+    val semantic = LocalGymSemanticColors.current
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (layer.showWhatsAppButton && config.whatsAppNumber.isNotBlank()) {
+            Button(
+                onClick = {
+                    openExternalLink(context, buildWhatsAppUrl(config.whatsAppNumber))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(primaryTag),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = semantic.activeGreen,
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Chat,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = layer.whatsAppLabel.ifBlank { "Contact on WhatsApp" },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        }
+
+        val activeLinks = layer.links.filter { it.enabled }
+        if (activeLinks.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                activeLinks.forEach { link ->
+                    val targetUrl = link.url.trim().ifBlank {
+                        when (link.type) {
+                            OverlayLinkType.WHATSAPP -> buildWhatsAppUrl(config.whatsAppNumber)
+                            OverlayLinkType.GITHUB -> config.githubUrl
+                            OverlayLinkType.INSTAGRAM -> config.instagramUrl
+                            OverlayLinkType.CUSTOM -> ""
+                        }
+                    }
+                    if (targetUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { openExternalLink(context, targetUrl) },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = when (link.type) {
+                                    OverlayLinkType.WHATSAPP -> Icons.Rounded.Chat
+                                    OverlayLinkType.GITHUB -> Icons.Rounded.Code
+                                    OverlayLinkType.INSTAGRAM -> Icons.Rounded.PhotoCamera
+                                    OverlayLinkType.CUSTOM -> Icons.AutoMirrored.Rounded.OpenInNew
+                                },
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(
+                                text = link.resolvedLabel(),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
                 }
             }

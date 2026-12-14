@@ -56,14 +56,8 @@ class CreatorAiViewModel(
                     } else {
                         AiProvider.fromConfigKey(config.resolvedDefaultAiProvider())
                     }
-                    val updatedMessages = if (current.messages.size == 1 && !current.messages.first().isUser) {
-                        listOf(current.messages.first().copy(text = config.aiWelcomeMessage))
-                    } else {
-                        current.messages
-                    }
                     current.copy(
                         selectedProvider = nextProvider,
-                        messages = updatedMessages,
                         usage = usage,
                         quickInfo = quick,
                         starterPrompts = buildStarterPrompts(config),
@@ -82,14 +76,7 @@ class CreatorAiViewModel(
         quotaPrefs.saveQuickInfoCache(quick)
         return CreatorAiUiState(
             selectedProvider = initialProvider,
-            messages = listOf(
-                AiChatMessage(
-                    id = "welcome_greeting",
-                    isUser = false,
-                    text = config.aiWelcomeMessage,
-                    provider = initialProvider
-                )
-            ),
+            messages = emptyList(),
             isOffline = !NetworkConnectivityHelper.isConnectedToInternet(appContext),
             usage = quotaPrefs.getUsageSnapshot(
                 dailyLimit = config.dailyAiMessageLimit,
@@ -108,18 +95,9 @@ class CreatorAiViewModel(
 
     fun clearConversation() {
         activeJob?.cancel()
-        val config = DeveloperControlStore.state.value.effectiveConfig
-        val provider = _uiState.value.selectedProvider
         _uiState.update {
             it.copy(
-                messages = listOf(
-                    AiChatMessage(
-                        id = "welcome_greeting_${System.currentTimeMillis()}",
-                        isUser = false,
-                        text = config.aiWelcomeMessage,
-                        provider = provider
-                    )
-                ),
+                messages = emptyList(),
                 isGenerating = false,
                 failoverError = null,
                 quotaNotice = null
@@ -150,6 +128,27 @@ class CreatorAiViewModel(
         val alternate = err.alternateProvider
         _uiState.update { it.copy(selectedProvider = alternate) }
         dispatchPrompt(prompt = err.originalPrompt, provider = alternate, appendUserBubble = false)
+    }
+
+    fun retryAssistantMessage(assistantMessageId: String, switchProvider: Boolean) {
+        if (_uiState.value.isGenerating) return
+        val msgs = _uiState.value.messages
+        val targetIndex = msgs.indexOfFirst { it.id == assistantMessageId && !it.isUser }
+        if (targetIndex < 0) return
+        val userTurn = msgs.take(targetIndex).lastOrNull { it.isUser } ?: return
+        val baseProvider = msgs[targetIndex].provider ?: _uiState.value.selectedProvider
+        val nextProvider = if (switchProvider && DeveloperControlStore.state.value.effectiveConfig.allowMemberAiSwitch) {
+            baseProvider.opposite()
+        } else {
+            baseProvider
+        }
+        _uiState.update { state ->
+            state.copy(
+                selectedProvider = nextProvider,
+                messages = state.messages.filterNot { it.id == assistantMessageId }
+            )
+        }
+        dispatchPrompt(prompt = userTurn.text, provider = nextProvider, appendUserBubble = false)
     }
 
     private fun dispatchPrompt(

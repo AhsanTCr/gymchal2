@@ -58,6 +58,7 @@ import com.example.features.qr.QrScannerViewfinder
 import com.example.models.AttendanceRecord
 import com.example.models.QrScanUiState
 import com.example.models.TodayAttendanceState
+import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.ApexSubScreenTopBar
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InfoCalloutBanner
@@ -108,7 +109,7 @@ fun QrAttendanceScreen(
         ) {
             ApexSubScreenTopBar(
                 title = "Check-In",
-                subtitle = remoteConfig.qrScreenSubtitleOverride.ifBlank { "Entrance QR Verification" },
+                subtitle = remoteConfig.qrOverride.resolvedText().ifBlank { "Entrance QR Verification" },
                 onBackClick = onNavigateBack
             )
 
@@ -119,6 +120,16 @@ fun QrAttendanceScreen(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                if (remoteConfig.qrOverride.resolvedImageUrl().isNotBlank()) {
+                    item {
+                        ScreenOverrideBanner(
+                            override = remoteConfig.qrOverride.copy(text = ""),
+                            title = "Check-In Notice",
+                            accentColor = semantic.infoCyan,
+                            containerColor = semantic.infoCyanContainer
+                        )
+                    }
+                }
 
             // Eye-Comfort Today's Status Bar
             item {

@@ -26,3 +26,23 @@
     *;
 }
 
+# Firebase App Check, reCAPTCHA Enterprise & Play Integrity (Release APK preservation)
+-keep class com.google.firebase.appcheck.** { *; }
+-dontwarn com.google.firebase.appcheck.**
+
+-keep class com.google.android.recaptcha.** { *; }
+-dontwarn com.google.android.recaptcha.**
+
+-keep class com.google.android.gms.recaptcha.** { *; }
+-keep class com.google.android.gms.internal.recaptcha.** { *; }
+-dontwarn com.google.android.gms.recaptcha.**
+-dontwarn com.google.android.gms.internal.recaptcha.**
+
+-keep class com.google.android.play.core.integrity.** { *; }
+-dontwarn com.google.android.play.core.integrity.**
+
+# Firebase AI Logic (Gemini / Sonnet 5.5 engine)
+-keep class com.google.firebase.ai.** { *; }
+-dontwarn com.google.firebase.ai.**
+
+

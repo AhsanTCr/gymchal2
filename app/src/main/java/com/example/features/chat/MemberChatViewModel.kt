@@ -542,7 +542,7 @@ class MemberChatViewModel(
             clubLoungeReadOnly = remoteCfg.clubChatReadOnlyMode,
             isDeveloperOwner = isDeveloperOwner,
             maxChatEditMinutes = maxEditMinutes,
-            loungeNoticeText = remoteCfg.chatLoungeNoticeOverride.trim(),
+            loungeNoticeText = remoteCfg.chatLoungeOverride.resolvedText(),
             loungePinnedModeratorNotice = remoteCfg.clubChatPinnedNotice.trim(),
             inAppToast = ctrl.inAppToast,
             isSending = ctrl.isSending,

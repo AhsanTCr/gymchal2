@@ -7,6 +7,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,9 +16,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Close
@@ -41,14 +46,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.example.features.profile.PaymentMethodsList
 import com.example.features.profile.buildWhatsAppUrl
 import com.example.features.profile.copyTextToClipboard
@@ -57,46 +65,43 @@ import com.example.ui.theme.LocalGymSemanticColors
 import kotlinx.coroutines.delay
 
 /**
- * Timed foreground promotional popup supporting two completely distinct remote-configured modes:
- * 1) DONATE: Support creator (AhsanTCr) + copyable JazzCash / WhatsApp / optional extra payment slots.
- * 2) TELL_US: "Need an App Built? Tell Us Freely!" inquiry CTA with zero Donate UI.
- *
- * The top-right X close button unlocks only after `closeUnlockSeconds` (default 5s).
+ * Timed foreground promotional popup supporting:
+ * - Built-in Donate & Need-an-App popups + unlimited dynamically added custom popups
+ * - Per-popup independent accent, payment slots, and dynamic extra link buttons
+ * - Picture popup mode (preloaded before reveal; proportional framing within safe bounds;
+ *   optionally image-only or image + text + buttons)
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimedPromotionalPopupDialog(
-    kind: ActivePopupKind,
+    popup: SinglePopupConfig,
     remoteConfig: RemoteControlConfig,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val semantic = LocalGymSemanticColors.current
-    val singleConfig = if (kind == ActivePopupKind.DONATE) remoteConfig.donatePopup else remoteConfig.tellUsPopup
-    val totalLockSec = singleConfig.closeUnlockSeconds.coerceIn(0, 30)
-    val customAccent = remember(singleConfig.accentHex) { parseHexColorOrNull(singleConfig.accentHex) }
-    val resolvedAccent = customAccent ?: if (kind == ActivePopupKind.DONATE) {
+    val isDonate = popup.id == "donate"
+    val totalLockSec = popup.closeUnlockSeconds.coerceIn(0, 30)
+    val customAccent = remember(popup.accentHex) { parseHexColorOrNull(popup.accentHex) }
+    val resolvedAccent = customAccent ?: if (isDonate) {
         MaterialTheme.colorScheme.primary
     } else {
         semantic.infoCyan
     }
 
-    var secondsLeft by remember(kind, totalLockSec, singleConfig.campaignVersion) {
+    var secondsLeft by remember(popup.id, totalLockSec, popup.campaignVersion) {
         mutableIntStateOf(totalLockSec)
     }
 
-    LaunchedEffect(kind, singleConfig.campaignVersion) {
+    LaunchedEffect(popup.id, popup.campaignVersion) {
         DeveloperAnalyticsRepository.recordPopupEventAsync(
             context = context,
-            event = if (kind == ActivePopupKind.DONATE) {
-                PopupTelemetryEvent.DONATE_IMPRESSION
-            } else {
-                PopupTelemetryEvent.TELL_US_IMPRESSION
-            },
-            detailLabel = if (kind == ActivePopupKind.DONATE) "Viewed Donate Popup" else "Viewed App Inquiry Popup"
+            event = if (isDonate) PopupTelemetryEvent.DONATE_IMPRESSION else PopupTelemetryEvent.TELL_US_IMPRESSION,
+            detailLabel = "Viewed Popup: ${popup.title.ifBlank { popup.id }}"
         )
     }
 
-    LaunchedEffect(kind, totalLockSec, singleConfig.campaignVersion) {
+    LaunchedEffect(popup.id, totalLockSec, popup.campaignVersion) {
         secondsLeft = totalLockSec
         while (secondsLeft > 0) {
             delay(1000L)
@@ -115,10 +120,13 @@ fun TimedPromotionalPopupDialog(
         DeveloperAnalyticsRepository.recordPopupEventAsync(
             context = context,
             event = PopupTelemetryEvent.POPUP_DISMISS,
-            detailLabel = if (kind == ActivePopupKind.DONATE) "Closed Donate Popup" else "Closed App Inquiry Popup"
+            detailLabel = "Closed Popup: ${popup.title.ifBlank { popup.id }}"
         )
         onDismiss()
     }
+
+    val hasImage = popup.imageUrl.isNotBlank()
+    val isImageOnly = hasImage && popup.imageOnlyNoButtons
 
     Dialog(
         onDismissRequest = { if (closeUnlocked) handleDismissWithTelemetry() },
@@ -130,277 +138,329 @@ fun TimedPromotionalPopupDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 420.dp)
-                .testTag(if (kind == ActivePopupKind.DONATE) "timed_donate_popup" else "timed_tell_us_popup"),
+                .widthIn(max = if (hasImage) 390.dp else 420.dp)
+                .testTag(if (isDonate) "timed_donate_popup" else "timed_custom_popup_${popup.id}"),
             shape = RoundedCornerShape(24.dp),
             color = semantic.modalSurface,
             border = BorderStroke(1.2.dp, resolvedAccent.copy(alpha = 0.48f)),
             tonalElevation = 10.dp
         ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            if (isImageOnly) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    AsyncImage(
+                        model = popup.imageUrl.trim(),
+                        contentDescription = popup.title.ifBlank { "Promotional image" },
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 460.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = semantic.modalSurface.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = resolvedAccent.copy(alpha = 0.16f),
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (kind == ActivePopupKind.DONATE) {
-                                        Icons.Rounded.Favorite
-                                    } else {
-                                        Icons.Rounded.AutoAwesome
-                                    },
-                                    contentDescription = null,
-                                    tint = resolvedAccent,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "${remoteConfig.creatorName} • ${remoteConfig.creatorHandle}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = resolvedAccent
-                            )
-                            Text(
-                                text = singleConfig.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    // Top-right 48dp X close control with radial countdown unlock
-                    Box(
-                        modifier = Modifier.size(48.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (closeUnlocked) {
-                            IconButton(
-                                onClick = handleDismissWithTelemetry,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("timed_popup_close_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close popup",
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        } else {
-                            val trackColor = MaterialTheme.colorScheme.outlineVariant
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .testTag("timed_popup_countdown_badge"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Canvas(modifier = Modifier.size(34.dp)) {
-                                    drawCircle(
-                                        color = trackColor,
-                                        style = Stroke(width = 2.5.dp.toPx())
-                                    )
-                                    drawArc(
-                                        color = resolvedAccent,
-                                        startAngle = -90f,
-                                        sweepAngle = 360f * arcProgress,
-                                        useCenter = false,
-                                        style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
-                                    )
-                                }
-                                Text(
-                                    text = "${secondsLeft}s",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        PopupCloseCountdownControl(
+                            closeUnlocked = closeUnlocked,
+                            secondsLeft = secondsLeft,
+                            arcProgress = arcProgress,
+                            accent = resolvedAccent,
+                            onDismiss = handleDismissWithTelemetry
+                        )
                     }
                 }
-
-                Text(
-                    text = singleConfig.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                if (kind == ActivePopupKind.DONATE) {
-                    PaymentMethodsList(
-                        remoteConfig = remoteConfig,
-                        onCopyValue = { label, value ->
-                            DeveloperAnalyticsRepository.recordPopupEventAsync(
-                                context = context,
-                                event = if (label.equals("WhatsApp", true)) {
-                                    PopupTelemetryEvent.WHATSAPP_CTA_TAP
-                                } else {
-                                    PopupTelemetryEvent.DONATE_CTA_TAP
-                                },
-                                detailLabel = "Copied $label"
-                            )
-                            copyTextToClipboard(context, label, value)
-                        },
-                        onOpenUrl = { url ->
-                            DeveloperAnalyticsRepository.recordPopupEventAsync(
-                                context = context,
-                                event = if (url.contains("wa.me", true)) {
-                                    PopupTelemetryEvent.WHATSAPP_CTA_TAP
-                                } else {
-                                    PopupTelemetryEvent.SUPPORT_LINK_TAP
-                                },
-                                detailLabel = if (url.contains("wa.me", true)) "Donate WhatsApp CTA" else "Donate Support Link"
-                            )
-                            openExternalLink(context, url)
-                        },
-                        showJazzCash = remoteConfig.showJazzCashInPopup,
-                        showEasyPaisa = remoteConfig.showEasyPaisaInPopup,
-                        showUpi = remoteConfig.showUpiInPopup,
-                        showWhatsApp = remoteConfig.showWhatsAppInPopup,
-                        showSupportLink = remoteConfig.showSupportLinkInPopup
-                    )
-                    if (singleConfig.primaryButtonLabel.isNotBlank() &&
-                        (remoteConfig.supportLink.isNotBlank() || remoteConfig.whatsAppNumber.isNotBlank())
+            } else {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Button(
-                            onClick = {
-                                val targetUrl = remoteConfig.supportLink.trim().ifBlank {
-                                    buildWhatsAppUrl(remoteConfig.whatsAppNumber)
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = resolvedAccent.copy(alpha = 0.16f),
+                                modifier = Modifier.size(42.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (isDonate) Icons.Rounded.Favorite else Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = resolvedAccent,
+                                        modifier = Modifier.size(21.dp)
+                                    )
                                 }
-                                DeveloperAnalyticsRepository.recordPopupEventAsync(
-                                    context = context,
-                                    event = PopupTelemetryEvent.DONATE_CTA_TAP,
-                                    detailLabel = "Primary Donate CTA"
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "${remoteConfig.creatorName} • ${remoteConfig.creatorHandle}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = resolvedAccent
                                 )
-                                openExternalLink(context, targetUrl)
-                            },
+                                if (popup.title.isNotBlank() && (!hasImage || popup.showTextWithImage)) {
+                                    Text(
+                                        text = popup.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+
+                        PopupCloseCountdownControl(
+                            closeUnlocked = closeUnlocked,
+                            secondsLeft = secondsLeft,
+                            arcProgress = arcProgress,
+                            accent = resolvedAccent,
+                            onDismiss = handleDismissWithTelemetry
+                        )
+                    }
+
+                    if (hasImage) {
+                        AsyncImage(
+                            model = popup.imageUrl.trim(),
+                            contentDescription = popup.title.ifBlank { "Promotional visual" },
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("donate_custom_primary_cta"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = resolvedAccent,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Text(
-                                text = singleConfig.primaryButtonLabel,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
+                                .heightIn(min = 120.dp, max = 380.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                        )
                     }
-                } else {
-                    // Tell Us Freely — Inquiry Popup (zero Donate UI)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (remoteConfig.showWhatsAppInPopup && remoteConfig.whatsAppNumber.isNotBlank()) {
-                            val primaryCta = singleConfig.primaryButtonLabel.ifBlank {
-                                "Tell Us on WhatsApp (${remoteConfig.whatsAppNumber})"
+
+                    if (popup.message.isNotBlank() && (!hasImage || popup.showTextWithImage)) {
+                        Text(
+                            text = popup.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    val hasPaymentSlots =
+                        (popup.showJazzCash && remoteConfig.jazzCashNumber.isNotBlank()) ||
+                            (popup.showEasyPaisa && remoteConfig.easyPaisaNumber.isNotBlank()) ||
+                            (popup.showUpi && remoteConfig.upiId.isNotBlank()) ||
+                            (popup.showWhatsApp && remoteConfig.whatsAppNumber.isNotBlank()) ||
+                            (popup.showSupportLink && remoteConfig.supportLink.isNotBlank())
+
+                    if (hasPaymentSlots) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        PaymentMethodsList(
+                            remoteConfig = remoteConfig,
+                            onCopyValue = { label, value ->
+                                DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                    context = context,
+                                    event = if (label.equals("WhatsApp", true)) {
+                                        PopupTelemetryEvent.WHATSAPP_CTA_TAP
+                                    } else {
+                                        PopupTelemetryEvent.DONATE_CTA_TAP
+                                    },
+                                    detailLabel = "Copied $label"
+                                )
+                                copyTextToClipboard(context, label, value)
+                            },
+                            onOpenUrl = { url ->
+                                DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                    context = context,
+                                    event = if (url.contains("wa.me", true)) {
+                                        PopupTelemetryEvent.WHATSAPP_CTA_TAP
+                                    } else {
+                                        PopupTelemetryEvent.SUPPORT_LINK_TAP
+                                    },
+                                    detailLabel = "Opened Popup Link"
+                                )
+                                openExternalLink(context, url)
+                            },
+                            showJazzCash = popup.showJazzCash,
+                            showEasyPaisa = popup.showEasyPaisa,
+                            showUpi = popup.showUpi,
+                            showWhatsApp = popup.showWhatsApp,
+                            showSupportLink = popup.showSupportLink
+                        )
+                    }
+
+                    if (popup.primaryButtonLabel.isNotBlank()) {
+                        val primaryTarget = popup.primaryButtonUrl.trim().ifBlank {
+                            remoteConfig.supportLink.trim().ifBlank {
+                                if (remoteConfig.whatsAppNumber.isNotBlank()) buildWhatsAppUrl(remoteConfig.whatsAppNumber) else ""
                             }
+                        }
+                        if (primaryTarget.isNotBlank()) {
                             Button(
                                 onClick = {
                                     DeveloperAnalyticsRepository.recordPopupEventAsync(
                                         context = context,
-                                        event = PopupTelemetryEvent.WHATSAPP_CTA_TAP,
-                                        detailLabel = "Tell Us WhatsApp CTA"
+                                        event = if (primaryTarget.contains("wa.me", true)) {
+                                            PopupTelemetryEvent.WHATSAPP_CTA_TAP
+                                        } else {
+                                            PopupTelemetryEvent.DONATE_CTA_TAP
+                                        },
+                                        detailLabel = "Primary CTA: ${popup.primaryButtonLabel}"
                                     )
-                                    openExternalLink(context, buildWhatsAppUrl(remoteConfig.whatsAppNumber))
+                                    openExternalLink(context, primaryTarget)
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
-                                    .testTag("tell_us_whatsapp_cta"),
+                                    .testTag("popup_primary_cta_${popup.id}"),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = customAccent ?: semantic.activeGreen,
+                                    containerColor = resolvedAccent,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 )
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Chat,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.size(8.dp))
                                 Text(
-                                    text = primaryCta,
+                                    text = popup.primaryButtonLabel,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
+                    }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (remoteConfig.instagramUrl.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        DeveloperAnalyticsRepository.recordPopupEventAsync(
-                                            context = context,
-                                            event = PopupTelemetryEvent.SUPPORT_LINK_TAP,
-                                            detailLabel = "Popup Instagram CTA"
-                                        )
-                                        openExternalLink(context, remoteConfig.instagramUrl)
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("tell_us_instagram_cta"),
-                                    shape = RoundedCornerShape(14.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhotoCamera,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                    if (popup.secondaryButtonLabel.isNotBlank()) {
+                        val secTarget = popup.secondaryButtonUrl.trim().ifBlank {
+                            remoteConfig.instagramUrl.ifBlank { remoteConfig.githubUrl }
+                        }
+                        if (secTarget.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                        context = context,
+                                        event = PopupTelemetryEvent.SUPPORT_LINK_TAP,
+                                        detailLabel = "Secondary CTA: ${popup.secondaryButtonLabel}"
                                     )
-                                    Spacer(modifier = Modifier.size(6.dp))
-                                    Text(singleConfig.secondaryButtonLabel.ifBlank { "Instagram" })
-                                }
+                                    openExternalLink(context, secTarget)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text(popup.secondaryButtonLabel)
                             }
-                            if (remoteConfig.githubUrl.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        DeveloperAnalyticsRepository.recordPopupEventAsync(
-                                            context = context,
-                                            event = PopupTelemetryEvent.SUPPORT_LINK_TAP,
-                                            detailLabel = "Popup GitHub CTA"
+                        }
+                    }
+
+                    val enabledExtraLinks = popup.extraLinks.filter { it.enabled }
+                    if (enabledExtraLinks.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            enabledExtraLinks.forEach { link ->
+                                val resolvedUrl = link.url.trim().ifBlank {
+                                    when (link.type) {
+                                        OverlayLinkType.WHATSAPP -> buildWhatsAppUrl(remoteConfig.whatsAppNumber)
+                                        OverlayLinkType.GITHUB -> remoteConfig.githubUrl
+                                        OverlayLinkType.INSTAGRAM -> remoteConfig.instagramUrl
+                                        OverlayLinkType.CUSTOM -> ""
+                                    }
+                                }
+                                if (resolvedUrl.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                                context = context,
+                                                event = if (link.type == OverlayLinkType.WHATSAPP) {
+                                                    PopupTelemetryEvent.WHATSAPP_CTA_TAP
+                                                } else {
+                                                    PopupTelemetryEvent.SUPPORT_LINK_TAP
+                                                },
+                                                detailLabel = link.resolvedLabel()
+                                            )
+                                            openExternalLink(context, resolvedUrl)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.heightIn(min = 44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = when (link.type) {
+                                                OverlayLinkType.WHATSAPP -> Icons.Rounded.Chat
+                                                OverlayLinkType.GITHUB -> Icons.Rounded.Code
+                                                OverlayLinkType.INSTAGRAM -> Icons.Rounded.PhotoCamera
+                                                OverlayLinkType.CUSTOM -> Icons.AutoMirrored.Rounded.OpenInNew
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
                                         )
-                                        openExternalLink(context, remoteConfig.githubUrl)
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("tell_us_github_cta"),
-                                    shape = RoundedCornerShape(14.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Code,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.size(6.dp))
-                                    Text("GitHub")
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(link.resolvedLabel())
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PopupCloseCountdownControl(
+    closeUnlocked: Boolean,
+    secondsLeft: Int,
+    arcProgress: Float,
+    accent: androidx.compose.ui.graphics.Color,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier.size(48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (closeUnlocked) {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("timed_popup_close_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close popup",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        } else {
+            val trackColor = MaterialTheme.colorScheme.outlineVariant
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("timed_popup_countdown_badge"),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.size(34.dp)) {
+                    drawCircle(
+                        color = trackColor,
+                        style = Stroke(width = 2.5.dp.toPx())
+                    )
+                    drawArc(
+                        color = accent,
+                        startAngle = -90f,
+                        sweepAngle = 360f * arcProgress,
+                        useCenter = false,
+                        style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+                Text(
+                    text = "${secondsLeft}s",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

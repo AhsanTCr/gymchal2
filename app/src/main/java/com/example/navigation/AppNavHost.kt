@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -71,6 +72,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import coil.ImageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 // [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
 // import com.example.database.AdminFirestoreRepository
 import com.example.database.MemberFirestoreRepository
@@ -82,6 +86,7 @@ import com.example.database.toFriendlyFirestoreMessage
 // import com.example.features.admin.AdminViewModel
 import com.example.features.announcements.AnnouncementsScreen
 import com.example.features.announcements.AnnouncementsViewModel
+import com.example.features.ai.AiPausedScreen
 import com.example.features.ai.CreatorAiAssistantScreen
 import com.example.features.ai.CreatorAiViewModel
 import com.example.features.attendance.QrAttendanceScreen
@@ -116,7 +121,6 @@ import com.example.remote.DeveloperControlStore
 import com.example.remote.FullScreenLockOverlay
 import com.example.remote.HiddenDeveloperStudioModal
 import com.example.remote.HiddenPinGateDialog
-import com.example.remote.RemoteOverlayMode
 import com.example.remote.RemoteTopAnnouncementTicker
 import com.example.remote.TimedPromotionalPopupDialog
 import com.example.services.GymAuthManager
@@ -127,9 +131,13 @@ import com.example.updater.AppUpdateManager
 import com.example.updater.AutoUpdateDialog
 import com.example.updater.InAppStorefrontDialog
 import com.example.utils.NotificationHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 
 private sealed class ProfileGateState {
     data object Loading : ProfileGateState()
@@ -155,12 +163,17 @@ fun ApexPulseAppNavHost(
     val firebaseUser by remember(appContext) {
         GymAuthManager.authStateFlow(context = appContext)
     }.collectAsStateWithLifecycle(initialValue = initialUser)
+    var silentAuthSettled by remember { mutableStateOf(initialUser != null) }
 
     // Attempt Credential Manager silent auto-sign-in and check GitHub Releases metadata on launch
     LaunchedEffect(appContext) {
         AppUpdateManager.checkForUpdatesOnLaunch(appContext)
-        if (safeFirebaseAuth(appContext)?.currentUser == null) {
-            GymAuthManager.attemptSilentSignIn(context)
+        try {
+            if (safeFirebaseAuth(appContext)?.currentUser == null) {
+                GymAuthManager.attemptSilentSignIn(context)
+            }
+        } finally {
+            silentAuthSettled = true
         }
     }
 
@@ -176,8 +189,32 @@ fun ApexPulseAppNavHost(
         onDispose { rootLifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val currentUid = firebaseUser?.uid
+    var retryNonce by remember(currentUid) { mutableStateOf(0) }
+    val gateState by remember(currentUid, retryNonce) {
+        if (currentUid == null) {
+            flowOf(ProfileGateState.Loading)
+        } else {
+            repository.observeUserProfile(currentUid)
+                .map<UserProfileDoc?, ProfileGateState> { ProfileGateState.Resolved(it) }
+                .catch { error ->
+                    emit(
+                        ProfileGateState.Error(
+                            error.toFriendlyFirestoreMessage("Unable to verify your member profile.")
+                        )
+                    )
+                }
+        }
+    }.collectAsStateWithLifecycle(initialValue = ProfileGateState.Loading)
+
     if (!splashFinished) {
+        val readyToAdvance = if (currentUid == null) {
+            silentAuthSettled
+        } else {
+            gateState !is ProfileGateState.Loading
+        }
         SplashScreen(
+            isReadyToAdvance = readyToAdvance,
             onSplashFinished = { splashFinished = true },
             modifier = modifier
         )
@@ -244,26 +281,6 @@ fun ApexPulseAppNavHost(
 
     // Key the entire authenticated tree by uid so switching Google accounts resets all scoped ViewModels
     key(uid) {
-        var retryNonce by remember { mutableStateOf(0) }
-        val gateState by remember(uid, retryNonce) {
-            repository.observeUserProfile(uid)
-                .map<UserProfileDoc?, ProfileGateState> { ProfileGateState.Resolved(it) }
-                .catch { error ->
-                    emit(
-                        ProfileGateState.Error(
-                            error.toFriendlyFirestoreMessage("Unable to verify your member profile.")
-                        )
-                    )
-                }
-        }.collectAsStateWithLifecycle(initialValue = ProfileGateState.Loading)
-
-        // [ARCHIVED: Admin Portal]
-        // val isBackendAdminState by remember(uid) {
-        //     adminRepository.observeIsAdminAuthorized(uid)
-        //         .map<Boolean, Boolean?> { it }
-        //         .catch { emit(false) }
-        // }.collectAsStateWithLifecycle(initialValue = null)
-
         when (val currentGate = gateState) {
             ProfileGateState.Loading -> {
                 ClearLoadingScreen(
@@ -362,13 +379,16 @@ private fun AuthenticatedMemberNavShell(
     val appUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
     val studioState by DeveloperControlStore.state.collectAsStateWithLifecycle()
     val effectiveConfig = studioState.effectiveConfig
-    val isOverlayActive = effectiveConfig.isOverlayActiveNow()
+    val isFullLockActive = effectiveConfig.isFullLockActiveNow()
     val chatPrefs = remember(appContext, uid) { ChatLocalPrefs(appContext, uid) }
 
     var showPinGate by remember { mutableStateOf(false) }
     var showDeveloperStudio by remember { mutableStateOf(false) }
     var hasAutoPeekedRankThisLaunch by rememberSaveable { mutableStateOf(false) }
     var hasPromptedNotificationPermission by rememberSaveable { mutableStateOf(false) }
+    val isBlurredOnCurrentScreen = !isFullLockActive &&
+        !showDeveloperStudio &&
+        effectiveConfig.isBlurredConstructionActiveForRoute(currentRoute)
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -464,9 +484,9 @@ private fun AuthenticatedMemberNavShell(
     LaunchedEffect(uid) {
         NotificationHelper.ensureChannels(appContext)
     }
-    LaunchedEffect(pendingChatDeepLink, effectiveConfig.featureChatEnabled, isOverlayActive) {
+    LaunchedEffect(pendingChatDeepLink, effectiveConfig.featureChatEnabled, isFullLockActive) {
         val deepLink = pendingChatDeepLink ?: return@LaunchedEffect
-        if (isOverlayActive) return@LaunchedEffect
+        if (isFullLockActive) return@LaunchedEffect
         if (!effectiveConfig.featureChatEnabled) {
             onConsumeChatDeepLink()
             return@LaunchedEffect
@@ -509,28 +529,92 @@ private fun AuthenticatedMemberNavShell(
         }
     }
 
-    // Dual independent timed promotional popup scheduler (suppressed behind updates/overlays/studio)
+    // Scheduled Sound Broadcast Delivery
+    LaunchedEffect(
+        uid,
+        effectiveConfig.broadcastId,
+        effectiveConfig.broadcastScheduleMs,
+        effectiveConfig.broadcastNotificationTitle,
+        effectiveConfig.broadcastNotificationBody,
+        effectiveConfig.broadcastChannelType,
+        effectiveConfig.broadcastSoundEnabled
+    ) {
+        val bcId = effectiveConfig.broadcastId.trim()
+        if (bcId.isBlank() || DeveloperControlStore.hasDeliveredBroadcast(appContext, bcId)) {
+            return@LaunchedEffect
+        }
+        val title = effectiveConfig.broadcastNotificationTitle.trim()
+        val body = effectiveConfig.broadcastNotificationBody.trim()
+        if (title.isBlank() && body.isBlank()) return@LaunchedEffect
+
+        val waitMs = (effectiveConfig.broadcastScheduleMs - System.currentTimeMillis()).coerceAtLeast(0L)
+        if (waitMs > 0L) {
+            delay(waitMs)
+        }
+        if (!DeveloperControlStore.hasDeliveredBroadcast(appContext, bcId)) {
+            DeveloperControlStore.markBroadcastDelivered(appContext, bcId)
+            val resolvedChannel = when {
+                effectiveConfig.broadcastSoundEnabled -> NotificationHelper.CHANNEL_BROADCAST_SOUND
+                effectiveConfig.broadcastChannelType == "REMINDERS" -> NotificationHelper.CHANNEL_REMINDERS
+                else -> NotificationHelper.CHANNEL_CLUB
+            }
+            NotificationHelper.showSystemNotification(
+                context = appContext,
+                channelId = resolvedChannel,
+                notificationId = bcId.hashCode(),
+                title = title.ifBlank { "GymChal Announcement" },
+                body = body,
+                priority = if (effectiveConfig.broadcastSoundEnabled) {
+                    NotificationCompat.PRIORITY_HIGH
+                } else {
+                    NotificationCompat.PRIORITY_DEFAULT
+                },
+                playSound = effectiveConfig.broadcastSoundEnabled
+            )
+        }
+    }
+
+    // Independent timed promotional popup scheduler with picture preloading before display
     LaunchedEffect(
         uid,
         effectiveConfig.featurePopupsEnabled,
-        effectiveConfig.popupMode,
         effectiveConfig.donatePopup,
         effectiveConfig.tellUsPopup,
-        isOverlayActive,
+        effectiveConfig.customPopups,
+        isFullLockActive,
         appUpdateState.shouldShowAutoUpdateDialog,
         showPinGate,
         showDeveloperStudio
     ) {
-        if (isOverlayActive || appUpdateState.shouldShowAutoUpdateDialog || showPinGate || showDeveloperStudio) {
+        if (isFullLockActive || appUpdateState.shouldShowAutoUpdateDialog || showPinGate || showDeveloperStudio) {
             return@LaunchedEffect
         }
-        val candidate = DeveloperControlStore.evaluateAndSelectPopupKind(appContext) ?: return@LaunchedEffect
-        val waitSec = DeveloperControlStore.delaySecondsForKind(candidate).coerceAtLeast(0)
+        val candidate = DeveloperControlStore.evaluateAndSelectPopup(appContext) ?: return@LaunchedEffect
+        val preloadDeferred = if (candidate.imageUrl.isNotBlank()) {
+            async(Dispatchers.IO) {
+                withTimeoutOrNull(20_000L) {
+                    runCatching {
+                        val loader = ImageLoader(appContext)
+                        val request = ImageRequest.Builder(appContext)
+                            .data(candidate.imageUrl.trim())
+                            .allowHardware(false)
+                            .build()
+                        loader.execute(request) is SuccessResult
+                    }.getOrDefault(false)
+                } ?: false
+            }
+        } else {
+            null
+        }
+        val waitSec = candidate.delaySeconds.coerceAtLeast(0)
         delay(waitSec * 1000L)
-        if (!DeveloperControlStore.state.value.effectiveConfig.isOverlayActiveNow() &&
-            !AppUpdateManager.state.value.shouldShowAutoUpdateDialog
+        preloadDeferred?.await()
+        val latestCfg = DeveloperControlStore.state.value.effectiveConfig
+        if (!latestCfg.isFullLockActiveNow() &&
+            !AppUpdateManager.state.value.shouldShowAutoUpdateDialog &&
+            DeveloperControlStore.state.value.activeTimedPopupId == null
         ) {
-            DeveloperControlStore.showTimedPopupAndRecord(appContext, candidate)
+            DeveloperControlStore.showTimedPopupAndRecord(appContext, candidate.id)
         }
     }
 
@@ -549,18 +633,8 @@ private fun AuthenticatedMemberNavShell(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
-        val blurBehindConstruction = if (
-            isOverlayActive &&
-            effectiveConfig.overlayMode == RemoteOverlayMode.CONSTRUCTION_BLUR &&
-            !showDeveloperStudio &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        ) {
-            Modifier.blur(18.dp)
-        } else {
-            Modifier
-        }
 
-        Row(modifier = Modifier.fillMaxSize().then(blurBehindConstruction)) {
+        Row(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = showBottomBar && useNavigationRail,
                 enter = slideInHorizontally(tween(200)) { -it } + fadeIn(tween(180)),
@@ -580,14 +654,13 @@ private fun AuthenticatedMemberNavShell(
                 contentWindowInsets = if (showBottomBar) WindowInsets.statusBars else WindowInsets(0, 0, 0, 0),
                 floatingActionButton = {
                     val showAskAiFab = effectiveConfig.aiAssistantEnabled &&
-                        !isOverlayActive &&
+                        !isFullLockActive &&
+                        !isBlurredOnCurrentScreen &&
                         !showDeveloperStudio &&
                         !showPinGate &&
                         currentRoute in setOf(
-                            AppRoutes.ROUTE_MEMBER_HOME,
                             AppRoutes.ROUTE_LEADERBOARD,
-                            AppRoutes.ROUTE_DAILY_GOALS,
-                            AppRoutes.ROUTE_MEMBER_PROFILE
+                            AppRoutes.ROUTE_DAILY_GOALS
                         )
                     AnimatedVisibility(
                         visible = showAskAiFab,
@@ -604,7 +677,7 @@ private fun AuthenticatedMemberNavShell(
                             icon = {
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = "Ask Creator AI"
+                                    contentDescription = "Ask AI"
                                 )
                             },
                             text = {
@@ -640,20 +713,34 @@ private fun AuthenticatedMemberNavShell(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (effectiveConfig.tickerEnabled &&
-                        effectiveConfig.tickerText.isNotBlank() &&
-                        !isOverlayActive
-                    ) {
-                        RemoteTopAnnouncementTicker(text = effectiveConfig.tickerText)
+                    if (effectiveConfig.isTickerActiveNow() && !isFullLockActive) {
+                        RemoteTopAnnouncementTicker(
+                            text = effectiveConfig.tickerText,
+                            accentHex = effectiveConfig.tickerAccentHex
+                        )
                     }
 
-                    NavHost(
-                        navController = navController,
-                        // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
-                        startDestination = AppRoutes.ROUTE_MEMBER_HOME,
+                    val screenBlurModifier = if (
+                        isBlurredOnCurrentScreen &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ) {
+                        Modifier.blur(18.dp)
+                    } else {
+                        Modifier
+                    }
+
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                    ) {
+                        NavHost(
+                            navController = navController,
+                            // [ARCHIVED: Admin Portal] startDestination = if (isBackendAdminAuthorized) AppRoutes.ROUTE_ADMIN_PORTAL else AppRoutes.ROUTE_MEMBER_HOME,
+                            startDestination = AppRoutes.ROUTE_MEMBER_HOME,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(screenBlurModifier),
                         enterTransition = {
                             val fromIdx = tabIndex(initialState.destination.route)
                             val toIdx = tabIndex(targetState.destination.route)
@@ -695,12 +782,7 @@ private fun AuthenticatedMemberNavShell(
                         onDismissUpdateBanner = { AppUpdateManager.dismissHomeBanner() },
                         remoteConfig = effectiveConfig,
                         shouldAutoPeekRank = !hasAutoPeekedRankThisLaunch,
-                        onAutoPeekRankCompleted = { hasAutoPeekedRankThisLaunch = true },
-                        onNavigateToCreatorAi = {
-                            navController.navigate(AppRoutes.ROUTE_CREATOR_AI) {
-                                launchSingleTop = true
-                            }
-                        }
+                        onAutoPeekRankCompleted = { hasAutoPeekedRankThisLaunch = true }
                     )
                 }
 
@@ -922,11 +1004,6 @@ private fun AuthenticatedMemberNavShell(
                     onOpenDeveloperPinGate = openHiddenDeveloperGate,
                     isAdminAuthorized = false,
                     onNavigateToAdminPreview = {},
-                    onNavigateToCreatorAi = {
-                        navController.navigate(AppRoutes.ROUTE_CREATOR_AI) {
-                            launchSingleTop = true
-                        }
-                    },
                     onLogout = {
                         if (onPreviewSignOut != null) {
                             onPreviewSignOut()
@@ -972,10 +1049,10 @@ private fun AuthenticatedMemberNavShell(
                         onNavigateBack = { navController.popBackStack() }
                     )
                 } else {
-                    FeaturePausedPlaceholder(
-                        title = "Creator AI Paused",
-                        subtitle = "The Creator & Club AI assistant is temporarily paused.",
-                        onAction = { navController.popBackStack() }
+                    AiPausedScreen(
+                        title = effectiveConfig.aiPausedTitle,
+                        message = effectiveConfig.aiPausedMessage,
+                        onNavigateBack = { navController.popBackStack() }
                     )
                 }
             }
@@ -984,13 +1061,22 @@ private fun AuthenticatedMemberNavShell(
             composable(AppRoutes.ROUTE_ADMIN_PORTAL) { ... }
             */
             }
+
+                        if (isBlurredOnCurrentScreen) {
+                            ConstructionBlurOverlay(
+                                layer = effectiveConfig.blurredConstructionConfig,
+                                config = effectiveConfig,
+                                onSilentSevenTap = openHiddenDeveloperGate
+                            )
+                        }
+                    }
                 }
             }
         }
 
         val activeToast = chatUiState.inAppToast
         AnimatedVisibility(
-            visible = activeToast != null && effectiveConfig.featureChatEnabled && !isOverlayActive,
+            visible = activeToast != null && effectiveConfig.featureChatEnabled && !isFullLockActive,
             enter = slideInVertically(tween(220)) { -it } + fadeIn(tween(180)),
             exit = slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -1023,35 +1109,25 @@ private fun AuthenticatedMemberNavShell(
             }
         }
 
-        // Priority Overlays (Full-Screen Lock & Blurred Construction)
-        if (isOverlayActive && !showDeveloperStudio) {
-            when (effectiveConfig.overlayMode) {
-                RemoteOverlayMode.FULL_LOCK -> {
-                    FullScreenLockOverlay(
-                        config = effectiveConfig,
-                        onSilentSevenTap = openHiddenDeveloperGate
-                    )
-                }
-                RemoteOverlayMode.CONSTRUCTION_BLUR -> {
-                    ConstructionBlurOverlay(
-                        config = effectiveConfig,
-                        onSilentSevenTap = openHiddenDeveloperGate
-                    )
-                }
-                RemoteOverlayMode.NONE -> Unit
-            }
+        // Priority Full-Screen Lock Overlay
+        if (isFullLockActive && !showDeveloperStudio) {
+            FullScreenLockOverlay(
+                layer = effectiveConfig.fullLockConfig,
+                config = effectiveConfig,
+                onSilentSevenTap = openHiddenDeveloperGate
+            )
         }
     }
 
     val activeTimedPopup = studioState.activeTimedPopup
     if (activeTimedPopup != null &&
-        !isOverlayActive &&
+        !isFullLockActive &&
         !appUpdateState.shouldShowAutoUpdateDialog &&
         !showDeveloperStudio &&
         !showPinGate
     ) {
         TimedPromotionalPopupDialog(
-            kind = activeTimedPopup,
+            popup = activeTimedPopup,
             remoteConfig = effectiveConfig,
             onDismiss = { DeveloperControlStore.dismissActiveTimedPopup() }
         )

@@ -427,7 +427,7 @@ fun RegisterScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Surface(
-                                shape = MaterialTheme.shapes.large,
+                                shape = RoundedCornerShape(24.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
@@ -437,19 +437,13 @@ fun RegisterScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.onboarding_tap_gym_title),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Text(
-                                        text = "Select your training club below and enter your club verification code.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
 
-                                    // Interactive Wali & Sons Card
                                     Surface(
                                         onClick = { viewModel.selectGym(AppConfig.DEFAULT_CLUB_BRAND_NAME) },
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = RoundedCornerShape(20.dp),
                                         color = if (isWaliSelected) {
                                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                         } else {
@@ -479,7 +473,7 @@ fun RegisterScreen(
                                                 } else {
                                                     MaterialTheme.colorScheme.surfaceContainerHigh
                                                 },
-                                                modifier = Modifier.size(48.dp)
+                                                modifier = Modifier.size(50.dp)
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(
@@ -510,7 +504,7 @@ fun RegisterScreen(
                                                         modifier = Modifier.size(13.dp)
                                                     )
                                                     Text(
-                                                        text = "Verified Member Club • Code Required",
+                                                        text = "Verified Club • Code Required",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -526,32 +520,24 @@ fun RegisterScreen(
                                         }
                                     }
 
-                                    // Club verification code input (required once Wali & Sons is tapped)
                                     AnimatedVisibility(
                                         visible = isWaliSelected,
                                         enter = fadeIn(tween(200)) + expandVertically(),
                                         exit = fadeOut(tween(160)) + shrinkVertically()
                                     ) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            OutlinedTextField(
-                                                value = state.gymAccessCode,
-                                                onValueChange = viewModel::updateGymAccessCode,
-                                                label = { Text(stringResource(R.string.onboarding_gym_code_label)) },
-                                                placeholder = { Text(stringResource(R.string.onboarding_gym_code_hint)) },
-                                                leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                                                singleLine = true,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("register_gym_code_input"),
-                                                shape = MaterialTheme.shapes.small
-                                            )
-                                            Text(
-                                                text = "Ask reception or your trainer at ${AppConfig.DEFAULT_CLUB_BRAND_NAME} for the 6-digit gym code.",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        OutlinedTextField(
+                                            value = state.gymAccessCode,
+                                            onValueChange = viewModel::updateGymAccessCode,
+                                            label = { Text(stringResource(R.string.onboarding_gym_code_label)) },
+                                            placeholder = { Text(stringResource(R.string.onboarding_gym_code_hint)) },
+                                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("register_gym_code_input"),
+                                            shape = MaterialTheme.shapes.small
+                                        )
                                     }
 
                                     RegisterErrorBanner(state.errorMessage)
@@ -572,7 +558,7 @@ fun RegisterScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Surface(
-                                shape = MaterialTheme.shapes.large,
+                                shape = RoundedCornerShape(24.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
@@ -582,16 +568,10 @@ fun RegisterScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.onboarding_joining_date_title),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Text(
-                                        text = "Pick your joining / start date at ${state.selectedGymName.ifBlank { AppConfig.DEFAULT_CLUB_BRAND_NAME }}.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
 
-                                    // Quick presets
                                     val todayMs = remember { System.currentTimeMillis() }
                                     val yesterdayMs = remember {
                                         Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
@@ -623,9 +603,9 @@ fun RegisterScreen(
 
                                     Surface(
                                         onClick = { showDatePicker = true },
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(18.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("register_joining_date_card")
@@ -635,49 +615,35 @@ fun RegisterScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CalendarMonth,
-                                                contentDescription = "Select joining date",
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                modifier = Modifier.size(42.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CalendarMonth,
+                                                        contentDescription = "Select joining date",
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Joining Date",
+                                                    text = state.selectedGymName.ifBlank { AppConfig.DEFAULT_CLUB_BRAND_NAME },
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = MaterialTheme.colorScheme.primary
                                                 )
                                                 Text(
                                                     text = formattedJoinDate,
-                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
                                             }
                                             Text(
-                                                text = "Change",
+                                                text = "Edit",
                                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = semantic.activeGreenContainer,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = "Club: ${state.selectedGymName.ifBlank { AppConfig.DEFAULT_CLUB_BRAND_NAME }}",
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                color = semantic.activeGreen
-                                            )
-                                            Text(
-                                                text = "Verified member setup ready to save.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }

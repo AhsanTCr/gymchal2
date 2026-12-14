@@ -40,11 +40,10 @@ object DeveloperControlStore {
 
     private const val PREFS_NAME = "gymchal_remote_ctrl_v1"
     private const val KEY_CACHED_JSON = "cached_config_json"
-    private const val KEY_NEXT_ALTERNATE_KIND = "next_alternate_popup"
-    private const val KEY_DONATE_LAST_SHOWN = "donate_last_shown_ms"
-    private const val KEY_DONATE_COUNT_PREFIX = "donate_count_v"
-    private const val KEY_TELLUS_LAST_SHOWN = "tellus_last_shown_ms"
-    private const val KEY_TELLUS_COUNT_PREFIX = "tellus_count_v"
+    private const val KEY_LAST_POPUP_ID = "last_popup_id"
+    private const val KEY_POPUP_LAST_SHOWN_PREFIX = "popup_last_shown_"
+    private const val KEY_POPUP_COUNT_PREFIX = "popup_count_"
+    private const val KEY_LAST_BROADCAST_ID = "last_delivered_broadcast_id"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -114,7 +113,7 @@ object DeveloperControlStore {
             it.copy(
                 isSyncConnected = false,
                 popupShownThisSession = false,
-                activeTimedPopup = null
+                activeTimedPopupId = null
             )
         }
     }
@@ -208,9 +207,6 @@ object DeveloperControlStore {
         }
     }
 
-    /**
-     * Live Club Lounge feed inside Developer Studio so the owner can inspect & delete messages.
-     */
     fun observeClubLoungeForStudio(context: Context, limit: Long = 50L): Flow<List<ClubChatMessageDoc>> {
         val appContext = context.applicationContext
         val firestore = safeFirebaseFirestore(appContext) ?: return flowOf(emptyList())
@@ -225,9 +221,6 @@ object DeveloperControlStore {
             .catch { emit(emptyList()) }
     }
 
-    /**
-     * Club directory inside Developer Studio so the owner can search & globally block/unblock chatters.
-     */
     fun observeClubMembersForStudio(context: Context): Flow<List<LeaderboardStatDoc>> {
         val appContext = context.applicationContext
         val firestore = safeFirebaseFirestore(appContext) ?: return flowOf(emptyList())
@@ -308,7 +301,6 @@ object DeveloperControlStore {
                     }
                     batch.commit().await()
                 }
-                // Clear pinned banner if present
                 runCatching {
                     firestore.collection(DatabaseConfig.Collections.CLUB_ROOM_META)
                         .document("lounge")
@@ -324,119 +316,94 @@ object DeveloperControlStore {
         }
     }
 
-    fun triggerTestPopup(kind: ActivePopupKind) {
-        _state.update { it.copy(activeTimedPopup = kind) }
+    fun triggerTestPopup(popupId: String) {
+        _state.update { it.copy(activeTimedPopupId = popupId) }
     }
 
     fun dismissActiveTimedPopup() {
-        _state.update { it.copy(activeTimedPopup = null) }
+        _state.update { it.copy(activeTimedPopupId = null) }
     }
 
-    fun evaluateAndSelectPopupKind(context: Context): ActivePopupKind? {
+    fun evaluateAndSelectPopup(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis()
+    ): SinglePopupConfig? {
         val currentState = _state.value
-        if (currentState.popupShownThisSession || currentState.activeTimedPopup != null) return null
+        if (currentState.popupShownThisSession || currentState.activeTimedPopupId != null) return null
         val cfg = currentState.effectiveConfig
-        if (!cfg.featurePopupsEnabled || cfg.popupMode == PopupDisplayMode.OFF) return null
-        if (cfg.isOverlayActiveNow()) return null
+        if (!cfg.featurePopupsEnabled || cfg.isFullLockActiveNow(nowMs)) return null
 
         val prefs = prefs(context)
-        val now = System.currentTimeMillis()
-        val donateEligible = isSingleEligible(
-            prefs = prefs,
-            cfg = cfg.donatePopup,
-            lastShownKey = KEY_DONATE_LAST_SHOWN,
-            countPrefix = KEY_DONATE_COUNT_PREFIX,
-            nowMs = now
-        )
-        val tellUsEligible = isSingleEligible(
-            prefs = prefs,
-            cfg = cfg.tellUsPopup,
-            lastShownKey = KEY_TELLUS_LAST_SHOWN,
-            countPrefix = KEY_TELLUS_COUNT_PREFIX,
-            nowMs = now
-        )
+        val eligible = cfg.allPopups().filter { isSingleEligible(prefs, it, nowMs) }
+        if (eligible.isEmpty()) return null
 
-        return when (cfg.popupMode) {
-            PopupDisplayMode.OFF -> null
-            PopupDisplayMode.DONATE_ONLY -> if (donateEligible) ActivePopupKind.DONATE else null
-            PopupDisplayMode.TELL_US_ONLY -> if (tellUsEligible) ActivePopupKind.TELL_US else null
-            PopupDisplayMode.ALTERNATE -> {
-                val lastWasDonate = prefs.getString(KEY_NEXT_ALTERNATE_KIND, ActivePopupKind.DONATE.name) ==
-                    ActivePopupKind.TELL_US.name
-                if (lastWasDonate) {
-                    when {
-                        tellUsEligible -> ActivePopupKind.TELL_US
-                        donateEligible -> ActivePopupKind.DONATE
-                        else -> null
-                    }
-                } else {
-                    when {
-                        donateEligible -> ActivePopupKind.DONATE
-                        tellUsEligible -> ActivePopupKind.TELL_US
-                        else -> null
-                    }
-                }
-            }
+        val lastId = prefs.getString(KEY_LAST_POPUP_ID, null)
+        if (lastId == null || eligible.size == 1) return eligible.first()
+        val lastIdx = eligible.indexOfFirst { it.id == lastId }
+        return if (lastIdx >= 0) {
+            eligible[(lastIdx + 1) % eligible.size]
+        } else {
+            eligible.first()
         }
     }
 
-    fun delaySecondsForKind(kind: ActivePopupKind): Int {
-        val cfg = _state.value.effectiveConfig
-        return when (kind) {
-            ActivePopupKind.DONATE -> cfg.donatePopup.delaySeconds
-            ActivePopupKind.TELL_US -> cfg.tellUsPopup.delaySeconds
-        }
-    }
-
-    fun showTimedPopupAndRecord(context: Context, kind: ActivePopupKind) {
+    fun showTimedPopupAndRecord(
+        context: Context,
+        popupId: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
         val currentState = _state.value
         val cfg = currentState.effectiveConfig
-        if (!cfg.featurePopupsEnabled || cfg.popupMode == PopupDisplayMode.OFF) return
-        if (cfg.isOverlayActiveNow()) return
+        val popup = cfg.findPopupById(popupId) ?: return
+        if (!cfg.featurePopupsEnabled || cfg.isFullLockActiveNow(nowMs)) return
 
         val prefs = prefs(context)
-        val now = System.currentTimeMillis()
-        when (kind) {
-            ActivePopupKind.DONATE -> {
-                val countKey = "$KEY_DONATE_COUNT_PREFIX${cfg.donatePopup.campaignVersion}"
-                val prev = prefs.getInt(countKey, 0)
-                prefs.edit()
-                    .putLong(KEY_DONATE_LAST_SHOWN, now)
-                    .putInt(countKey, prev + 1)
-                    .putString(KEY_NEXT_ALTERNATE_KIND, ActivePopupKind.TELL_US.name)
-                    .apply()
-            }
-            ActivePopupKind.TELL_US -> {
-                val countKey = "$KEY_TELLUS_COUNT_PREFIX${cfg.tellUsPopup.campaignVersion}"
-                val prev = prefs.getInt(countKey, 0)
-                prefs.edit()
-                    .putLong(KEY_TELLUS_LAST_SHOWN, now)
-                    .putInt(countKey, prev + 1)
-                    .putString(KEY_NEXT_ALTERNATE_KIND, ActivePopupKind.DONATE.name)
-                    .apply()
-            }
-        }
+        val countKey = "$KEY_POPUP_COUNT_PREFIX${popup.id}_v${popup.campaignVersion}"
+        val prev = prefs.getInt(countKey, 0)
+        prefs.edit()
+            .putLong("$KEY_POPUP_LAST_SHOWN_PREFIX${popup.id}", nowMs)
+            .putInt(countKey, prev + 1)
+            .putString(KEY_LAST_POPUP_ID, popup.id)
+            .apply()
+
         _state.update {
             it.copy(
-                activeTimedPopup = kind,
+                activeTimedPopupId = popup.id,
                 popupShownThisSession = true
             )
         }
     }
 
-    fun resetPopupCooldowns(context: Context) {
+    fun resetPopupCooldowns(context: Context, popupId: String? = null) {
         val prefs = prefs(context)
         val editor = prefs.edit()
-            .remove(KEY_DONATE_LAST_SHOWN)
-            .remove(KEY_TELLUS_LAST_SHOWN)
-            .remove(KEY_NEXT_ALTERNATE_KIND)
-        prefs.all.keys.forEach { key ->
-            if (key.startsWith(KEY_DONATE_COUNT_PREFIX) || key.startsWith(KEY_TELLUS_COUNT_PREFIX)) {
-                editor.remove(key)
+        if (popupId == null) {
+            editor.remove(KEY_LAST_POPUP_ID)
+            prefs.all.keys.forEach { key ->
+                if (key.startsWith(KEY_POPUP_LAST_SHOWN_PREFIX) || key.startsWith(KEY_POPUP_COUNT_PREFIX)) {
+                    editor.remove(key)
+                }
+            }
+        } else {
+            editor.remove("$KEY_POPUP_LAST_SHOWN_PREFIX$popupId")
+            prefs.all.keys.forEach { key ->
+                if (key.startsWith("$KEY_POPUP_COUNT_PREFIX${popupId}_")) {
+                    editor.remove(key)
+                }
             }
         }
         editor.apply()
         _state.update { it.copy(popupShownThisSession = false) }
+    }
+
+    fun hasDeliveredBroadcast(context: Context, broadcastId: String): Boolean {
+        if (broadcastId.isBlank()) return true
+        return prefs(context).getString(KEY_LAST_BROADCAST_ID, null) == broadcastId
+    }
+
+    fun markBroadcastDelivered(context: Context, broadcastId: String) {
+        if (broadcastId.isBlank()) return
+        prefs(context).edit().putString(KEY_LAST_BROADCAST_ID, broadcastId).apply()
     }
 
     fun exportConfigToJson(config: RemoteControlConfig): String =
@@ -450,14 +417,12 @@ object DeveloperControlStore {
     private fun isSingleEligible(
         prefs: SharedPreferences,
         cfg: SinglePopupConfig,
-        lastShownKey: String,
-        countPrefix: String,
         nowMs: Long
     ): Boolean {
-        if (!cfg.enabled) return false
-        val count = prefs.getInt("$countPrefix${cfg.campaignVersion}", 0)
+        if (!cfg.isScheduleActive(nowMs)) return false
+        val count = prefs.getInt("$KEY_POPUP_COUNT_PREFIX${cfg.id}_v${cfg.campaignVersion}", 0)
         if (cfg.maxImpressions in 1..count) return false
-        val lastShown = prefs.getLong(lastShownKey, 0L)
+        val lastShown = prefs.getLong("$KEY_POPUP_LAST_SHOWN_PREFIX${cfg.id}", 0L)
         if (lastShown > 0L && cfg.cooldownHours > 0) {
             val cooldownMs = cfg.cooldownHours.toLong() * 3_600_000L
             if (nowMs - lastShown < cooldownMs) return false
@@ -492,19 +457,28 @@ object DeveloperControlStore {
         }.getOrNull()
     }
 
+    private fun mapToJsonValue(value: Any?): Any? = when (value) {
+        is Map<*, *> -> JSONObject().apply {
+            value.forEach { (k, v) -> if (k != null) put(k.toString(), mapToJsonValue(v) ?: JSONObject.NULL) }
+        }
+        is Iterable<*> -> JSONArray().apply {
+            value.forEach { put(mapToJsonValue(it) ?: JSONObject.NULL) }
+        }
+        else -> value
+    }
+
     private fun toJsonObject(config: RemoteControlConfig): JSONObject = JSONObject().apply {
         put("forceUpdateEnabled", config.forceUpdateEnabled)
         put("minRequiredVersion", config.minRequiredVersion)
         put("updateForceMessage", config.updateForceMessage)
-        put("overlayMode", config.overlayMode.name)
-        put("overlayTitle", config.overlayTitle)
-        put("overlayMessage", config.overlayMessage)
-        put("overlayButtonLabel", config.overlayButtonLabel)
-        put("overlayScheduleStartMs", config.overlayScheduleStartMs)
-        put("overlayScheduleEndMs", config.overlayScheduleEndMs)
-        put("showWhatsAppOnLock", config.showWhatsAppOnLock)
+        put("fullLockConfig", mapToJsonValue(config.fullLockConfig.toMap()))
+        put("blurredConstructionConfig", mapToJsonValue(config.blurredConstructionConfig.toMap()))
+        put("blurredConstructionScreens", JSONArray(config.blurredConstructionScreens))
         put("tickerEnabled", config.tickerEnabled)
         put("tickerText", config.tickerText)
+        put("tickerScheduleStartMs", config.tickerScheduleStartMs)
+        put("tickerScheduleEndMs", config.tickerScheduleEndMs)
+        put("tickerAccentHex", config.tickerAccentHex)
         put("promoBannerEnabled", config.promoBannerEnabled)
         put("promoBannerTitle", config.promoBannerTitle)
         put("promoBannerSubtitle", config.promoBannerSubtitle)
@@ -512,31 +486,30 @@ object DeveloperControlStore {
         put("promoBannerActionUrl", config.promoBannerActionUrl)
         put("promoBannerPlacement", config.promoBannerPlacement)
         put("promoBannerAccentHex", config.promoBannerAccentHex)
+        put("promoBannerImageUrl", config.promoBannerImageUrl)
+        put("promoBannerScheduleStartMs", config.promoBannerScheduleStartMs)
+        put("promoBannerScheduleEndMs", config.promoBannerScheduleEndMs)
         put("homeHeroGreetingOverride", config.homeHeroGreetingOverride)
         put("homeHeroBadgeOverride", config.homeHeroBadgeOverride)
         put("homeHideWeeklyRhythm", config.homeHideWeeklyRhythm)
         put("homeHideClubSpotlight", config.homeHideClubSpotlight)
-        put("qrScreenSubtitleOverride", config.qrScreenSubtitleOverride)
-        put("membershipNoticeOverride", config.membershipNoticeOverride)
-        put("leaderboardHeaderOverride", config.leaderboardHeaderOverride)
-        put("nutritionTipOverride", config.nutritionTipOverride)
-        put("chatLoungeNoticeOverride", config.chatLoungeNoticeOverride)
-        put("profileNoticeOverride", config.profileNoticeOverride)
+        put("homeBannerOverride", mapToJsonValue(config.homeBannerOverride.toMap()))
+        put("leaderboardOverride", mapToJsonValue(config.leaderboardOverride.toMap()))
+        put("chatLoungeOverride", mapToJsonValue(config.chatLoungeOverride.toMap()))
+        put("nutritionOverride", mapToJsonValue(config.nutritionOverride.toMap()))
+        put("qrOverride", mapToJsonValue(config.qrOverride.toMap()))
+        put("membershipOverride", mapToJsonValue(config.membershipOverride.toMap()))
+        put("profileOverride", mapToJsonValue(config.profileOverride.toMap()))
         put("themeAccentPreset", config.themeAccentPreset)
         put("customAccentHex", config.customAccentHex)
-        put("popupMode", config.popupMode.name)
-        put("showJazzCashInPopup", config.showJazzCashInPopup)
-        put("showEasyPaisaInPopup", config.showEasyPaisaInPopup)
-        put("showUpiInPopup", config.showUpiInPopup)
-        put("showSupportLinkInPopup", config.showSupportLinkInPopup)
-        put("showWhatsAppInPopup", config.showWhatsAppInPopup)
-        put("donatePopup", JSONObject(config.donatePopup.toMap()))
-        put("tellUsPopup", JSONObject(config.tellUsPopup.toMap()))
+        put("featurePopupsEnabled", config.featurePopupsEnabled)
+        put("donatePopup", mapToJsonValue(config.donatePopup.toMap()))
+        put("tellUsPopup", mapToJsonValue(config.tellUsPopup.toMap()))
+        put("customPopups", mapToJsonValue(config.customPopups.map { it.toMap() }))
         put("featureChatEnabled", config.featureChatEnabled)
         put("featureQrCheckInEnabled", config.featureQrCheckInEnabled)
         put("featureLeaderboardEnabled", config.featureLeaderboardEnabled)
         put("featureNutritionEnabled", config.featureNutritionEnabled)
-        put("featurePopupsEnabled", config.featurePopupsEnabled)
         put("featureUpdatesEnabled", config.featureUpdatesEnabled)
         put("creatorName", config.creatorName)
         put("creatorHandle", config.creatorHandle)
@@ -554,9 +527,11 @@ object DeveloperControlStore {
         put("qrRefreshSeconds", config.qrRefreshSeconds)
         put("allowOfflineGuestMode", config.allowOfflineGuestMode)
         put("aiAssistantEnabled", config.aiAssistantEnabled)
+        put("aiPausedTitle", config.aiPausedTitle)
+        put("aiPausedMessage", config.aiPausedMessage)
         put("defaultAiProvider", config.resolvedDefaultAiProvider())
         put("allowMemberAiSwitch", config.allowMemberAiSwitch)
-        put("aiAssistantName", config.aiAssistantName)
+        put("aiAssistantName", config.sanitizedAiName())
         put("aiWelcomeMessage", config.aiWelcomeMessage)
         put("creatorAiKnowledge", config.creatorAiKnowledge)
         put("aiSystemPromptOverride", config.aiSystemPromptOverride)
@@ -569,25 +544,28 @@ object DeveloperControlStore {
         put("blockedChatUserIds", JSONArray(config.blockedChatUserIds))
         put("clubChatReadOnlyMode", config.clubChatReadOnlyMode)
         put("clubChatPinnedNotice", config.clubChatPinnedNotice)
+        put("broadcastId", config.broadcastId)
         put("broadcastNotificationTitle", config.broadcastNotificationTitle)
         put("broadcastNotificationBody", config.broadcastNotificationBody)
+        put("broadcastScheduleMs", config.broadcastScheduleMs)
+        put("broadcastChannelType", config.broadcastChannelType)
+        put("broadcastSoundEnabled", config.broadcastSoundEnabled)
         put("updatedByEmail", config.updatedByEmail)
         put("updatedAtMs", config.updatedAtMs)
+    }
+
+    private fun jsonToValue(v: Any?): Any? = when (v) {
+        is JSONObject -> jsonToMap(v)
+        is JSONArray -> List(v.length()) { idx -> jsonToValue(v.opt(idx)) }
+        JSONObject.NULL -> null
+        else -> v
     }
 
     private fun jsonToMap(obj: JSONObject): Map<String, Any?> = buildMap {
         val keys = obj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            val v = obj.opt(k)
-            put(
-                k,
-                when (v) {
-                    is JSONObject -> jsonToMap(v)
-                    is JSONArray -> List(v.length()) { idx -> v.opt(idx) }
-                    else -> v
-                }
-            )
+            put(k, jsonToValue(obj.opt(k)))
         }
     }
 }

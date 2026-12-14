@@ -63,6 +63,7 @@ import com.example.R
 import com.example.remote.BannerPlacement
 import com.example.remote.RemoteControlConfig
 import com.example.remote.RemoteCustomPromoBannerCard
+import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
@@ -274,6 +275,19 @@ fun ChatsHubScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (remoteConfig.chatLoungeOverride.resolvedText().isNotBlank() ||
+                        remoteConfig.chatLoungeOverride.resolvedImageUrl().isNotBlank()
+                    ) {
+                        item(key = "remote_chat_lounge_override") {
+                            ScreenOverrideBanner(
+                                override = remoteConfig.chatLoungeOverride,
+                                title = "Lounge Notice",
+                                accentColor = semantic.infoCyan,
+                                containerColor = semantic.infoCyanContainer
+                            )
+                        }
+                    }
+
                     if (remoteConfig.shouldShowPromoBannerFor(BannerPlacement.CHAT)) {
                         item(key = "remote_chat_promo_banner") {
                             RemoteCustomPromoBannerCard(config = remoteConfig)

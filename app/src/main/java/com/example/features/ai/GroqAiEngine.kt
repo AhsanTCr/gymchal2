@@ -173,15 +173,15 @@ class GroqAiEngine {
             JSONObject(rawBody).optJSONObject("error")?.optString("message").orEmpty()
         }.getOrDefault("")
         return when (code) {
-            401, 403 -> "Groq authentication failed (HTTP $code). Check your Groq API key in Secrets or Studio."
-            429 -> "Groq rate limit reached (HTTP 429). Try switching to Gemini and retry."
-            in 500..599 -> "Groq service is temporarily busy (HTTP $code). Try switching to Gemini."
-            else -> apiMessage.ifBlank { "Groq request failed (HTTP $code)." }
+            401, 403 -> "GPT Astra 6.3 authentication failed (HTTP $code). Check GROQ_API_KEY in build secrets or Developer Studio."
+            429 -> "GPT Astra 6.3 rate limit reached (HTTP 429). Try switching to Sonnet 5.5 and retry."
+            in 500..599 -> "GPT Astra 6.3 is temporarily busy (HTTP $code). Try switching to Sonnet 5.5."
+            else -> apiMessage.ifBlank { "GPT Astra 6.3 request failed (HTTP $code)." }
         }
     }
 
     fun toFriendlyErrorMessage(error: Throwable): String {
         val raw = error.localizedMessage.orEmpty()
-        return raw.ifBlank { "Groq could not complete this reply. Try switching to Gemini." }
+        return raw.ifBlank { "GPT Astra 6.3 could not complete this reply. Try switching to Sonnet 5.5." }
     }
 }

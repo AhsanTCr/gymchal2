@@ -150,6 +150,32 @@ jobs:
             fi
           fi
 
+      - name: Configure Build Secrets (.env)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CLEAN_GROQ_KEY=$(printf '%s' "${GROQ_API_KEY:-}" | tr -d '\r\n' | xargs || true)
+          {
+            echo "GITHUB_REPOSITORY=${GITHUB_REPOSITORY:-AhsanTCr/GymChal}"
+            if [ -n "$CLEAN_GROQ_KEY" ]; then
+              echo "GROQ_API_KEY=$CLEAN_GROQ_KEY"
+            else
+              echo "GROQ_API_KEY=GROQ_API_KEY_PLACEHOLDER"
+            fi
+          } > .env
+          if [ -n "$CLEAN_GROQ_KEY" ]; then
+            echo "Configured .env with GROQ_API_KEY from repository secrets (length=${#CLEAN_GROQ_KEY})."
+          else
+            if [ "${GITHUB_EVENT_NAME:-}" != "pull_request" ]; then
+              echo "::warning::secrets.GROQ_API_KEY is empty. GPT Astra 6.3 will prompt for a key until GROQ_API_KEY is saved as a GitHub Repository Secret."
+            else
+              echo "::warning::secrets.GROQ_API_KEY is unavailable on pull_request."
+            fi
+          fi
+
       - name: Configure Release Signing and Verify Firebase SHA-1
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}

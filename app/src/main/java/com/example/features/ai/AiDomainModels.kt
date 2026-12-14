@@ -8,8 +8,8 @@ enum class AiProvider(
     val displayName: String,
     val badgeLabel: String
 ) {
-    GEMINI("Gemini", "Firebase AI"),
-    GROQ("Groq", "Groq Cloud");
+    GEMINI("Sonnet 5.5", "Cloud Core"),
+    GROQ("GPT Astra 6.3", "Astra Engine");
 
     fun opposite(): AiProvider = if (this == GEMINI) GROQ else GEMINI
 
@@ -92,7 +92,7 @@ fun sanitizeGroqKey(raw: String?): String? {
 
 fun buildCreatorSystemPrompt(config: RemoteControlConfig): String = buildString {
     val clubName = config.clubDisplayNameOverride.ifBlank { AppConfig.DEFAULT_CLUB_BRAND_NAME }
-    appendLine("Identity & Role: You are \"${config.aiAssistantName.ifBlank { "GymChal AI" }}\", the official AI assistant for ${config.creatorName} (${config.creatorHandle}) and $clubName in the GymChal Android app.")
+    appendLine("Identity & Role: You are \"${config.aiAssistantName.ifBlank { "Creator Assistant" }}\", the official AI assistant for ${config.creatorName} (${config.creatorHandle}) and $clubName in the GymChal Android app.")
     if (config.aiSystemPromptOverride.isNotBlank()) {
         appendLine("Persona Directive: ${config.aiSystemPromptOverride.trim()}")
     }

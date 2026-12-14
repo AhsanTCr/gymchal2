@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -19,13 +21,14 @@ import com.example.R
 /**
  * Real Android system notification engine for GymChal chat push alerts
  * (WhatsApp-style MessagingStyle conversation threading + deep-link extras),
- * training/protein reminders, and membership notices.
+ * training/protein reminders, club notices, and high-priority sound broadcasts.
  */
 object NotificationHelper {
 
     const val CHANNEL_CHAT = "gymchal_chat"
     const val CHANNEL_REMINDERS = "gymchal_reminders"
     const val CHANNEL_CLUB = "gymchal_club"
+    const val CHANNEL_BROADCAST_SOUND = "gymchal_broadcast_sound_v1"
 
     const val EXTRA_CHAT_ROOM_ID = "extra_chat_room_id"
     const val EXTRA_CHAT_PARTNER_UID = "extra_chat_partner_uid"
@@ -72,7 +75,24 @@ object NotificationHelper {
             description = "Membership renewal alerts and gym announcements"
         }
 
-        manager.createNotificationChannels(listOf(chatChannel, remindersChannel, clubChannel))
+        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val broadcastSoundChannel = NotificationChannel(
+            CHANNEL_BROADCAST_SOUND,
+            "Club Priority Broadcasts",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Scheduled announcements and high-priority sound alerts"
+            setSound(soundUri, audioAttributes)
+            enableVibration(true)
+        }
+
+        manager.createNotificationChannels(
+            listOf(chatChannel, remindersChannel, clubChannel, broadcastSoundChannel)
+        )
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -96,7 +116,8 @@ object NotificationHelper {
         notificationId: Int,
         title: String,
         body: String,
-        priority: Int = NotificationCompat.PRIORITY_DEFAULT
+        priority: Int = NotificationCompat.PRIORITY_DEFAULT,
+        playSound: Boolean = false
     ): Boolean {
         val appContext = context.applicationContext
         ensureChannels(appContext)
@@ -112,14 +133,19 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val builder = NotificationCompat.Builder(appContext, channelId)
+        val resolvedChannel = if (playSound && channelId != CHANNEL_CHAT) CHANNEL_BROADCAST_SOUND else channelId
+        val builder = NotificationCompat.Builder(appContext, resolvedChannel)
             .setSmallIcon(R.drawable.ic_dumbbell_pulse)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(priority)
+            .setPriority(if (playSound) NotificationCompat.PRIORITY_HIGH else priority)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
+
+        if (playSound) {
+            builder.setDefaults(NotificationCompat.DEFAULT_ALL)
+        }
 
         return runCatching {
             NotificationManagerCompat.from(appContext).notify(notificationId, builder.build())
@@ -251,4 +277,3 @@ object NotificationHelper {
         )
     }
 }
-

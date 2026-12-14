@@ -7,15 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -44,8 +41,8 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -180,8 +177,8 @@ private enum class StudioSectionTab(
     POPUPS("Popups", "Popups & Timers", Icons.Rounded.Campaign),
     CHAT_MOD("Chat Mod", "Chat Moderation", Icons.Rounded.Forum),
     BRANDING("Branding", "Branding & Club", Icons.Rounded.Palette),
-    BUSINESS("Business", "Business & QR Rules", Icons.Rounded.BusinessCenter),
-    FEATURES("AI & App", "Feature Toggles & AI", Icons.Rounded.Tune),
+    CLUB_OPS("Club Ops", "Club & Operations", Icons.Rounded.BusinessCenter),
+    AI_STUDIO("AI Studio", "AI Studio & Paused Screen", Icons.Rounded.SmartToy),
     BROADCAST("Broadcast", "Broadcast Push", Icons.Rounded.NotificationsActive),
     UPDATES_JSON("Updates", "Updates & JSON Sync", Icons.Rounded.SystemUpdate)
 }
@@ -257,7 +254,6 @@ fun HiddenDeveloperStudioModal(
 
                 val workspaceScaffold: @Composable (onToggleSidebar: () -> Unit) -> Unit = { onToggleSidebar ->
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Studio Header Bar
                         StudioTopHeaderBar(
                             activeTitle = activeTab.fullTitle,
                             studioState = studioState,
@@ -315,7 +311,6 @@ fun HiddenDeveloperStudioModal(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        // Workspace Body + Optional Compact Rail
                         Row(
                             modifier = Modifier
                                 .weight(1f)
@@ -342,12 +337,6 @@ fun HiddenDeveloperStudioModal(
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                StudioSummaryAndPresetsCard(
-                                    draft = draft,
-                                    studioState = studioState,
-                                    onApplyDraft = { draft = it }
-                                )
-
                                 when (activeTab) {
                                     StudioSectionTab.ANALYTICS -> StudioAnalyticsPane(
                                         context = context,
@@ -387,18 +376,25 @@ fun HiddenDeveloperStudioModal(
                                         draft = draft,
                                         onUpdateDraft = { draft = it }
                                     )
-                                    StudioSectionTab.BUSINESS -> StudioBusinessPane(
+                                    StudioSectionTab.CLUB_OPS -> StudioClubOperationsPane(
                                         draft = draft,
                                         onUpdateDraft = { draft = it }
                                     )
-                                    StudioSectionTab.FEATURES -> StudioFeaturesAndAiPane(
+                                    StudioSectionTab.AI_STUDIO -> StudioAiPane(
                                         draft = draft,
                                         onUpdateDraft = { draft = it }
                                     )
                                     StudioSectionTab.BROADCAST -> StudioBroadcastPane(
                                         context = context,
                                         draft = draft,
-                                        onUpdateDraft = { draft = it }
+                                        onUpdateDraft = { draft = it },
+                                        onPublishImmediate = { updated ->
+                                            isInternetOnline = NetworkConnectivityHelper.isConnectedToInternet(context)
+                                            DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
+                                                localActionFeedback = msg
+                                            }
+                                        },
+                                        onFeedback = { localActionFeedback = it }
                                     )
                                     StudioSectionTab.UPDATES_JSON -> StudioUpdatesAndJsonPane(
                                         context = context,
@@ -440,7 +436,6 @@ fun HiddenDeveloperStudioModal(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        // Sticky Bottom Action Bar
                         StudioBottomPublishBar(
                             studioState = studioState,
                             isCloudPublishAuthorized = isCloudPublishAuthorized,
@@ -694,111 +689,6 @@ private fun StudioTopHeaderBar(
                 .testTag("dev_studio_close_button")
         ) {
             Icon(Icons.Rounded.Close, contentDescription = "Close studio")
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StudioSummaryAndPresetsCard(
-    draft: RemoteControlConfig,
-    studioState: DeveloperStudioState,
-    onApplyDraft: (RemoteControlConfig) -> Unit
-) {
-    val semantic = LocalGymSemanticColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Overlay: ${draft.overlayMode.name}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Popups: ${draft.popupMode.name} • Blocked: ${draft.blockedChatUserIds.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = if (studioState.isPreviewingLocally) "Local Preview" else "Cloud Synced",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (studioState.isPreviewingLocally) semantic.warningAmber else semantic.activeGreen
-                    )
-                    Text(
-                        text = if (draft.clubChatReadOnlyMode) "Lounge: Read-Only" else "Lounge: Open",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    onApplyDraft(
-                        draft.copy(
-                            overlayMode = RemoteOverlayMode.NONE,
-                            popupMode = PopupDisplayMode.ALTERNATE,
-                            tickerEnabled = false
-                        )
-                    )
-                },
-                modifier = Modifier.heightIn(min = 36.dp)
-            ) {
-                Text("Preset: Normal", style = MaterialTheme.typography.labelSmall)
-            }
-            OutlinedButton(
-                onClick = {
-                    onApplyDraft(
-                        draft.copy(
-                            overlayMode = RemoteOverlayMode.CONSTRUCTION_BLUR,
-                            overlayTitle = "Scheduled Maintenance",
-                            overlayMessage = "Upgrading servers and database. Back shortly!",
-                            showWhatsAppOnLock = true
-                        )
-                    )
-                },
-                modifier = Modifier.heightIn(min = 36.dp)
-            ) {
-                Text("Preset: Maintenance", style = MaterialTheme.typography.labelSmall)
-            }
-            OutlinedButton(
-                onClick = {
-                    onApplyDraft(
-                        draft.copy(
-                            popupMode = PopupDisplayMode.ALTERNATE,
-                            tickerEnabled = true,
-                            tickerText = "GymChal Championship & Monthly Perks Are Live!",
-                            promoBannerEnabled = true,
-                            promoBannerTitle = "Championship Challenge Live",
-                            promoBannerSubtitle = "Check in daily to climb the Streak Leaderboard.",
-                            promoBannerCtaLabel = "Contact Support"
-                        )
-                    )
-                },
-                modifier = Modifier.heightIn(min = 36.dp)
-            ) {
-                Text("Preset: Promo Event", style = MaterialTheme.typography.labelSmall)
-            }
         }
     }
 }

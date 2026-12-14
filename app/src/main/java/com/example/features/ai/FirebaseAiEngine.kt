@@ -174,15 +174,16 @@ class FirebaseAiEngine {
     fun toFriendlyErrorMessage(error: Throwable): String {
         val raw = error.localizedMessage.orEmpty()
         val lower = raw.lowercase()
+        val diag = com.example.services.lastAppCheckInitDiagnostic
         return when {
             error is TimeoutCancellationException ->
-                "Gemini took too long to respond. You can switch to Groq and retry."
+                "Sonnet 5.5 took too long to respond. You can switch to GPT Astra 6.3 and retry."
             "app check" in lower || "403" in lower ->
-                "Gemini App Check attestation failed (HTTP 403). Try switching to Groq."
+                "Sonnet 5.5 attestation failed (403 • $diag). Please switch to GPT Astra 6.3 or retry shortly."
             "quota" in lower || "429" in lower || error is QuotaExceededException ->
-                "Gemini rate limit or quota reached right now. Switch to Groq and retry."
+                "Sonnet 5.5 rate limit reached right now. Switch to GPT Astra 6.3 and retry."
             raw.isNotBlank() -> raw
-            else -> "Gemini could not complete this reply."
+            else -> "Sonnet 5.5 could not complete this reply."
         }
     }
 }
