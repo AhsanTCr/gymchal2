@@ -127,7 +127,6 @@ data class RemoteControlConfig(
     val monthlyFeeAmount: Int = 3000,
     val membershipGraceDays: Int = 3,
     val qrRefreshSeconds: Int = 15,
-    val allowOfflineGuestMode: Boolean = true,
 
     // Creator AI Assistant & AI Paused Screen
     val aiAssistantEnabled: Boolean = true,
@@ -280,7 +279,6 @@ data class RemoteControlConfig(
         put("monthlyFeeAmount", monthlyFeeAmount.coerceIn(0, 100000))
         put("membershipGraceDays", membershipGraceDays.coerceIn(0, 30))
         put("qrRefreshSeconds", qrRefreshSeconds.coerceIn(5, 120))
-        put("allowOfflineGuestMode", allowOfflineGuestMode)
         put("aiAssistantEnabled", aiAssistantEnabled)
         put("aiPausedTitle", aiPausedTitle.trim().ifBlank { "AI Assistant Paused" })
         put("aiPausedMessage", aiPausedMessage.trim())
@@ -295,7 +293,7 @@ data class RemoteControlConfig(
         put("dailyAiMessageLimit", dailyAiMessageLimit.coerceIn(1, 500))
         put("aiRateLimitSeconds", aiRateLimitSeconds.coerceIn(1, 60))
         put("aiMaxReplyTokens", aiMaxReplyTokens.coerceIn(100, 4096))
-        put("maxChatEditMinutes", maxChatEditMinutes.coerceIn(1, 1440))
+        put("maxChatEditMinutes", maxChatEditMinutes.coerceIn(1, 120))
         put("blockedChatUserIds", blockedChatUserIds.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(200))
         put("clubChatReadOnlyMode", clubChatReadOnlyMode)
         put("clubChatPinnedNotice", clubChatPinnedNotice.trim())
@@ -498,8 +496,7 @@ data class RemoteControlConfig(
                 supportLink = (map["supportLink"] as? String).orEmpty(),
                 monthlyFeeAmount = (map["monthlyFeeAmount"] as? Number)?.toInt() ?: defaults.monthlyFeeAmount,
                 membershipGraceDays = (map["membershipGraceDays"] as? Number)?.toInt() ?: defaults.membershipGraceDays,
-                qrRefreshSeconds = (map["qrRefreshSeconds"] as? Number)?.toInt() ?: defaults.qrRefreshSeconds,
-                allowOfflineGuestMode = (map["allowOfflineGuestMode"] as? Boolean) ?: defaults.allowOfflineGuestMode,
+                qrRefreshSeconds = (map["qrRefreshSeconds"] as? Number)?.toInt()?.coerceIn(5, 120) ?: defaults.qrRefreshSeconds,
                 aiAssistantEnabled = (map["aiAssistantEnabled"] as? Boolean) ?: defaults.aiAssistantEnabled,
                 aiPausedTitle = (map["aiPausedTitle"] as? String)?.takeIf { it.isNotBlank() }
                     ?: defaults.aiPausedTitle,
@@ -523,7 +520,8 @@ data class RemoteControlConfig(
                     ?: defaults.aiRateLimitSeconds,
                 aiMaxReplyTokens = (map["aiMaxReplyTokens"] as? Number)?.toInt()?.coerceIn(100, 4096)
                     ?: defaults.aiMaxReplyTokens,
-                maxChatEditMinutes = (map["maxChatEditMinutes"] as? Number)?.toInt() ?: defaults.maxChatEditMinutes,
+                maxChatEditMinutes = (map["maxChatEditMinutes"] as? Number)?.toInt()?.coerceIn(1, 120)
+                    ?: defaults.maxChatEditMinutes,
                 blockedChatUserIds = parsedBlockedChatIds,
                 clubChatReadOnlyMode = (map["clubChatReadOnlyMode"] as? Boolean) ?: false,
                 clubChatPinnedNotice = (map["clubChatPinnedNotice"] as? String).orEmpty(),

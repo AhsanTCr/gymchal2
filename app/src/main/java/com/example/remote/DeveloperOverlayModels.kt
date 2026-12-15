@@ -126,14 +126,13 @@ data class OverlayLayerConfig(
                 ?: default.links
             return OverlayLayerConfig(
                 enabled = (map["enabled"] as? Boolean) ?: default.enabled,
-                title = (map["title"] as? String)?.takeIf { it.isNotBlank() } ?: default.title,
-                message = (map["message"] as? String)?.takeIf { it.isNotBlank() } ?: default.message,
+                title = (map["title"] as? String) ?: default.title,
+                message = (map["message"] as? String) ?: default.message,
                 accentHex = (map["accentHex"] as? String)?.takeIf { it.isNotBlank() } ?: default.accentHex,
                 scheduleStartMs = (map["scheduleStartMs"] as? Number)?.toLong() ?: default.scheduleStartMs,
                 scheduleEndMs = (map["scheduleEndMs"] as? Number)?.toLong() ?: default.scheduleEndMs,
                 showWhatsAppButton = (map["showWhatsAppButton"] as? Boolean) ?: default.showWhatsAppButton,
-                whatsAppLabel = (map["whatsAppLabel"] as? String)?.takeIf { it.isNotBlank() }
-                    ?: default.whatsAppLabel,
+                whatsAppLabel = (map["whatsAppLabel"] as? String) ?: default.whatsAppLabel,
                 links = parsedLinks
             )
         }
@@ -275,8 +274,8 @@ data class SinglePopupConfig(
             return SinglePopupConfig(
                 id = (map["id"] as? String)?.takeIf { it.isNotBlank() } ?: default.id,
                 enabled = (map["enabled"] as? Boolean) ?: default.enabled,
-                title = (map["title"] as? String)?.takeIf { it.isNotBlank() } ?: default.title,
-                message = (map["message"] as? String)?.takeIf { it.isNotBlank() } ?: default.message,
+                title = (map["title"] as? String) ?: default.title,
+                message = (map["message"] as? String) ?: default.message,
                 primaryButtonLabel = (map["primaryButtonLabel"] as? String) ?: default.primaryButtonLabel,
                 primaryButtonUrl = (map["primaryButtonUrl"] as? String) ?: default.primaryButtonUrl,
                 secondaryButtonLabel = (map["secondaryButtonLabel"] as? String) ?: default.secondaryButtonLabel,

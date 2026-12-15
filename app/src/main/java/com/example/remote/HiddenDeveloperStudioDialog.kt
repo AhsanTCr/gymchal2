@@ -195,7 +195,7 @@ fun HiddenDeveloperStudioModal(
     val semantic = LocalGymSemanticColors.current
     val scope = rememberCoroutineScope()
 
-    var draft by remember(studioState.effectiveConfig) { mutableStateOf(studioState.effectiveConfig) }
+    var draft by remember { mutableStateOf(studioState.effectiveConfig) }
     var activeTab by remember { mutableStateOf(StudioSectionTab.ANALYTICS) }
     var isInternetOnline by remember { mutableStateOf(NetworkConnectivityHelper.isConnectedToInternet(context)) }
     var localActionFeedback by remember { mutableStateOf<String?>(null) }

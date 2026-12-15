@@ -49,6 +49,16 @@ service cloud.firestore {
              remoteConfigData().clubChatReadOnlyMode == true;
     }
 
+    function maxChatEditMinutes() {
+      return (remoteConfigExists() &&
+              ('maxChatEditMinutes' in remoteConfigData()) &&
+              remoteConfigData().maxChatEditMinutes is int &&
+              remoteConfigData().maxChatEditMinutes >= 1 &&
+              remoteConfigData().maxChatEditMinutes <= 120)
+        ? remoteConfigData().maxChatEditMinutes
+        : 10;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -679,7 +689,7 @@ service cloud.firestore {
                        incoming().expiresAt == existing().expiresAt && (
                          isCallerReactionOnlyMutation() ||
                          (existing().senderId == request.auth.uid &&
-                          request.time <= existing().createdAt + duration.value(10, 'm') &&
+                          request.time <= existing().createdAt + duration.value(maxChatEditMinutes(), 'm') &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAt']) &&
                           isValidTimestamp(incoming().editedAt))
                        );
@@ -765,7 +775,7 @@ service cloud.firestore {
                          incoming().expiresAt == existing().expiresAt && (
                            isCallerReactionOnlyMutation() ||
                            (existing().senderId == request.auth.uid &&
-                            request.time <= existing().createdAt + duration.value(10, 'm') &&
+                            request.time <= existing().createdAt + duration.value(maxChatEditMinutes(), 'm') &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAt']) &&
                             isValidTimestamp(incoming().editedAt))
                          );

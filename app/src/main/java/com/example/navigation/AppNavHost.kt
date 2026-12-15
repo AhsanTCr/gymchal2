@@ -1135,7 +1135,10 @@ private fun AuthenticatedMemberNavShell(
             updaterState = appUpdateState,
             isCloudPublishAuthorized = DeveloperControlStore.canPublishToGlobalCloud(context),
             signedInEmail = userEmail,
-            onDismiss = { showDeveloperStudio = false }
+            onDismiss = {
+                showDeveloperStudio = false
+                DeveloperControlStore.lockStudioSession()
+            }
         )
     }
 }

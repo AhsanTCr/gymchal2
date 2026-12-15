@@ -13,6 +13,7 @@ import com.example.models.PersonalStats
 import com.example.models.QrScanUiState
 import com.example.models.TodayAttendanceState
 import com.example.models.UserRole
+import com.example.remote.DeveloperControlStore
 import com.example.utils.QrAntiFraudVerifier
 import com.example.utils.QrVerificationResult
 import com.example.utils.StreakAndLeaderboardEngine
@@ -57,13 +58,21 @@ class QrAttendanceViewModel(
         }
     }
 
+    private val qrPolicyFlow = combine(
+        _gymConfig,
+        DeveloperControlStore.state
+    ) { gymConfig, studioState ->
+        val remoteQrSeconds = studioState.effectiveConfig.qrRefreshSeconds.toLong().coerceIn(5L, 120L)
+        gymConfig to remoteQrSeconds
+    }
+
     val uiState: StateFlow<QrAttendanceScreenState> = combine(
         repository.observeUserProfile(currentUserId),
         repository.observeAttendanceRecords(currentUserId),
         _scanState,
         _permissionDeniedOnce,
-        _gymConfig
-    ) { profileDoc, records, scanState, permDenied, gymConfig ->
+        qrPolicyFlow
+    ) { profileDoc, records, scanState, permDenied, (gymConfig, remoteQrSeconds) ->
         val cal = Calendar.getInstance()
         val todayKey = repository.todayDateKey(cal)
         val metrics = StreakAndLeaderboardEngine.computeAttendanceMetrics(records, cal)
@@ -112,7 +121,7 @@ class QrAttendanceViewModel(
             expectedEntranceCode = expectedCode,
             isQrEnabled = gymConfig?.isQrEnabled ?: true,
             allowStaticFallback = gymConfig?.allowStaticFallback ?: true,
-            rotationWindowSeconds = gymConfig?.rotationWindowSeconds ?: AppConfig.QR_ROTATION_WINDOW_SECONDS,
+            rotationWindowSeconds = remoteQrSeconds,
             todayStatus = if (checkedInToday) TodayAttendanceState.CHECKED_IN else TodayAttendanceState.NOT_CHECKED_IN,
             scanState = scanState,
             recentHistory = mappedHistory,
@@ -143,7 +152,7 @@ class QrAttendanceViewModel(
 
     fun scanLiveReceptionQr(context: Context) {
         val code = uiState.value.expectedEntranceCode
-        val windowSeconds = _gymConfig.value?.rotationWindowSeconds ?: AppConfig.QR_ROTATION_WINDOW_SECONDS
+        val windowSeconds = uiState.value.rotationWindowSeconds
         val livePayload = QrAntiFraudVerifier.generateRotatingEntrancePayload(
             entranceCode = code,
             windowSeconds = windowSeconds
@@ -198,7 +207,7 @@ class QrAttendanceViewModel(
             rawPayload = rawPayload,
             expectedEntranceCode = state.expectedEntranceCode,
             alreadyCheckedInToday = state.todayStatus == TodayAttendanceState.CHECKED_IN,
-            windowSeconds = gymConfig?.rotationWindowSeconds ?: AppConfig.QR_ROTATION_WINDOW_SECONDS,
+            windowSeconds = state.rotationWindowSeconds,
             memberLat = null,
             memberLng = null,
             gymLat = gymConfig?.gymLatitude,

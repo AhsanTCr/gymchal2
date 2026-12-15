@@ -227,7 +227,7 @@ class MemberChatViewModel(
         )
 
         val remoteCfg = ctx.remoteConfig
-        val maxEditMinutes = remoteCfg.maxChatEditMinutes.coerceIn(1, 1440)
+        val maxEditMinutes = remoteCfg.maxChatEditMinutes.coerceIn(1, 120)
         val signedInEmail = social.profile?.email?.takeIf { it.isNotBlank() }
             ?: appContext?.let { safeFirebaseAuth(it)?.currentUser?.email }.orEmpty()
         val isDeveloperOwner = signedInEmail.equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true)

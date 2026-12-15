@@ -326,9 +326,6 @@ internal fun StudioClubOperationsPane(
             valueSuffix = "s",
             onValueChange = { onUpdateDraft(draft.copy(qrRefreshSeconds = it)) }
         )
-        StudioSwitchRow("Allow Offline Cached Mode", draft.allowOfflineGuestMode) {
-            onUpdateDraft(draft.copy(allowOfflineGuestMode = it))
-        }
     }
 }
 

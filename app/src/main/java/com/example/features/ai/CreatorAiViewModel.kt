@@ -36,6 +36,7 @@ class CreatorAiViewModel(
     private val appContext = context.applicationContext
     private val quotaPrefs = AiQuotaPrefs(appContext, uid)
     private var activeJob: Job? = null
+    private var hasManualProviderSelection: Boolean = false
 
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<CreatorAiUiState> = _uiState.asStateFlow()
@@ -50,8 +51,11 @@ class CreatorAiViewModel(
                     dailyLimit = config.dailyAiMessageLimit,
                     isUnlimitedDevMode = studioState.isPinUnlockedSession
                 )
+                if (!config.allowMemberAiSwitch) {
+                    hasManualProviderSelection = false
+                }
                 _uiState.update { current ->
-                    val nextProvider = if (config.allowMemberAiSwitch) {
+                    val nextProvider = if (config.allowMemberAiSwitch && hasManualProviderSelection) {
                         current.selectedProvider
                     } else {
                         AiProvider.fromConfigKey(config.resolvedDefaultAiProvider())
@@ -90,6 +94,7 @@ class CreatorAiViewModel(
     fun selectProvider(provider: AiProvider) {
         val config = DeveloperControlStore.state.value.effectiveConfig
         if (!config.allowMemberAiSwitch) return
+        hasManualProviderSelection = true
         _uiState.update { it.copy(selectedProvider = provider, quotaNotice = null) }
     }
 

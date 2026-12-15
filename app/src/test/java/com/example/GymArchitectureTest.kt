@@ -16,6 +16,7 @@ import com.example.features.chat.ChatMessageUi
 import com.example.features.chat.ChatTimelineRow
 import com.example.navigation.AppRoutes
 import com.example.remote.BannerPlacement
+import com.example.remote.DeveloperControlStore
 import com.example.remote.OverlayLayerConfig
 import com.example.remote.OverlayLinkButton
 import com.example.remote.OverlayLinkType
@@ -887,5 +888,48 @@ class GymArchitectureTest {
             listOf("llama-3.3-70b-versatile", "openai/gpt-oss-20b", "qwen/qwen3-32b"),
             candidates
         )
+    }
+
+    @Test
+    fun `live sync preserves cleared popup overlay text and studio session relocks cleanly`() {
+        val clearedConfig = RemoteControlConfig(
+            fullLockConfig = OverlayLayerConfig(
+                enabled = true,
+                title = "",
+                message = ""
+            ),
+            donatePopup = SinglePopupConfig(
+                id = "donate",
+                enabled = true,
+                title = "",
+                message = "",
+                imageUrl = "https://example.com/poster.png"
+            ),
+            qrRefreshSeconds = 45,
+            maxChatEditMinutes = 60
+        )
+
+        val reparsed = RemoteControlConfig.fromMap(clearedConfig.toFirestoreMap("ahaan.pc.in@gmail.com"))
+        assertEquals("", reparsed.fullLockConfig.title)
+        assertEquals("", reparsed.fullLockConfig.message)
+        assertEquals("", reparsed.donatePopup.title)
+        assertEquals("", reparsed.donatePopup.message)
+        assertEquals(45, reparsed.qrRefreshSeconds)
+        assertEquals(60, reparsed.maxChatEditMinutes)
+
+        val clamped = RemoteControlConfig.fromMap(
+            mapOf(
+                "qrRefreshSeconds" to 999,
+                "maxChatEditMinutes" to 500
+            )
+        )
+        assertEquals(120, clamped.qrRefreshSeconds)
+        assertEquals(120, clamped.maxChatEditMinutes)
+
+        assertFalse(DeveloperControlStore.state.value.isPinUnlockedSession)
+        assertTrue(DeveloperControlStore.verifyPinAndUnlock(AppConfig.DEVELOPER_STUDIO_PIN))
+        assertTrue(DeveloperControlStore.state.value.isPinUnlockedSession)
+        DeveloperControlStore.lockStudioSession()
+        assertFalse(DeveloperControlStore.state.value.isPinUnlockedSession)
     }
 }

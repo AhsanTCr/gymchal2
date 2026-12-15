@@ -954,4 +954,120 @@ test("Popup telemetry & Developer Studio deep analytics access boundaries", asyn
   await assertSucceeds(devOwnerDb.collectionGroup("memberships").get());
 });
 
+test("Dynamic maxChatEditMinutes Live Sync enforces Studio edit limits in Club Lounge and DM threads", async () => {
+  const devOwnerDb = getDb(
+    testEnv.authenticatedContext("dev_owner_1", {
+      email: "ahaan.pc.in@gmail.com",
+      email_verified: true,
+    })
+  );
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }));
+  const threadId = `${ALICE_UID}_${BOB_UID}`;
+  const futureExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const minsAgo15 = new Date(Date.now() - 15 * 60 * 1000);
+  const minsAgo35 = new Date(Date.now() - 35 * 60 * 1000);
+  const minsAgo7 = new Date(Date.now() - 7 * 60 * 1000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = getDb(ctx);
+    await db.collection("club_chat_messages").doc("msg_15m").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 1,
+      text: "15m old club msg",
+      createdAt: minsAgo15,
+      expiresAt: futureExpiry,
+    });
+    await db.collection("club_chat_messages").doc("msg_35m").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 1,
+      text: "35m old club msg",
+      createdAt: minsAgo35,
+      expiresAt: futureExpiry,
+    });
+    await db.collection("club_chat_messages").doc("msg_7m").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 1,
+      text: "7m old club msg",
+      createdAt: minsAgo7,
+      expiresAt: futureExpiry,
+    });
+    await db.collection("chat_threads").doc(threadId).set({
+      participantUids: [ALICE_UID, BOB_UID],
+      participantNames: { [ALICE_UID]: "Alice", [BOB_UID]: "Bob" },
+      lastMessageText: "Hi",
+      lastSenderId: ALICE_UID,
+      updatedAt: minsAgo15,
+    });
+    await db.collection("chat_threads").doc(threadId).collection("messages").doc("dm_15m").set({
+      participantUids: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      text: "15m old DM",
+      createdAt: minsAgo15,
+      expiresAt: futureExpiry,
+    });
+  });
+
+  // Without remote_control doc, default 10-minute window rejects 15m edits but allows 7m edits
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_15m").update({
+      text: "Too late default",
+      editedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("chat_threads").doc(threadId).collection("messages").doc("dm_15m").update({
+      text: "Too late DM default",
+      editedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_7m").update({
+      text: "Within default 10m",
+      editedAt: serverTimestamp(),
+    })
+  );
+
+  // Publishing maxChatEditMinutes = 30 unlocks 15m edits in both Club Lounge and DM, while blocking 35m
+  await assertSucceeds(
+    devOwnerDb.collection("app_config").doc("remote_control").set({
+      maxChatEditMinutes: 30,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_15m").update({
+      text: "Allowed within 30m",
+      editedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chat_threads").doc(threadId).collection("messages").doc("dm_15m").update({
+      text: "Allowed DM within 30m",
+      editedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_35m").update({
+      text: "Blocked past 30m",
+      editedAt: serverTimestamp(),
+    })
+  );
+
+  // Lowering maxChatEditMinutes = 5 blocks 7m edits immediately
+  await assertSucceeds(
+    devOwnerDb.collection("app_config").doc("remote_control").set({
+      maxChatEditMinutes: 5,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_7m").update({
+      text: "Blocked past 5m",
+      editedAt: serverTimestamp(),
+    })
+  );
+});
+
 

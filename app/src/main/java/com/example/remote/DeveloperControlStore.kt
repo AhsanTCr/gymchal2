@@ -525,7 +525,6 @@ object DeveloperControlStore {
         put("monthlyFeeAmount", config.monthlyFeeAmount)
         put("membershipGraceDays", config.membershipGraceDays)
         put("qrRefreshSeconds", config.qrRefreshSeconds)
-        put("allowOfflineGuestMode", config.allowOfflineGuestMode)
         put("aiAssistantEnabled", config.aiAssistantEnabled)
         put("aiPausedTitle", config.aiPausedTitle)
         put("aiPausedMessage", config.aiPausedMessage)
