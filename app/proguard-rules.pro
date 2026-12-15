@@ -42,6 +42,16 @@
 -keep class com.google.android.play.core.integrity.** { *; }
 -dontwarn com.google.android.play.core.integrity.**
 
+# Jetpack Credential Manager & Google ID (Google Sign-In release preservation)
+-keep class androidx.credentials.** { *; }
+-keep class androidx.credentials.playservices.** { *; }
+-keep class androidx.credentials.playservices.CredentialProviderPlayServicesImpl { *; }
+-keep class androidx.credentials.CredentialProvider { *; }
+-keep class * implements androidx.credentials.CredentialProvider { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-dontwarn androidx.credentials.**
+-dontwarn com.google.android.libraries.identity.googleid.**
+
 # Firebase Core Component Registrars
 -keep class com.google.firebase.components.ComponentRegistrar { *; }
 -keep class * implements com.google.firebase.components.ComponentRegistrar {
