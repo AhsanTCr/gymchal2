@@ -129,7 +129,6 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManager
 import com.example.updater.AutoUpdateDialog
-import com.example.updater.InAppStorefrontDialog
 import com.example.utils.NotificationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -175,18 +174,6 @@ fun ApexPulseAppNavHost(
         } finally {
             silentAuthSettled = true
         }
-    }
-
-    // Resume external APK installer cleanly after granting "Install unknown apps" permission
-    val rootLifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(rootLifecycleOwner, appContext) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                AppUpdateManager.onAppResumed(appContext)
-            }
-        }
-        rootLifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { rootLifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val currentUid = firebaseUser?.uid
@@ -263,14 +250,6 @@ fun ApexPulseAppNavHost(
             AutoUpdateDialog(
                 state = unauthenticatedUpdateState,
                 onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() }
-            )
-        }
-        if (unauthenticatedUpdateState.isInAppStorefrontOpen) {
-            InAppStorefrontDialog(
-                initialUrl = unauthenticatedUpdateState.storefrontUrl,
-                latestVersion = unauthenticatedUpdateState.release?.version,
-                onOpenOutside = { url -> AppUpdateManager.openStorefrontInBrowser(context, url) },
-                onDismiss = { AppUpdateManager.closeInAppStorefront() }
             )
         }
         return
@@ -1137,15 +1116,6 @@ private fun AuthenticatedMemberNavShell(
         AutoUpdateDialog(
             state = appUpdateState,
             onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() }
-        )
-    }
-
-    if (appUpdateState.isInAppStorefrontOpen) {
-        InAppStorefrontDialog(
-            initialUrl = appUpdateState.storefrontUrl,
-            latestVersion = appUpdateState.release?.version,
-            onOpenOutside = { url -> AppUpdateManager.openStorefrontInBrowser(context, url) },
-            onDismiss = { AppUpdateManager.closeInAppStorefront() }
         )
     }
 

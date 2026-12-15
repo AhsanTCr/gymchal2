@@ -21,18 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,8 +54,8 @@ import com.example.ui.theme.LocalGymSemanticColors
 
 /**
  * Blocking (or optional when remote forceUpdateEnabled is false) update modal that
- * downloads the GitHub release APK directly inside the app and caches it so subsequent
- * launches jump straight to "Install".
+ * stops and informs the user when an update is needed and opens the update URL
+ * in the device's external web browser.
  */
 @Composable
 fun AutoUpdateDialog(
@@ -73,8 +66,6 @@ fun AutoUpdateDialog(
     val context = LocalContext.current
     val semantic = LocalGymSemanticColors.current
     val isForced = state.isBlockingForceUpdate
-    val isCachedReady = state.stage == AppUpdateStage.READY_TO_INSTALL || state.isApkCachedForCurrentRelease
-    val isDownloading = state.stage == AppUpdateStage.DOWNLOADING
 
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
@@ -128,22 +119,14 @@ fun AutoUpdateDialog(
                             .size(48.dp)
                             .background(
                                 brush = Brush.linearGradient(
-                                    if (isCachedReady) {
-                                        listOf(semantic.activeGreen, semantic.infoCyan)
-                                    } else {
-                                        listOf(MaterialTheme.colorScheme.primary, semantic.infoCyan)
-                                    }
+                                    listOf(MaterialTheme.colorScheme.primary, semantic.infoCyan)
                                 ),
                                 shape = RoundedCornerShape(14.dp)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = when {
-                                isCachedReady -> Icons.Rounded.InstallMobile
-                                isForced -> Icons.Rounded.Lock
-                                else -> Icons.Rounded.SystemUpdate
-                            },
+                            imageVector = if (isForced) Icons.Rounded.Lock else Icons.Rounded.SystemUpdate,
                             contentDescription = stringResource(R.string.cd_updater_icon),
                             tint = Color.White,
                             modifier = Modifier.size(25.dp)
@@ -151,26 +134,21 @@ fun AutoUpdateDialog(
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = when {
-                                    isCachedReady -> stringResource(R.string.updater_ready_to_install)
-                                    isForced -> stringResource(R.string.updater_required_title)
-                                    else -> stringResource(R.string.updater_optional_title)
-                                },
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = if (isForced) {
+                                stringResource(R.string.updater_required_title)
+                            } else {
+                                stringResource(R.string.updater_optional_title)
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             text = "v${state.installedVersion} → v${release.version} • ${release.releaseDate}",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isCachedReady) semantic.activeGreen else MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
@@ -206,81 +184,7 @@ fun AutoUpdateDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                if (isDownloading) {
-                    val pct = (state.downloadProgress * 100).toInt().coerceIn(0, 100)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.updater_downloading_in_app),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (state.totalBytes > 0L) "$pct%" else formatBytes(state.downloadedBytes),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (state.totalBytes > 0L) {
-                            LinearProgressIndicator(
-                                progress = { state.downloadProgress.coerceIn(0f, 1f) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(CircleShape)
-                                    .testTag("auto_update_progress_bar")
-                            )
-                            Text(
-                                text = "${formatBytes(state.downloadedBytes)} / ${formatBytes(state.totalBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(CircleShape)
-                            )
-                        }
-                    }
-                } else if (isCachedReady) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = semantic.activeGreenContainer,
-                        border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = semantic.activeGreen,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "APK Ready on Device (${formatBytes(state.cachedApkSizeBytes)})",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = semantic.activeGreen
-                                )
-                                Text(
-                                    text = "Saved locally — tap Install below to upgrade without re-downloading.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                } else if (release.highlights.isNotEmpty()) {
+                if (release.highlights.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "What's New in v${release.version}",
@@ -312,7 +216,7 @@ fun AutoUpdateDialog(
                     }
                 } else {
                     Text(
-                        text = "Download GymChal v${release.version} directly inside the app and install in one tap.",
+                        text = stringResource(R.string.updater_browser_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -334,124 +238,41 @@ fun AutoUpdateDialog(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isCachedReady) {
-                        Button(
-                            onClick = { AppUpdateManager.launchExternalApkInstaller(context) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("auto_update_install_button"),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = semantic.activeGreen,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.InstallMobile,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(
-                                text = stringResource(R.string.updater_install_cached),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    } else if (state.canDownloadApkDirectly) {
-                        Button(
-                            onClick = { AppUpdateManager.startInAppApkDownload(context) },
-                            enabled = !isDownloading,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("auto_update_download_button"),
-                            shape = MaterialTheme.shapes.medium
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            val sizeSuffix = if (release.apkSizeBytes > 0L && !isDownloading) {
-                                " (${formatBytes(release.apkSizeBytes)})"
-                            } else {
-                                ""
-                            }
-                            Text(
-                                text = if (isDownloading) {
-                                    "Downloading..."
-                                } else {
-                                    "${stringResource(R.string.updater_download_in_app)}$sizeSuffix"
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = { AppUpdateManager.openInAppStorefront() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("auto_update_open_storefront_button"),
-                            shape = MaterialTheme.shapes.medium
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Storefront,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(stringResource(R.string.updater_open_in_app))
-                        }
+                    Button(
+                        onClick = { AppUpdateManager.openReleaseInBrowser(context) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("auto_update_open_browser_button"),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = stringResource(R.string.updater_open_update),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = { AppUpdateManager.openReleaseInBrowser(context) },
+                    if (!isForced) {
+                        TextButton(
+                            onClick = onDismiss,
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .height(48.dp)
-                                .testTag("auto_update_open_browser_button"),
-                            shape = MaterialTheme.shapes.medium
+                                .testTag("auto_update_later_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text(
-                                text = stringResource(R.string.updater_open_outside),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (!isForced) {
-                            TextButton(
-                                onClick = onDismiss,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("auto_update_later_button")
-                            ) {
-                                Text("Later")
-                            }
+                            Text("Later")
                         }
                     }
                 }
             }
         }
     }
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 MB"
-    val mb = bytes.toDouble() / (1024.0 * 1024.0)
-    return if (mb >= 1.0) String.format("%.1f MB", mb) else "${(bytes / 1024L).coerceAtLeast(1L)} KB"
 }

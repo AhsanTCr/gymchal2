@@ -428,11 +428,11 @@ fun ChatRoomScreen(
                     ) {
                         EmptyStateView(
                             icon = Icons.Rounded.Forum,
-                            title = if (isClubLounge) "Club Lounge is Quiet" else "Start the Conversation",
+                            title = if (isClubLounge) "Club Lounge Quiet" else "Start Chat",
                             subtitle = if (isClubLounge) {
-                                "Drop a check-in, share today's progress card, or send a workout photo."
+                                "Say hello or share progress."
                             } else {
-                                "Send a message to ${state.activeDmPartner?.memberName ?: "this member"}."
+                                "Message ${state.activeDmPartner?.memberName ?: "member"}."
                             }
                         )
                     }
@@ -577,7 +577,7 @@ fun ChatRoomScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Chat access paused by club moderator.",
+                            text = "Chat paused by moderator.",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = semantic.alertCoral
                         )
@@ -606,7 +606,7 @@ fun ChatRoomScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Club Lounge is currently in read-only mode (Admins & Owner only).",
+                            text = "Read-only (Admins only).",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -746,7 +746,7 @@ fun ChatRoomScreen(
             },
             text = {
                 Text(
-                    text = "You will no longer see messages from $targetName in Club Lounge or Direct Messages. You can unblock them anytime.",
+                    text = "Hide all Lounge & DM messages from $targetName? You can unblock anytime.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -855,7 +855,7 @@ private fun ChatRoomHeader(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$loungeOnlineCount online • Tap for room info",
+                                text = "$loungeOnlineCount online",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = semantic.activeGreen,
                                 maxLines = 1,
@@ -888,8 +888,8 @@ private fun ChatRoomHeader(
                             } else {
                                 val statusText = when {
                                     partnerOnline -> "Online"
-                                    (partner?.streakDays ?: 0) > 0 -> "${partner?.streakDays}d streak • Tap for info"
-                                    else -> "Tap for member info"
+                                    (partner?.streakDays ?: 0) > 0 -> "${partner?.streakDays}d streak"
+                                    else -> "Offline"
                                 }
                                 Text(
                                     text = statusText,
@@ -1088,7 +1088,7 @@ private fun ChatComposerBar(
                     icon = Icons.Rounded.Edit,
                     accent = semantic.warningAmber,
                     title = "Editing message",
-                    subtitle = "Save changes within $maxEditMinutes minutes",
+                    subtitle = "Edit within ${maxEditMinutes}m",
                     onClear = onCancelEdit
                 )
             }
@@ -1135,7 +1135,7 @@ private fun ChatComposerBar(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Optional caption below",
+                                text = "Add caption",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

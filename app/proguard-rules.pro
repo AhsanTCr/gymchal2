@@ -28,6 +28,7 @@
 
 # Firebase App Check, reCAPTCHA Enterprise & Play Integrity (Release APK preservation)
 -keep class com.google.firebase.appcheck.** { *; }
+-keep class com.google.firebase.appcheck.recaptcha.** { *; }
 -dontwarn com.google.firebase.appcheck.**
 
 -keep class com.google.android.recaptcha.** { *; }
@@ -41,8 +42,22 @@
 -keep class com.google.android.play.core.integrity.** { *; }
 -dontwarn com.google.android.play.core.integrity.**
 
-# Firebase AI Logic (Gemini / Sonnet 5.5 engine)
+# Firebase Core Component Registrars
+-keep class com.google.firebase.components.ComponentRegistrar { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}
+
+# Firebase AI Logic, Ktor & Kotlinx Serialization (Gemini / Sonnet 5.5 engine)
 -keep class com.google.firebase.ai.** { *; }
 -dontwarn com.google.firebase.ai.**
 
+-keep class io.ktor.** { *; }
+-dontwarn io.ktor.**
 
+-keepclassmembers class * {
+    @kotlinx.serialization.Serializable <init>(...);
+}
+-keepclassmembers class **$Companion {
+    public *;
+}

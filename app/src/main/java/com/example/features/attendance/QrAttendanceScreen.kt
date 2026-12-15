@@ -62,6 +62,7 @@ import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.ApexSubScreenTopBar
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InfoCalloutBanner
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.LocalGymSemanticColors
 
@@ -109,8 +110,15 @@ fun QrAttendanceScreen(
         ) {
             ApexSubScreenTopBar(
                 title = "Check-In",
-                subtitle = remoteConfig.qrOverride.resolvedText().ifBlank { "Entrance QR Verification" },
-                onBackClick = onNavigateBack
+                subtitle = remoteConfig.qrOverride.resolvedText().takeIf { it.isNotBlank() },
+                onBackClick = onNavigateBack,
+                trailingContent = {
+                    InfoHintButton(
+                        title = "Gym Check-In",
+                        details = "Scan the entrance QR code at reception or enter the daily desk code (${state.expectedEntranceCode}) to log your visit.",
+                        testTag = "qr_info_button"
+                    )
+                }
             )
 
             LazyColumn(
@@ -199,7 +207,7 @@ fun QrAttendanceScreen(
                 item {
                     InfoCalloutBanner(
                         title = "Check-In Paused",
-                        description = "QR check-in is paused.",
+                        description = "Paused by admin.",
                         icon = Icons.Rounded.ErrorOutline,
                         accentColor = semantic.alertCoral,
                         containerColor = semantic.alertCoralContainer
@@ -340,8 +348,8 @@ fun QrAttendanceScreen(
                 item {
                     EmptyStateView(
                         icon = Icons.Rounded.QrCode2,
-                        title = "No Check-Ins Yet",
-                        subtitle = "Scan QR to start your streak."
+                        title = "No Check-Ins",
+                        subtitle = "Scan entrance QR"
                     )
                 }
             } else {

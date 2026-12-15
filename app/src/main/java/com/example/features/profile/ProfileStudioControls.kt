@@ -394,7 +394,7 @@ fun ProfileUtilityAndUpdateSection(
                 StudioActionRow(
                     icon = Icons.Rounded.NotificationsActive,
                     title = stringResource(R.string.profile_in_app_alerts),
-                    subtitle = "Reminders & club alerts",
+                    subtitle = "Reminders & alerts",
                     accentColor = semantic.infoCyan,
                     testTag = "profile_notifications_row",
                     onClick = onOpenNotifications
@@ -404,7 +404,7 @@ fun ProfileUtilityAndUpdateSection(
                     StudioActionRow(
                         icon = Icons.Rounded.AdminPanelSettings,
                         title = "Admin Console",
-                        subtitle = "Club operations",
+                        subtitle = "Operations",
                         accentColor = semantic.warningAmber,
                         testTag = "profile_admin_preview_row",
                         onClick = onOpenAdminPreview
@@ -413,13 +413,10 @@ fun ProfileUtilityAndUpdateSection(
             }
         }
 
-        // Check for Updates Control (Orbital pulse while checking, pulsing pill if update/install ready)
+        // Check for Updates Control (Orbital pulse while checking, pulsing pill if update available)
         val hasNewer = updaterState.hasNewerRelease ||
             updateInfo.availabilityState == UpdateAvailabilityState.UPDATE_AVAILABLE
         val isChecking = updaterState.stage == AppUpdateStage.CHECKING
-        val isDownloading = updaterState.stage == AppUpdateStage.DOWNLOADING
-        val isInstallReady = updaterState.stage == AppUpdateStage.READY_TO_INSTALL ||
-            (hasNewer && updaterState.isApkCachedForCurrentRelease)
 
         val pulseTransition = rememberInfiniteTransition(label = "update_pulse")
         val pulseAlpha by pulseTransition.animateFloat(
@@ -451,18 +448,18 @@ fun ProfileUtilityAndUpdateSection(
                     .testTag("profile_inline_update_button"),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (hasNewer || isInstallReady || isDownloading) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDownloading) 1f else pulseAlpha)
+                    containerColor = if (hasNewer) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha)
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh
                     },
-                    contentColor = if (hasNewer || isInstallReady || isDownloading) {
+                    contentColor = if (hasNewer) {
                         MaterialTheme.colorScheme.onPrimary
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     }
                 ),
-                border = if (!hasNewer && !isInstallReady && !isDownloading) {
+                border = if (!hasNewer) {
                     BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 } else null
             ) {
@@ -488,7 +485,7 @@ fun ProfileUtilityAndUpdateSection(
                     }
                     Spacer(modifier = Modifier.size(10.dp))
                     Text(
-                        text = "Checking for updates...",
+                        text = "Checking...",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -501,14 +498,10 @@ fun ProfileUtilityAndUpdateSection(
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     val targetVer = updaterState.release?.version ?: updateInfo.latestVersion
-                    val buttonText = when {
-                        isDownloading -> {
-                            val pct = (updaterState.downloadProgress * 100).toInt().coerceIn(0, 100)
-                            "Downloading Update ($pct%)"
-                        }
-                        isInstallReady -> "Install Update (v$targetVer)"
-                        hasNewer -> "Download Update (v$targetVer)"
-                        else -> "Check for Updates (v${updateInfo.installedVersion})"
+                    val buttonText = if (hasNewer) {
+                        "Update v$targetVer"
+                    } else {
+                        "Updates (v${updateInfo.installedVersion})"
                     }
                     Text(
                         text = buttonText,

@@ -56,6 +56,7 @@ import com.example.models.LeaderboardEntry
 import com.example.remote.RemoteControlConfig
 import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.ui.theme.PodiumBronze
@@ -97,10 +98,10 @@ fun LeaderboardScreen(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = remoteConfig.leaderboardOverride.resolvedText().ifBlank { "CLUB LEADERBOARDS" }.uppercase(),
+                            text = remoteConfig.leaderboardOverride.resolvedText().ifBlank { "RANKS" }.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
                             color = semantic.accentVolt
                         )
@@ -109,24 +110,29 @@ fun LeaderboardScreen(
                             style = MaterialTheme.typography.headlineLarge,
                             color = MaterialTheme.colorScheme.onBackground
                         )
-                        Text(
-                            text = state.selectedCategory.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                    OutlinedButton(
-                        onClick = { showPastWinnersDialog = true },
-                        modifier = Modifier.testTag("leaderboard_past_winners_button"),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = "Past Monthly Winners",
-                            modifier = Modifier.size(16.dp)
+                        InfoHintButton(
+                            title = state.selectedCategory.title,
+                            details = state.selectedCategory.description,
+                            testTag = "leaderboard_info_button"
                         )
-                        Spacer(modifier = Modifier.size(4.dp))
-                        Text("Winners", style = MaterialTheme.typography.labelMedium)
+                        OutlinedButton(
+                            onClick = { showPastWinnersDialog = true },
+                            modifier = Modifier.testTag("leaderboard_past_winners_button"),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = "Past Monthly Winners",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Winners", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
@@ -245,7 +251,7 @@ fun LeaderboardScreen(
                     EmptyStateView(
                         icon = Icons.Rounded.EmojiEvents,
                         title = "No Rankings Yet",
-                        subtitle = "Members appear on this leaderboard as soon as attendance scans or nutrition logs are synced."
+                        subtitle = "Check in or log food to rank."
                     )
                 }
             } else {
@@ -294,7 +300,7 @@ fun LeaderboardScreen(
             text = {
                 if (state.historyItems.isEmpty()) {
                     Text(
-                        text = "Monthly winner snapshots are archived by club admins at the end of each month.",
+                        text = "Archived monthly by club admins.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

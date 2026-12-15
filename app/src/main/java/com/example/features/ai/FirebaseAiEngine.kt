@@ -175,11 +175,14 @@ class FirebaseAiEngine {
         val raw = error.localizedMessage.orEmpty()
         val lower = raw.lowercase()
         val diag = com.example.services.lastAppCheckInitDiagnostic
+        val detail = raw.replace(Regex("\\s+"), " ").trim().take(160)
         return when {
             error is TimeoutCancellationException ->
                 "Sonnet 5.5 took too long to respond. You can switch to GPT Astra 6.3 and retry."
-            "app check" in lower || "403" in lower ->
-                "Sonnet 5.5 attestation failed (403 • $diag). Please switch to GPT Astra 6.3 or retry shortly."
+            "app check" in lower || "403" in lower -> {
+                val detailSuffix = if (detail.isNotBlank()) " ($detail)" else ""
+                "Sonnet 5.5 attestation failed (403 • $diag)$detailSuffix. Ensure Google Services & reCAPTCHA site key match this signed build, or switch to GPT Astra 6.3."
+            }
             "quota" in lower || "429" in lower || error is QuotaExceededException ->
                 "Sonnet 5.5 rate limit reached right now. Switch to GPT Astra 6.3 and retry."
             raw.isNotBlank() -> raw

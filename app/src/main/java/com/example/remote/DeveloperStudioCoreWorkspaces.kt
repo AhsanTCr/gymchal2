@@ -26,45 +26,45 @@ internal fun StudioOverlaysPane(
         title = "Full-Screen Lock Overlay",
         subtitle = "Independent ON/OFF switch, schedule, theme color, WhatsApp CTA, and custom links"
     ) {
-        StudioSwitchRow("Enable Full-Screen Lock", fullLock.enabled) {
+        StudioSwitchRow("Enable Full Lock", fullLock.enabled) {
             onUpdateDraft(draft.copy(fullLockConfig = fullLock.copy(enabled = it)))
         }
         OutlinedTextField(
             value = fullLock.title,
             onValueChange = { onUpdateDraft(draft.copy(fullLockConfig = fullLock.copy(title = it))) },
-            label = { Text("Lock Screen Title") },
+            label = { Text("Title") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = fullLock.message,
             onValueChange = { onUpdateDraft(draft.copy(fullLockConfig = fullLock.copy(message = it))) },
-            label = { Text("Lock Screen Message") },
+            label = { Text("Message") },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth()
         )
         AccentSwatchSelector(
-            label = "Full-Lock Accent Color",
+            label = "Accent",
             selectedHex = fullLock.accentHex,
             onHexChange = { onUpdateDraft(draft.copy(fullLockConfig = fullLock.copy(accentHex = it))) }
         )
         ScheduleWindowSliders(
-            title = "Full-Lock Schedule",
+            title = "Schedule",
             startMs = fullLock.scheduleStartMs,
             endMs = fullLock.scheduleEndMs,
             onScheduleChange = { s, e ->
                 onUpdateDraft(draft.copy(fullLockConfig = fullLock.copy(scheduleStartMs = s, scheduleEndMs = e)))
             }
         )
-        StudioSwitchRow("Show WhatsApp Button", fullLock.showWhatsAppButton) {
+        StudioSwitchRow("WhatsApp Button", fullLock.showWhatsAppButton) {
             onUpdateDraft(draft.copy(fullLockConfig = fullLock.copy(showWhatsAppButton = it)))
         }
         if (fullLock.showWhatsAppButton) {
             OutlinedTextField(
                 value = fullLock.whatsAppLabel,
                 onValueChange = { onUpdateDraft(draft.copy(fullLockConfig = fullLock.copy(whatsAppLabel = it))) },
-                label = { Text("WhatsApp Button Label") },
+                label = { Text("WhatsApp Label") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -86,7 +86,7 @@ internal fun StudioOverlaysPane(
             onUpdateDraft(draft.copy(blurredConstructionConfig = blurred.copy(enabled = it)))
         }
         Text(
-            text = "Target Screens (${draft.blurredConstructionScreens.size} selected)",
+            text = "Screens (${draft.blurredConstructionScreens.size} selected)",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -113,25 +113,25 @@ internal fun StudioOverlaysPane(
         OutlinedTextField(
             value = blurred.title,
             onValueChange = { onUpdateDraft(draft.copy(blurredConstructionConfig = blurred.copy(title = it))) },
-            label = { Text("Construction Overlay Title") },
+            label = { Text("Title") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = blurred.message,
             onValueChange = { onUpdateDraft(draft.copy(blurredConstructionConfig = blurred.copy(message = it))) },
-            label = { Text("Construction Overlay Message") },
+            label = { Text("Message") },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth()
         )
         AccentSwatchSelector(
-            label = "Construction Accent Color",
+            label = "Accent",
             selectedHex = blurred.accentHex,
             onHexChange = { onUpdateDraft(draft.copy(blurredConstructionConfig = blurred.copy(accentHex = it))) }
         )
         ScheduleWindowSliders(
-            title = "Construction Schedule",
+            title = "Schedule",
             startMs = blurred.scheduleStartMs,
             endMs = blurred.scheduleEndMs,
             onScheduleChange = { s, e ->
@@ -145,7 +145,7 @@ internal fun StudioOverlaysPane(
                 )
             }
         )
-        StudioSwitchRow("Show WhatsApp Button", blurred.showWhatsAppButton) {
+        StudioSwitchRow("WhatsApp Button", blurred.showWhatsAppButton) {
             onUpdateDraft(draft.copy(blurredConstructionConfig = blurred.copy(showWhatsAppButton = it)))
         }
         if (blurred.showWhatsAppButton) {
@@ -154,13 +154,13 @@ internal fun StudioOverlaysPane(
                 onValueChange = {
                     onUpdateDraft(draft.copy(blurredConstructionConfig = blurred.copy(whatsAppLabel = it)))
                 },
-                label = { Text("WhatsApp Button Label") },
+                label = { Text("WhatsApp Label") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
         }
         DynamicLinkButtonsEditor(
-            title = "Construction Link Buttons",
+            title = "Link Buttons",
             links = blurred.links,
             onUpdateLinks = { next ->
                 onUpdateDraft(draft.copy(blurredConstructionConfig = blurred.copy(links = next)))
@@ -169,21 +169,21 @@ internal fun StudioOverlaysPane(
     }
 
     StudioSectionCard(
-        title = "Scheduled Top Announcement Ticker",
+        title = "Top Ticker",
         subtitle = "Pinned top notice bar with optional schedule and custom accent"
     ) {
-        StudioSwitchRow("Enable Top Ticker", draft.tickerEnabled) {
+        StudioSwitchRow("Enable Ticker", draft.tickerEnabled) {
             onUpdateDraft(draft.copy(tickerEnabled = it))
         }
         OutlinedTextField(
             value = draft.tickerText,
             onValueChange = { onUpdateDraft(draft.copy(tickerText = it)) },
-            label = { Text("Ticker Banner Text") },
+            label = { Text("Ticker Text") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         AccentSwatchSelector(
-            label = "Ticker Accent Color",
+            label = "Accent",
             selectedHex = draft.tickerAccentHex,
             onHexChange = { onUpdateDraft(draft.copy(tickerAccentHex = it)) }
         )
@@ -210,7 +210,7 @@ internal fun StudioBrandingPane(
         OutlinedTextField(
             value = draft.clubDisplayNameOverride,
             onValueChange = { onUpdateDraft(draft.copy(clubDisplayNameOverride = it)) },
-            label = { Text("Club Display Name Override (Optional)") },
+            label = { Text("Club Name Override") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -224,7 +224,7 @@ internal fun StudioBrandingPane(
         OutlinedTextField(
             value = draft.creatorHandle,
             onValueChange = { onUpdateDraft(draft.copy(creatorHandle = it)) },
-            label = { Text("Creator Handle") },
+            label = { Text("Handle") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -238,41 +238,41 @@ internal fun StudioBrandingPane(
     }
 
     StudioSectionCard(
-        title = "Payment Numbers & Social Links",
+        title = "Payments & Social Links",
         subtitle = "Used by Donate Modal, Support Cards, and Popup Payment Slots"
     ) {
         OutlinedTextField(
             value = draft.jazzCashNumber,
             onValueChange = { onUpdateDraft(draft.copy(jazzCashNumber = it)) },
-            label = { Text("JazzCash Number") },
+            label = { Text("JazzCash") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.whatsAppNumber,
             onValueChange = { onUpdateDraft(draft.copy(whatsAppNumber = it)) },
-            label = { Text("WhatsApp Number") },
+            label = { Text("WhatsApp") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.easyPaisaNumber,
             onValueChange = { onUpdateDraft(draft.copy(easyPaisaNumber = it)) },
-            label = { Text("EasyPaisa (Optional)") },
+            label = { Text("EasyPaisa") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.upiId,
             onValueChange = { onUpdateDraft(draft.copy(upiId = it)) },
-            label = { Text("UPI ID (Optional)") },
+            label = { Text("UPI ID") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.supportLink,
             onValueChange = { onUpdateDraft(draft.copy(supportLink = it)) },
-            label = { Text("Support Link (Optional)") },
+            label = { Text("Support Link") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -342,20 +342,20 @@ internal fun StudioAiPane(
         title = "AI Availability & Paused Screen",
         subtitle = "Toggle AI access and customize the offline/paused screen members see when AI is off"
     ) {
-        StudioSwitchRow("Enable Creator AI Assistant", draft.aiAssistantEnabled) {
+        StudioSwitchRow("Enable AI Assistant", draft.aiAssistantEnabled) {
             onUpdateDraft(draft.copy(aiAssistantEnabled = it))
         }
         OutlinedTextField(
             value = draft.aiPausedTitle,
             onValueChange = { onUpdateDraft(draft.copy(aiPausedTitle = it)) },
-            label = { Text("AI Paused Screen Title") },
+            label = { Text("Paused Title") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.aiPausedMessage,
             onValueChange = { onUpdateDraft(draft.copy(aiPausedMessage = it)) },
-            label = { Text("AI Paused Screen Message") },
+            label = { Text("Paused Message") },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth()
@@ -363,14 +363,14 @@ internal fun StudioAiPane(
     }
 
     StudioSectionCard(
-        title = "GPT Astra 6.3 & Sonnet 5.5 Engines",
+        title = "AI Engines",
         subtitle = "Choose the default AI engine and member switching policy"
     ) {
-        StudioSwitchRow("Allow Members to Switch Models", draft.allowMemberAiSwitch) {
+        StudioSwitchRow("Allow Model Switch", draft.allowMemberAiSwitch) {
             onUpdateDraft(draft.copy(allowMemberAiSwitch = it))
         }
         Text(
-            text = "Default AI Engine",
+            text = "Default Engine",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -389,14 +389,14 @@ internal fun StudioAiPane(
         OutlinedTextField(
             value = draft.aiAssistantName,
             onValueChange = { onUpdateDraft(draft.copy(aiAssistantName = it)) },
-            label = { Text("Assistant Display Name") },
+            label = { Text("Assistant Name") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.aiWelcomeMessage,
             onValueChange = { onUpdateDraft(draft.copy(aiWelcomeMessage = it)) },
-            label = { Text("AI Starter Note") },
+            label = { Text("Welcome Note") },
             minLines = 2,
             maxLines = 3,
             modifier = Modifier.fillMaxWidth()
@@ -404,7 +404,7 @@ internal fun StudioAiPane(
         OutlinedTextField(
             value = draft.creatorAiKnowledge,
             onValueChange = { onUpdateDraft(draft.copy(creatorAiKnowledge = it)) },
-            label = { Text("Creator & Club Knowledge Base") },
+            label = { Text("Knowledge Base") },
             minLines = 3,
             maxLines = 6,
             modifier = Modifier.fillMaxWidth()
@@ -412,7 +412,7 @@ internal fun StudioAiPane(
         OutlinedTextField(
             value = draft.aiSystemPromptOverride,
             onValueChange = { onUpdateDraft(draft.copy(aiSystemPromptOverride = it)) },
-            label = { Text("System Persona Prompt") },
+            label = { Text("System Prompt") },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth()
@@ -420,7 +420,7 @@ internal fun StudioAiPane(
     }
 
     StudioSectionCard(
-        title = "GPT Astra Model & Usage Limits",
+        title = "Model & Limits",
         subtitle = "Tune daily rate limits, cooldowns, and output length with sliders"
     ) {
         FlowRow(
@@ -429,8 +429,10 @@ internal fun StudioAiPane(
         ) {
             listOf(
                 "llama-3.3-70b-versatile",
+                "openai/gpt-oss-120b",
+                "openai/gpt-oss-20b",
                 "llama-3.1-8b-instant",
-                "gemma2-9b-it"
+                "qwen/qwen3-32b"
             ).forEach { modelId ->
                 FilterChip(
                     selected = draft.groqModel == modelId,
@@ -442,19 +444,19 @@ internal fun StudioAiPane(
         OutlinedTextField(
             value = draft.groqApiKeyOverride,
             onValueChange = { onUpdateDraft(draft.copy(groqApiKeyOverride = it)) },
-            label = { Text("GPT Astra Live Key Override (Optional)") },
+            label = { Text("API Key Override") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         SliderWithStepper(
-            label = "Daily Messages Per Member",
+            label = "Daily Messages",
             value = draft.dailyAiMessageLimit,
             valueRange = 1..200,
             step = 1,
             onValueChange = { onUpdateDraft(draft.copy(dailyAiMessageLimit = it)) }
         )
         SliderWithStepper(
-            label = "Cooldown Between Prompts",
+            label = "Cooldown",
             value = draft.aiRateLimitSeconds,
             valueRange = 1..60,
             step = 1,
@@ -462,7 +464,7 @@ internal fun StudioAiPane(
             onValueChange = { onUpdateDraft(draft.copy(aiRateLimitSeconds = it)) }
         )
         SliderWithStepper(
-            label = "Max Reply Tokens",
+            label = "Max Tokens",
             value = draft.aiMaxReplyTokens,
             valueRange = 100..2048,
             step = 50,

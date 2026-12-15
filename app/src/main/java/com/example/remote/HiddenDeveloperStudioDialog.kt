@@ -178,7 +178,7 @@ private enum class StudioSectionTab(
     CHAT_MOD("Chat Mod", "Chat Moderation", Icons.Rounded.Forum),
     BRANDING("Branding", "Branding & Club", Icons.Rounded.Palette),
     CLUB_OPS("Club Ops", "Club & Operations", Icons.Rounded.BusinessCenter),
-    AI_STUDIO("AI Studio", "AI Studio & Paused Screen", Icons.Rounded.SmartToy),
+    AI_STUDIO("AI Studio", "AI Studio", Icons.Rounded.SmartToy),
     BROADCAST("Broadcast", "Broadcast Push", Icons.Rounded.NotificationsActive),
     UPDATES_JSON("Updates", "Updates & JSON Sync", Icons.Rounded.SystemUpdate)
 }
@@ -300,7 +300,7 @@ fun HiddenDeveloperStudioModal(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "No internet detected. You can preview edits locally, or reconnect to Publish Live.",
+                                        text = "Offline — reconnect to publish.",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f)

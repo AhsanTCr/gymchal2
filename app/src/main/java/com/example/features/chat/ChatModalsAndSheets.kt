@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.utils.ImageCompressionUtils
@@ -115,21 +116,16 @@ internal fun MemberPickerBottomSheet(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Start Direct Message",
+                    text = "New Chat",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Pick a club athlete for private 1-on-1 training chat",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                placeholder = { Text("Search member name or @handle...") },
+                placeholder = { Text("Search name or @handle...") },
                 leadingIcon = { Icon(imageVector = Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -311,7 +307,7 @@ internal fun RoomInfoBottomSheet(
                     ) {
                         OnlinePulseDot(isOnline = onlineCount > 0, size = 9.dp)
                         Text(
-                            text = "$onlineCount members online • Open club training lounge",
+                            text = "$onlineCount online",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -406,7 +402,7 @@ internal fun RoomInfoBottomSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (isMuted) "In-app message alerts are muted for this chat" else "Show live in-app banner for new messages",
+                            text = if (isMuted) "Alerts muted" else "Alerts on",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -449,7 +445,7 @@ internal fun RoomInfoBottomSheet(
                                 color = if (isPartnerBlocked) MaterialTheme.colorScheme.primary else semantic.alertCoral
                             )
                             Text(
-                                text = if (isPartnerBlocked) "Allow messages and Lounge posts again" else "Hide their messages from Club Lounge and Direct Messages",
+                                text = if (isPartnerBlocked) "Restore messages" else "Hide from Lounge & DMs",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -467,27 +463,26 @@ internal fun RoomInfoBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoDelete,
                             contentDescription = null,
                             tint = semantic.infoCyan
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "30D Auto-Clean Policy",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Club Lounge messages older than 30 days are automatically rotated to keep the feed fast.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "30D Auto-Clean",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        InfoHintButton(
+                            title = "30D Auto-Clean",
+                            details = "Club Lounge messages older than 30 days are automatically deleted to keep the feed fast.",
+                            testTag = "chat_auto_clean_info_button"
+                        )
                     }
                 }
             }
@@ -512,7 +507,7 @@ internal fun RoomInfoBottomSheet(
                 }
                 if (sharedPhotos.isEmpty()) {
                     Text(
-                        text = "No shared photos in this conversation yet.",
+                        text = "No photos yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -700,7 +695,7 @@ internal fun DeleteMessageConfirmDialog(
         },
         text = {
             Text(
-                text = "This removes the message from the conversation for everyone.",
+                text = "Remove for everyone?",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -753,18 +748,17 @@ internal fun BlockedMembersBottomSheet(
                     contentDescription = null,
                     tint = semantic.alertCoral
                 )
-                Column {
-                    Text(
-                        text = stringResource(R.string.chat_blocked_members_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Messages from blocked members are hidden across Club Lounge and DMs.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.chat_blocked_members_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                InfoHintButton(
+                    title = "Blocked Members",
+                    details = "Messages from blocked members are hidden across Club Lounge and Direct Messages.",
+                    testTag = "chat_blocked_info_button"
+                )
             }
 
             if (blockedMembers.isEmpty()) {

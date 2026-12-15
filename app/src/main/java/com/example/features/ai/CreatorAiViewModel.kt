@@ -253,12 +253,12 @@ class CreatorAiViewModel(
                             modelId = config.groqModel,
                             maxReplyTokens = config.aiMaxReplyTokens,
                             remoteApiKeyOverride = config.groqApiKeyOverride,
-                            onPartialText = { partial ->
+                            onPartialText = { partial, activeModel ->
                                 updateStreamingBubble(
                                     id = streamingId,
                                     text = partial,
                                     provider = AiProvider.GROQ,
-                                    modelLabel = config.groqModel,
+                                    modelLabel = activeModel,
                                     isDone = false
                                 )
                             }

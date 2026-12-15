@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.features.profile.copyTextToClipboard
 import com.example.remote.RemoteControlConfig
+import com.example.ui.components.InfoHintButton
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlin.math.abs
 
@@ -465,7 +466,7 @@ private fun AiEmptyHeroWorkspace(
                 }
 
                 Text(
-                    text = "How can I help today?",
+                    text = "Ask anything",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
@@ -473,7 +474,7 @@ private fun AiEmptyHeroWorkspace(
 
                 Text(
                     text = welcomeMessage.ifBlank {
-                        "Ask about training, workouts, daily nutrition, or club info."
+                        "Workouts, nutrition & club info."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -481,20 +482,37 @@ private fun AiEmptyHeroWorkspace(
                     modifier = Modifier.widthIn(max = 420.dp)
                 )
 
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    val quotaLabel = if (usage.isUnlimitedDevMode) {
-                        "${selectedProvider.displayName} • Unlimited Studio"
-                    } else {
-                        "${selectedProvider.displayName} • ${usage.remainingToday}/${usage.dailyLimit} left today"
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        val quotaLabel = if (usage.isUnlimitedDevMode) {
+                            "${selectedProvider.displayName} • Unlimited"
+                        } else {
+                            "${selectedProvider.displayName} • ${usage.remainingToday}/${usage.dailyLimit} left"
+                        }
+                        Text(
+                            text = quotaLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
                     }
-                    Text(
-                        text = quotaLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    InfoHintButton(
+                        title = selectedProvider.displayName,
+                        details = buildString {
+                            append("Model: ${selectedProvider.displayName}\n")
+                            if (usage.isUnlimitedDevMode) {
+                                append("Unlimited messages active.")
+                            } else {
+                                append("${usage.remainingToday} of ${usage.dailyLimit} messages remaining today.")
+                            }
+                        },
+                        testTag = "ai_quota_info_button"
                     )
                 }
             }
@@ -782,7 +800,7 @@ fun AiPausedScreen(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = message.ifBlank { "The assistant is temporarily turned off from Developer Studio." },
+            text = message.ifBlank { "Temporarily paused by admin." },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -820,7 +838,7 @@ private fun AiFailoverRecoveryCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "${error.failedProvider.displayName} could not complete that reply",
+                text = "${error.failedProvider.displayName} failed",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = semantic.alertCoral
             )
@@ -886,7 +904,7 @@ private fun OfflineQuickInfoBanner(quick: CreatorQuickInfoSnapshot) {
             ) {
                 Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = semantic.warningAmber, modifier = Modifier.size(16.dp))
                 Text(
-                    text = "Offline Quick Info (Cached)",
+                    text = "Offline Cache",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = semantic.warningAmber
                 )

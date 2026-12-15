@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.models.DataSourceType
 import com.example.models.NutritionChartPeriod
 import com.example.models.NutritionChartPoint
+import com.example.ui.components.InfoHintButton
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -110,10 +111,12 @@ fun SmoothProteinTrendCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = "Protein Trend",
@@ -122,15 +125,11 @@ fun SmoothProteinTrendCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!isPromotedTopPosition) {
-                        Text(
-                            text = "$loggedFoodDaysCount of 3 food days logged • Auto-pins above foods at 3 days",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    InfoHintButton(
+                        title = "Protein Trend",
+                        details = "$loggedFoodDaysCount of 3 food days logged. Promotes above foods automatically after 3 logged days. Tap or drag any point to inspect.",
+                        testTag = "nutrition_trend_info_button"
+                    )
                 }
 
                 Surface(
@@ -242,7 +241,7 @@ private fun SmoothBezierAreaChart(
                     .padding(bottom = 8.dp)
             ) {
                 Text(
-                    text = "Log a meal below to begin your smooth protein curve.",
+                    text = "Log a food below.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)

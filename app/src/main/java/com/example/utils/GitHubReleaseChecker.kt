@@ -545,6 +545,9 @@ object GitHubReleaseChecker {
     ): HttpResponsePayload {
         var currentUrl = endpoint
         for (hop in 0..6) {
+            if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                return HttpResponsePayload(-1, null, currentUrl, null)
+            }
             var conn: HttpURLConnection? = null
             try {
                 conn = (URL(currentUrl).openConnection() as? HttpURLConnection)
@@ -567,7 +570,11 @@ object GitHubReleaseChecker {
                     if (location.isNullOrBlank()) {
                         return HttpResponsePayload(code, null, currentUrl, null)
                     }
-                    currentUrl = URL(URL(currentUrl), location).toString()
+                    val resolvedRedirect = URL(URL(currentUrl), location).toString()
+                    if (!resolvedRedirect.startsWith("https://", ignoreCase = true)) {
+                        return HttpResponsePayload(-1, null, resolvedRedirect, null)
+                    }
+                    currentUrl = resolvedRedirect
                     continue
                 }
 

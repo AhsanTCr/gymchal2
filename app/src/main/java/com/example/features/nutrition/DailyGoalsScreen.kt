@@ -73,6 +73,7 @@ import com.example.models.HealthyFoodItem
 import com.example.remote.RemoteControlConfig
 import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.InfoCalloutBanner
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlinx.coroutines.delay
@@ -151,7 +152,7 @@ fun DailyGoalsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Today • $todayFormatted",
+                            text = todayFormatted,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -159,22 +160,32 @@ fun DailyGoalsScreen(
                         )
                     }
 
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        IconButton(
-                            onClick = { showReminderDialog = true },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("nutrition_reminders_button")
+                        InfoHintButton(
+                            title = "Daily Goals",
+                            details = "Tap any food or +/- to log servings. Your protein curve pins above foods once you log 3+ days. Tap Targets to adjust goals.",
+                            testTag = "nutrition_info_button"
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Alarm,
-                                contentDescription = stringResource(R.string.cd_nutrition_reminders),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                            IconButton(
+                                onClick = { showReminderDialog = true },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("nutrition_reminders_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Alarm,
+                                    contentDescription = stringResource(R.string.cd_nutrition_reminders),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }

@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.InfoHintButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,17 +74,21 @@ internal fun StudioSectionCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
                 if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    InfoHintButton(
+                        title = title,
+                        details = subtitle
                     )
                 }
             }
@@ -272,13 +277,13 @@ internal fun ScheduleWindowSliders(
 
             val windowSummary = formatStudioScheduleRange(startMs, endMs)
             Text(
-                text = windowSummary ?: "Active immediately with no expiry",
+                text = windowSummary ?: "Active immediately",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             SliderWithStepper(
-                label = "Start Delay (0 = Now)",
+                label = "Start Delay",
                 value = startOffsetHours,
                 valueRange = 0..168,
                 step = 1,
@@ -290,7 +295,7 @@ internal fun ScheduleWindowSliders(
             )
 
             SliderWithStepper(
-                label = "Active Duration (0 = No Expiry)",
+                label = "Duration (0 = ∞)",
                 value = durationHours,
                 valueRange = 0..336,
                 step = 1,
@@ -377,7 +382,7 @@ internal fun AccentSwatchSelector(
         OutlinedTextField(
             value = selectedHex,
             onValueChange = onHexChange,
-            label = { Text("Custom Hex (Optional, e.g. #8B5CF6)") },
+            label = { Text("Custom Hex") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -387,7 +392,7 @@ internal fun AccentSwatchSelector(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DynamicLinkButtonsEditor(
-    title: String = "Extra Link Buttons (GitHub, Instagram, WhatsApp, Custom)",
+    title: String = "Link Buttons",
     links: List<OverlayLinkButton>,
     onUpdateLinks: (List<OverlayLinkButton>) -> Unit
 ) {
@@ -483,9 +488,9 @@ internal fun DynamicLinkButtonsEditor(
                         label = {
                             Text(
                                 if (link.type == OverlayLinkType.WHATSAPP) {
-                                    "WhatsApp URL or leave blank for Creator WhatsApp"
+                                    "WhatsApp URL (optional)"
                                 } else {
-                                    "Destination URL (https://...)"
+                                    "URL (https://...)"
                                 }
                             )
                         },

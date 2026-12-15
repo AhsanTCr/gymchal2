@@ -188,7 +188,7 @@ fun FuelArcHeroCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (goalMet) "Daily protein target hit" else "${(proteinGoalGrams - loggedProteinGrams).coerceAtLeast(0)}g left to target",
+                            text = if (goalMet) "Target hit" else "${(proteinGoalGrams - loggedProteinGrams).coerceAtLeast(0)}g left",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (goalMet) semantic.activeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -686,7 +686,7 @@ fun HydrationTrackerCard(
                     }
 
                     Text(
-                        text = "$animatedGlasses / $waterGoalGlasses glasses • $waterLitersFormatted",
+                        text = "$animatedGlasses/$waterGoalGlasses • $waterLitersFormatted",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.Medium,
                             fontFeatureSettings = "tnum"

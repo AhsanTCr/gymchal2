@@ -57,6 +57,7 @@ import com.example.models.AnnouncementCategory
 import com.example.models.GymAnnouncement
 import com.example.ui.components.ApexSubScreenTopBar
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.InfoHintButton
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.utils.ImageCompressionUtils
 
@@ -83,9 +84,16 @@ fun AnnouncementsScreen(
                 .widthIn(max = 680.dp)
         ) {
             ApexSubScreenTopBar(
-                title = "Club Announcements",
-                subtitle = "Events, competitions & notices",
-                onBackClick = onNavigateBack
+                title = "Announcements",
+                subtitle = null,
+                onBackClick = onNavigateBack,
+                trailingContent = {
+                    InfoHintButton(
+                        title = "Club Announcements",
+                        details = "Club competitions, events, and important gym notices appear here.",
+                        testTag = "announcements_info_button"
+                    )
+                }
             )
 
             Row(
@@ -132,8 +140,8 @@ fun AnnouncementsScreen(
                     item {
                         EmptyStateView(
                             icon = Icons.Rounded.Campaign,
-                            title = "No Announcements Here",
-                            subtitle = "New club competitions, events, and important gym notices will appear here."
+                            title = "No Announcements",
+                            subtitle = "Club events and notices appear here."
                         )
                     }
                 } else {

@@ -227,16 +227,11 @@ fun MemberHomeScreen(
                     !u.bannerDismissed &&
                         u.updatesFeatureEnabled &&
                         u.hasNewerRelease &&
-                        (u.stage == AppUpdateStage.UPDATE_AVAILABLE ||
-                            u.stage == AppUpdateStage.READY_TO_INSTALL ||
-                            u.stage == AppUpdateStage.DOWNLOADING)
+                        u.stage == AppUpdateStage.UPDATE_AVAILABLE
                 }
                 if (bannerState != null) {
                     item {
                         val relVersion = bannerState.release?.version ?: bannerState.minRequiredVersion
-                        val isCachedReady = bannerState.stage == AppUpdateStage.READY_TO_INSTALL ||
-                            bannerState.isApkCachedForCurrentRelease
-                        val isDownloading = bannerState.stage == AppUpdateStage.DOWNLOADING
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -262,20 +257,12 @@ fun MemberHomeScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = when {
-                                            isDownloading -> "DOWNLOADING UPDATE"
-                                            isCachedReady -> "INSTALL READY"
-                                            else -> "UPDATE AVAILABLE"
-                                        },
+                                        text = "UPDATE",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = semantic.infoCyan
                                     )
                                     Text(
-                                        text = when {
-                                            isDownloading -> "GymChal v$relVersion • ${(bannerState.downloadProgress * 100).toInt()}%"
-                                            isCachedReady -> "GymChal v$relVersion downloaded • Tap to Install"
-                                            else -> "GymChal v$relVersion ready • Tap to download in-app"
-                                        },
+                                        text = "v$relVersion • Tap to update",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,

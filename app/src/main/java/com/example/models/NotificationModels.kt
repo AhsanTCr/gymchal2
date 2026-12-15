@@ -11,8 +11,7 @@ data class NotificationPreferences(
 enum class UpdateAvailabilityState {
     UP_TO_DATE,
     UPDATE_AVAILABLE,
-    CHECKING,
-    READY_TO_INSTALL
+    CHECKING
 }
 
 data class AppUpdateInfo(

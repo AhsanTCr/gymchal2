@@ -72,15 +72,15 @@ internal fun StudioScreenAndBannerPane(
     onUpdateDraft: (RemoteControlConfig) -> Unit
 ) {
     StudioSectionCard(
-        title = "Custom Promotional Banner Builder",
+        title = "Custom Promo Banner",
         subtitle = "Optional image URL renders only when filled; leaves zero trace when blank"
     ) {
-        StudioSwitchRow("Show Custom Promo Banner", draft.promoBannerEnabled) {
+        StudioSwitchRow("Show Promo Banner", draft.promoBannerEnabled) {
             onUpdateDraft(draft.copy(promoBannerEnabled = it))
         }
 
         Text(
-            text = "Target Placement",
+            text = "Placement",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -100,14 +100,14 @@ internal fun StudioScreenAndBannerPane(
         OutlinedTextField(
             value = draft.promoBannerTitle,
             onValueChange = { onUpdateDraft(draft.copy(promoBannerTitle = it)) },
-            label = { Text("Banner Headline") },
+            label = { Text("Headline") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.promoBannerSubtitle,
             onValueChange = { onUpdateDraft(draft.copy(promoBannerSubtitle = it)) },
-            label = { Text("Banner Description") },
+            label = { Text("Description") },
             minLines = 2,
             maxLines = 3,
             modifier = Modifier.fillMaxWidth()
@@ -115,22 +115,22 @@ internal fun StudioScreenAndBannerPane(
         OutlinedTextField(
             value = draft.promoBannerImageUrl,
             onValueChange = { onUpdateDraft(draft.copy(promoBannerImageUrl = it)) },
-            label = { Text("Banner Picture URL (Optional)") },
-            placeholder = { Text("Leave blank to hide image completely") },
+            label = { Text("Image URL") },
+            placeholder = { Text("Optional") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.promoBannerCtaLabel,
             onValueChange = { onUpdateDraft(draft.copy(promoBannerCtaLabel = it)) },
-            label = { Text("CTA Button Label (Optional)") },
+            label = { Text("Button Label") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.promoBannerActionUrl,
             onValueChange = { onUpdateDraft(draft.copy(promoBannerActionUrl = it)) },
-            label = { Text("Tap URL or WhatsApp Link (Optional)") },
+            label = { Text("Action URL") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -226,10 +226,10 @@ internal fun StudioScreenAndBannerPane(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        StudioSwitchRow("Hide Weekly Rhythm Card on Home", draft.homeHideWeeklyRhythm) {
+        StudioSwitchRow("Hide Weekly Rhythm", draft.homeHideWeeklyRhythm) {
             onUpdateDraft(draft.copy(homeHideWeeklyRhythm = it))
         }
-        StudioSwitchRow("Hide Club Spotlight Card on Home", draft.homeHideClubSpotlight) {
+        StudioSwitchRow("Hide Club Spotlight", draft.homeHideClubSpotlight) {
             onUpdateDraft(draft.copy(homeHideClubSpotlight = it))
         }
     }
@@ -300,12 +300,12 @@ private fun ScreenOverrideEditorCard(
         OutlinedTextField(
             value = override.imageUrl,
             onValueChange = { onUpdate(override.copy(imageUrl = it)) },
-            label = { Text("Override Image URL (Optional)") },
+            label = { Text("Image URL (Optional)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         ScheduleWindowSliders(
-            title = "Override Schedule",
+            title = "Schedule",
             startMs = override.scheduleStartMs,
             endMs = override.scheduleEndMs,
             onScheduleChange = { s, e ->
@@ -335,18 +335,18 @@ internal fun StudioChatModerationPane(
         title = "Club Lounge Moderation",
         subtitle = "Manage read-only locks, edit windows, and pinned moderator notices"
     ) {
-        StudioSwitchRow("Club Lounge Read-Only Mode", draft.clubChatReadOnlyMode) {
+        StudioSwitchRow("Read-Only Lounge", draft.clubChatReadOnlyMode) {
             onUpdateDraft(draft.copy(clubChatReadOnlyMode = it))
         }
         OutlinedTextField(
             value = draft.clubChatPinnedNotice,
             onValueChange = { onUpdateDraft(draft.copy(clubChatPinnedNotice = it)) },
-            label = { Text("Club Lounge Moderator Notice") },
+            label = { Text("Pinned Notice") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         SliderWithStepper(
-            label = "Chat Message Edit Window",
+            label = "Edit Window",
             value = draft.maxChatEditMinutes,
             valueRange = 1..120,
             step = 1,
@@ -356,7 +356,7 @@ internal fun StudioChatModerationPane(
     }
 
     StudioSectionCard(
-        title = "Club Lounge Messages (${clubMessages.size})",
+        title = "Lounge Messages (${clubMessages.size})",
         subtitle = "Tap trash to delete any club message permanently"
     ) {
         Row(
@@ -385,7 +385,7 @@ internal fun StudioChatModerationPane(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Club Lounge has no messages right now.",
+                    text = "No messages.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp)
@@ -638,26 +638,26 @@ internal fun StudioUpdatesAndJsonPane(
     var showJsonEditor by remember { mutableStateOf(false) }
 
     StudioSectionCard(
-        title = "Forced GitHub Update & Cache",
-        subtitle = "Control minimum app version and in-app APK updates"
+        title = "Forced GitHub Update",
+        subtitle = "Control minimum app version and release update checks"
     ) {
-        StudioSwitchRow("Enable Update Checks", draft.featureUpdatesEnabled) {
+        StudioSwitchRow("Update Checks", draft.featureUpdatesEnabled) {
             onUpdateDraft(draft.copy(featureUpdatesEnabled = it))
         }
-        StudioSwitchRow("Block App Until Updated", draft.forceUpdateEnabled) {
+        StudioSwitchRow("Force Update Lock", draft.forceUpdateEnabled) {
             onUpdateDraft(draft.copy(forceUpdateEnabled = it))
         }
         OutlinedTextField(
             value = draft.minRequiredVersion,
             onValueChange = { onUpdateDraft(draft.copy(minRequiredVersion = it)) },
-            label = { Text("Remote Min Version (e.g. 1.2.0)") },
+            label = { Text("Min Version (e.g. 1.2.0)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.updateForceMessage,
             onValueChange = { onUpdateDraft(draft.copy(updateForceMessage = it)) },
-            label = { Text("Force Update Message") },
+            label = { Text("Update Message") },
             minLines = 2,
             maxLines = 3,
             modifier = Modifier.fillMaxWidth()
@@ -667,41 +667,17 @@ internal fun StudioUpdatesAndJsonPane(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "Installed: v${AppConfig.INSTALLED_VERSION} • Repo: ${AppConfig.DEFAULT_GITHUB_REPO}",
-                    style = MaterialTheme.typography.labelSmall
-                )
-                Text(
-                    text = if (updaterState.cachedApkVersion != null) {
-                        "Cached APK: v${updaterState.cachedApkVersion} (${updaterState.cachedApkSizeBytes / (1024 * 1024)} MB)"
-                    } else {
-                        "Cached APK: None"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "Installed: v${AppConfig.INSTALLED_VERSION} • Repo: ${AppConfig.DEFAULT_GITHUB_REPO}",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(12.dp)
+            )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        OutlinedButton(
+            onClick = { AppUpdateManager.checkForUpdates(context, force = true) },
+            modifier = Modifier.fillMaxWidth()
         ) {
-            OutlinedButton(
-                onClick = { AppUpdateManager.checkForUpdates(context, force = true) },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Check GitHub")
-            }
-            OutlinedButton(
-                onClick = { AppUpdateManager.clearCachedApks(context) },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Clear Cache")
-            }
+            Text("Check GitHub Releases")
         }
         OutlinedButton(
             onClick = { AppUpdateManager.setSimulatedUpdate(!updaterState.isSimulatedUpdate) },
@@ -808,28 +784,28 @@ internal fun StudioBroadcastPane(
             )
         }
 
-        StudioSwitchRow("Play Notification Sound", draft.broadcastSoundEnabled) {
+        StudioSwitchRow("Play Sound", draft.broadcastSoundEnabled) {
             onUpdateDraft(draft.copy(broadcastSoundEnabled = it))
         }
 
         OutlinedTextField(
             value = draft.broadcastNotificationTitle,
             onValueChange = { onUpdateDraft(draft.copy(broadcastNotificationTitle = it)) },
-            label = { Text("Broadcast Title") },
+            label = { Text("Title") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = draft.broadcastNotificationBody,
             onValueChange = { onUpdateDraft(draft.copy(broadcastNotificationBody = it)) },
-            label = { Text("Broadcast Message Body") },
+            label = { Text("Message") },
             minLines = 3,
             maxLines = 5,
             modifier = Modifier.fillMaxWidth()
         )
 
         SliderWithStepper(
-            label = "Schedule Delay (0 = Immediate)",
+            label = "Delay (0 = Now)",
             value = delayMinutes,
             valueRange = 0..1440,
             step = 5,

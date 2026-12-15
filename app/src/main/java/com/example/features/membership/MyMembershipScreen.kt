@@ -58,6 +58,7 @@ import com.example.remote.RemoteControlConfig
 import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.ApexSubScreenTopBar
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MembershipStatusBadge
 import com.example.ui.components.PrimaryAthleticButton
 import com.example.ui.theme.LocalGymSemanticColors
@@ -108,7 +109,14 @@ fun MyMembershipScreen(
             ApexSubScreenTopBar(
                 title = "My Membership",
                 subtitle = remoteConfig.clubDisplayNameOverride.takeIf { it.isNotBlank() },
-                onBackClick = onNavigateBack
+                onBackClick = onNavigateBack,
+                trailingContent = {
+                    InfoHintButton(
+                        title = "Membership Rules",
+                        details = "Monthly fee: Rs. ${remoteConfig.monthlyFeeAmount}\nGrace period: ${remoteConfig.membershipGraceDays} days after due date.",
+                        testTag = "membership_info_button"
+                    )
+                }
             )
 
             if (state.isLoading && overview == null) {
@@ -331,7 +339,7 @@ fun MyMembershipScreen(
                     },
                     modifier = Modifier.testTag("membership_start_date_next")
                 ) {
-                    Text("Next: Renewal Date")
+                    Text("Next")
                 }
             },
             dismissButton = {

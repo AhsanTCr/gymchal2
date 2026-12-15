@@ -48,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.models.NotificationPreferences
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.StudioModalSurface
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.utils.NotificationHelper
@@ -105,7 +106,7 @@ fun NotificationPreferencesDialog(
 
     StudioModalSurface(
         title = "Alerts & Reminders",
-        subtitle = "System notifications & preferences",
+        subtitle = "Preferences",
         icon = Icons.Rounded.NotificationsActive,
         accentColor = semantic.infoCyan,
         onDismiss = onDismiss,
@@ -142,7 +143,7 @@ fun NotificationPreferencesDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = if (hasPermission) "System notifications active" else "System notifications are off",
+                        text = if (hasPermission) "Alerts on" else "Alerts off",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
@@ -221,7 +222,7 @@ fun NotificationPreferencesDialog(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.size(6.dp))
-                Text("Send Test Notification")
+                Text("Test Alert")
             }
 
             if (!statusMessage.isNullOrBlank()) {
@@ -269,24 +270,26 @@ private fun PrefToggleItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 10.dp)
+                    .padding(end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                InfoHintButton(
+                    title = title,
+                    details = subtitle
                 )
             }
             Switch(checked = checked, onCheckedChange = onCheckedChange)

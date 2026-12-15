@@ -227,8 +227,6 @@ class ProfileViewModel(
 
         val updateState = when (updater.stage) {
             AppUpdateStage.CHECKING -> UpdateAvailabilityState.CHECKING
-            AppUpdateStage.DOWNLOADING,
-            AppUpdateStage.READY_TO_INSTALL,
             AppUpdateStage.UPDATE_AVAILABLE,
             AppUpdateStage.UP_TO_DATE,
             AppUpdateStage.IDLE,

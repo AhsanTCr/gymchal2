@@ -87,8 +87,8 @@ fun StyledEditProfileDialog(
     val isHandleValid = ValidationUtils.isValidAthleteHandle(draftHandle)
 
     StudioModalSurface(
-        title = "Edit Athlete Profile",
-        subtitle = "Identity, handle & personal goal",
+        title = "Edit Profile",
+        subtitle = "Identity & goal",
         icon = Icons.Rounded.Edit,
         accentColor = MaterialTheme.colorScheme.primary,
         onDismiss = { if (!isSaving) onDismiss() },
@@ -107,7 +107,7 @@ fun StyledEditProfileDialog(
                     draftName = it.take(80)
                     errorText = null
                 },
-                label = { Text("Full Name") },
+                label = { Text("Name") },
                 leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier
@@ -124,7 +124,7 @@ fun StyledEditProfileDialog(
                         .take(30)
                     errorText = null
                 },
-                label = { Text("Public @Handle (optional)") },
+                label = { Text("@Handle") },
                 prefix = {
                     Text(
                         text = "@",
@@ -133,15 +133,9 @@ fun StyledEditProfileDialog(
                     )
                 },
                 leadingIcon = { Icon(Icons.Rounded.AlternateEmail, contentDescription = null) },
-                supportingText = {
-                    Text(
-                        text = if (!isHandleValid && draftHandle.isNotEmpty()) {
-                            "Use 2–30 lowercase letters, numbers, or _"
-                        } else {
-                            "Shown beneath your name on profile"
-                        }
-                    )
-                },
+                supportingText = if (!isHandleValid && draftHandle.isNotEmpty()) {
+                    { Text("Use 2–30 letters, numbers, or _") }
+                } else null,
                 isError = !isHandleValid && draftHandle.isNotEmpty(),
                 singleLine = true,
                 modifier = Modifier
@@ -155,8 +149,8 @@ fun StyledEditProfileDialog(
                     draftBio = it.replace("\n", " ").take(90)
                     errorText = null
                 },
-                label = { Text("Athlete Bio / Motto (optional)") },
-                placeholder = { Text("e.g. 5am compound lifts • consistency first") },
+                label = { Text("Bio") },
+                placeholder = { Text("5am lifts • consistency") },
                 supportingText = {
                     Text("${draftBio.length}/90")
                 },
@@ -172,7 +166,7 @@ fun StyledEditProfileDialog(
                     draftPhone = it.take(32)
                     errorText = null
                 },
-                label = { Text("Phone (optional)") },
+                label = { Text("Phone") },
                 leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier
@@ -186,7 +180,7 @@ fun StyledEditProfileDialog(
                     draftGoal = it.take(140)
                     errorText = null
                 },
-                label = { Text("Primary Goal") },
+                label = { Text("Goal") },
                 leadingIcon = { Icon(Icons.Rounded.FitnessCenter, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier
@@ -306,12 +300,12 @@ fun StyledAttendanceHistoryDialog(
                         modifier = Modifier.size(28.dp)
                     )
                     Text(
-                        text = "No sessions logged yet",
+                        text = "No check-ins yet",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Scan the gym entrance QR to start your streak.",
+                        text = "Scan entrance QR.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -501,7 +495,7 @@ fun StyledDeleteAccountConfirmDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "For security, Google requires a fresh sign-in before deleting your account. Tap below to verify with Google and finish deletion.",
+                    text = "Verify with Google to remove account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = semantic.warningAmber,
                     modifier = Modifier.padding(12.dp)

@@ -86,6 +86,7 @@ import com.example.models.GymAnnouncement
 import com.example.models.MemberProfile
 import com.example.models.MembershipOverview
 import com.example.models.TodayAttendanceState
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MembershipStatusBadge
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlin.math.PI
@@ -190,9 +191,9 @@ internal fun StudioHeroStreakAndRankCard(
 
     val motiveTitle = when {
         checkedIn && proteinRatio >= 0.8f -> "All Cylinders Firing"
-        checkedIn -> "Session Locked • Keep Fueling"
-        member.stats.currentStreakDays >= 7 -> "Protect Your ${member.stats.currentStreakDays}d Streak"
-        else -> "Own Today's Session"
+        checkedIn -> "Checked In"
+        member.stats.currentStreakDays >= 7 -> "${member.stats.currentStreakDays}d Streak Active"
+        else -> "Today's Session"
     }
 
     val heroCardBg = Brush.verticalGradient(
@@ -616,15 +617,15 @@ internal fun WeeklyRhythmStripCard(
                         color = semantic.infoCyan
                     )
                     Text(
-                        text = "$completedCount of $targetCount target sessions",
+                        text = "$completedCount/$targetCount sessions",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Text(
-                    text = "Tap day",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                InfoHintButton(
+                    title = "7-Day Rhythm",
+                    details = "Green shows logged check-ins (tap to inspect time). Cyan marks rest protection. Tap today's slot to check in.",
+                    testTag = "home_rhythm_info_button"
                 )
             }
 
@@ -941,7 +942,7 @@ internal fun MembershipPassStripCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Manage Pass & Payments",
+                                text = "Manage Pass",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = semantic.infoCyan
                             )
@@ -1091,7 +1092,7 @@ internal fun ClubPulseSpotlightCard(
                 )
             } else {
                 Text(
-                    text = "View club events, challenges, and coaching schedules.",
+                    text = "Club events & notices.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -69,10 +69,10 @@ internal fun StudioPopupsPane(
     }
 
     StudioSectionCard(
-        title = "Popups Library & Master Switch",
+        title = "Popups Library",
         subtitle = "Each popup runs with its own schedule, timers, accent, image, and payment slots"
     ) {
-        StudioSwitchRow("Enable Timed Popups Globally", draft.featurePopupsEnabled) {
+        StudioSwitchRow("Timed Popups", draft.featurePopupsEnabled) {
             onUpdateDraft(draft.copy(featurePopupsEnabled = it))
         }
 
@@ -121,7 +121,7 @@ internal fun StudioPopupsPane(
         ) {
             Icon(Icons.Rounded.Add, null, Modifier.size(16.dp))
             Spacer(Modifier.size(6.dp))
-            Text("Add New Custom Popup")
+            Text("Add Popup")
         }
     }
 
@@ -164,27 +164,27 @@ internal fun StudioPopupsPane(
         OutlinedTextField(
             value = selectedPopup.title,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(title = it)) },
-            label = { Text("Popup Title") },
+            label = { Text("Title") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = selectedPopup.message,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(message = it)) },
-            label = { Text("Popup Message") },
+            label = { Text("Message") },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth()
         )
 
         AccentSwatchSelector(
-            label = "Popup Accent Color",
+            label = "Accent",
             selectedHex = selectedPopup.accentHex,
             onHexChange = { updateSelectedPopup(selectedPopup.copy(accentHex = it)) }
         )
 
         ScheduleWindowSliders(
-            title = "Popup Schedule Window",
+            title = "Schedule",
             startMs = selectedPopup.scheduleStartMs,
             endMs = selectedPopup.scheduleEndMs,
             onScheduleChange = { startMs, endMs ->
@@ -199,7 +199,7 @@ internal fun StudioPopupsPane(
     }
 
     StudioSectionCard(
-        title = "Timing & Impression Controls",
+        title = "Timing & Limits",
         subtitle = "Adjust every timing value with sliders and +/- steppers"
     ) {
         SliderWithStepper(
@@ -219,7 +219,7 @@ internal fun StudioPopupsPane(
             onValueChange = { updateSelectedPopup(selectedPopup.copy(closeUnlockSeconds = it)) }
         )
         SliderWithStepper(
-            label = "Cooldown Between Views",
+            label = "Cooldown",
             value = selectedPopup.cooldownHours,
             valueRange = 0..720,
             step = 1,
@@ -227,7 +227,7 @@ internal fun StudioPopupsPane(
             onValueChange = { updateSelectedPopup(selectedPopup.copy(cooldownHours = it)) }
         )
         SliderWithStepper(
-            label = "Max Views Per Device (0 = Unlimited)",
+            label = "Max Views (0 = ∞)",
             value = selectedPopup.maxImpressions,
             valueRange = 0..500,
             step = 5,
@@ -236,13 +236,13 @@ internal fun StudioPopupsPane(
     }
 
     StudioSectionCard(
-        title = "Picture Popup Mode",
+        title = "Picture Popup",
         subtitle = "Preloaded on launch before popup appears; height adapts safely to image dimensions"
     ) {
         OutlinedTextField(
             value = selectedPopup.imageUrl,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(imageUrl = it)) },
-            label = { Text("Popup Image URL (Optional)") },
+            label = { Text("Image URL") },
             placeholder = { Text("https://.../poster.jpg") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -251,63 +251,63 @@ internal fun StudioPopupsPane(
             StudioSwitchRow("Show Text With Picture", selectedPopup.showTextWithImage) {
                 updateSelectedPopup(selectedPopup.copy(showTextWithImage = it))
             }
-            StudioSwitchRow("Picture Only (Hide Buttons & Links)", selectedPopup.imageOnlyNoButtons) {
+            StudioSwitchRow("Picture Only", selectedPopup.imageOnlyNoButtons) {
                 updateSelectedPopup(selectedPopup.copy(imageOnlyNoButtons = it))
             }
         }
     }
 
     StudioSectionCard(
-        title = "Payment Slots & Action Links",
+        title = "Payment Slots & Links",
         subtitle = "Choose which payment cards or custom link buttons appear on this popup"
     ) {
-        StudioSwitchRow("Show JazzCash Slot", selectedPopup.showJazzCash) {
+        StudioSwitchRow("JazzCash", selectedPopup.showJazzCash) {
             updateSelectedPopup(selectedPopup.copy(showJazzCash = it))
         }
-        StudioSwitchRow("Show EasyPaisa Slot", selectedPopup.showEasyPaisa) {
+        StudioSwitchRow("EasyPaisa", selectedPopup.showEasyPaisa) {
             updateSelectedPopup(selectedPopup.copy(showEasyPaisa = it))
         }
-        StudioSwitchRow("Show UPI Slot", selectedPopup.showUpi) {
+        StudioSwitchRow("UPI", selectedPopup.showUpi) {
             updateSelectedPopup(selectedPopup.copy(showUpi = it))
         }
-        StudioSwitchRow("Show WhatsApp Direct Slot", selectedPopup.showWhatsApp) {
+        StudioSwitchRow("WhatsApp", selectedPopup.showWhatsApp) {
             updateSelectedPopup(selectedPopup.copy(showWhatsApp = it))
         }
-        StudioSwitchRow("Show Creator Support Link", selectedPopup.showSupportLink) {
+        StudioSwitchRow("Support Link", selectedPopup.showSupportLink) {
             updateSelectedPopup(selectedPopup.copy(showSupportLink = it))
         }
 
         OutlinedTextField(
             value = selectedPopup.primaryButtonLabel,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(primaryButtonLabel = it)) },
-            label = { Text("Primary Button Label (Optional)") },
+            label = { Text("Primary Button") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = selectedPopup.primaryButtonUrl,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(primaryButtonUrl = it)) },
-            label = { Text("Primary Button URL (Optional)") },
+            label = { Text("Primary URL") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = selectedPopup.secondaryButtonLabel,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(secondaryButtonLabel = it)) },
-            label = { Text("Secondary Button Label (Optional)") },
+            label = { Text("Secondary Button") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = selectedPopup.secondaryButtonUrl,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(secondaryButtonUrl = it)) },
-            label = { Text("Secondary Button URL (Optional)") },
+            label = { Text("Secondary URL") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
 
         DynamicLinkButtonsEditor(
-            title = "Additional Popup Links (GitHub, Instagram, WhatsApp, URL)",
+            title = "Extra Links",
             links = selectedPopup.extraLinks,
             onUpdateLinks = { updateSelectedPopup(selectedPopup.copy(extraLinks = it)) }
         )

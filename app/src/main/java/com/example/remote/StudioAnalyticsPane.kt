@@ -77,13 +77,13 @@ internal fun StudioAnalyticsPane(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Live Club & Popup Analytics",
+                text = "Club & Popup Stats",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
             )
             val updatedText = if (analytics.lastRefreshedMs > 0L) {
                 "Updated ${SimpleDateFormat("hh:mm:ss a", Locale.US).format(Date(analytics.lastRefreshedMs))}"
             } else {
-                "Real-time Firestore club telemetry"
+                "Live telemetry"
             }
             Text(
                 text = updatedText,
@@ -299,13 +299,13 @@ internal fun StudioAnalyticsPane(
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
     Text(
-        text = "Per-Member Gym & Popup Breakdown (${analytics.memberRows.size})",
+        text = "Members (${analytics.memberRows.size})",
         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
     )
     OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        label = { Text("Search Member Name or @handle") },
+        label = { Text("Search name or @handle") },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
@@ -349,7 +349,7 @@ internal fun StudioAnalyticsPane(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = if (analytics.isLoading) "Loading club records..." else "No matching member analytics yet.",
+                text = if (analytics.isLoading) "Loading..." else "No matching records.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(14.dp)

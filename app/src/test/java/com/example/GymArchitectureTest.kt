@@ -8,6 +8,7 @@ import com.example.database.MemberPresenceDoc
 import com.example.database.MemberSettingsDoc
 import com.example.database.MembershipRecordDoc
 import com.example.features.ai.AiProvider
+import com.example.features.ai.GroqAiEngine
 import com.example.features.ai.buildCreatorSystemPrompt
 import com.example.features.ai.sanitizeGroqKey
 import com.example.features.chat.ChatDomainUtils
@@ -466,19 +467,18 @@ class GymArchitectureTest {
     }
 
     @Test
-    fun `updater routes available updates to playstore bolt host and toggles in-app storefront`() {
+    fun `updater routes available updates to playstore bolt host and enforces https urls`() {
         assertEquals("https://playstore.bolt.host", AppConfig.PLAYSTORE_UPDATE_URL)
 
         val defaultState = AppUpdateManagerState()
         assertEquals("https://playstore.bolt.host", defaultState.storefrontUrl)
         assertEquals("https://playstore.bolt.host", defaultState.releasePageUrl)
-        assertFalse(defaultState.isInAppStorefrontOpen)
 
-        AppUpdateManager.openInAppStorefront()
-        assertTrue(AppUpdateManager.state.value.isInAppStorefrontOpen)
-
-        AppUpdateManager.closeInAppStorefront()
-        assertFalse(AppUpdateManager.state.value.isInAppStorefrontOpen)
+        assertEquals(
+            "https://github.com/AhsanTCr/GymChal/releases/latest",
+            AppUpdateManager.normalizeHttpsUrl("http://github.com/AhsanTCr/GymChal/releases/latest")
+        )
+        assertNull(AppUpdateManager.normalizeHttpsUrl("javascript:alert(1)"))
     }
 
     @Test
@@ -848,5 +848,44 @@ class GymArchitectureTest {
         assertFalse(legacyParsed.donatePopup.enabled)
         assertTrue(legacyParsed.tellUsPopup.enabled)
         assertEquals("Creator Assistant", legacyParsed.sanitizedAiName())
+    }
+
+    @Test
+    fun `groq engine detects missing or restricted model errors and prioritizes permitted chat models`() {
+        assertTrue(
+            GroqAiEngine.isModelAccessOrMissingError(
+                404,
+                """{"error":{"message":"The model `llama-3.1-8b-instant` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}"""
+            )
+        )
+        assertTrue(
+            GroqAiEngine.isModelAccessOrMissingError(
+                400,
+                """{"error":{"message":"The model `gemma2-9b-it` has been decommissioned","code":"model_decommissioned"}}"""
+            )
+        )
+        assertFalse(
+            GroqAiEngine.isModelAccessOrMissingError(
+                401,
+                """{"error":{"message":"Invalid API Key"}}"""
+            )
+        )
+
+        val candidates = GroqAiEngine.prioritizeCandidateChatModels(
+            availableIds = listOf(
+                "whisper-large-v3",
+                "playai-tts",
+                "meta-llama/llama-prompt-guard-2-86m",
+                "llama-3.1-8b-instant",
+                "qwen/qwen3-32b",
+                "openai/gpt-oss-20b",
+                "llama-3.3-70b-versatile"
+            ),
+            excludedModel = "llama-3.1-8b-instant"
+        )
+        assertEquals(
+            listOf("llama-3.3-70b-versatile", "openai/gpt-oss-20b", "qwen/qwen3-32b"),
+            candidates
+        )
     }
 }

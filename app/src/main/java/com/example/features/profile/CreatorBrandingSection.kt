@@ -330,7 +330,7 @@ fun DonateSupportDialog(
 
                 Text(
                     text = remoteConfig.donatePopup.message.ifBlank {
-                        "Thank you for using GymChal! Support ongoing development via the verified channels below."
+                        "Support ongoing updates:"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -580,13 +580,30 @@ fun copyTextToClipboard(context: Context, label: String, value: String) {
 }
 
 fun openExternalLink(context: Context, rawUrl: String) {
-    val normalized = rawUrl.trim().let {
-        if (it.startsWith("http://", true) || it.startsWith("https://", true)) it else "https://$it"
+    val trimmed = rawUrl.trim()
+    if (trimmed.isBlank()) return
+    val lower = trimmed.lowercase()
+    if (lower.startsWith("javascript:") || lower.startsWith("file:") || lower.startsWith("content:") || lower.startsWith("intent:")) {
+        Toast.makeText(context, "Unsupported link format", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val normalized = when {
+        lower.startsWith("https://") -> trimmed
+        lower.startsWith("http://") -> "https://${trimmed.substring(7)}"
+        else -> "https://$trimmed"
+    }
+    val parsed = Uri.parse(normalized)
+    val scheme = parsed.scheme?.lowercase()
+    if (scheme != "https" || parsed.host.isNullOrBlank()) {
+        Toast.makeText(context, "Unsupported link format", Toast.LENGTH_SHORT).show()
+        return
     }
     runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
+        val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
         context.startActivity(intent)
     }.onFailure {

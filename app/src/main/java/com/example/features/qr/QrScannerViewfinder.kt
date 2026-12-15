@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,6 +60,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.config.AppConfig
+import com.example.ui.components.InfoHintButton
 import com.example.ui.theme.LocalGymSemanticColors
 
 @Composable
@@ -198,13 +200,13 @@ fun QrScannerViewfinder(
                         modifier = Modifier.size(64.dp)
                     )
                     Text(
-                        text = if (isConfirmed) "Entrance QR Verified" else "Align Common Gym Entrance QR",
+                        text = if (isConfirmed) "Verified" else "Align Entrance QR",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Entrance Code: ${entranceCode.ifBlank { AppConfig.COMMON_ENTRANCE_QR_CODE }}",
+                        text = "Code: ${entranceCode.ifBlank { AppConfig.COMMON_ENTRANCE_QR_CODE }}",
                         style = MaterialTheme.typography.labelSmall,
                         color = semantic.accentVolt
                     )
@@ -253,24 +255,27 @@ fun QrScannerViewfinder(
                         )
                     }
                     Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = "Camera Permission Needed",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Allow camera access so GymChal can scan the physical QR code posted at the gym entrance.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF94A3B8),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Camera Access",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White
+                        )
+                        InfoHintButton(
+                            title = "Camera Permission",
+                            details = "Camera access lets GymChal scan the physical QR code posted at the gym entrance. No photos or video are stored.",
+                            tint = Color(0xFF94A3B8)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = onRequestCameraPermission,
                         modifier = Modifier.testTag("qr_grant_camera_button")
                     ) {
-                        Text("Enable Camera Scanner")
+                        Text("Allow Camera")
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
@@ -283,7 +288,7 @@ fun QrScannerViewfinder(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("Verify Reception Check-In", color = Color.White)
+                        Text("Verify Check-In", color = Color.White)
                     }
                 }
             }

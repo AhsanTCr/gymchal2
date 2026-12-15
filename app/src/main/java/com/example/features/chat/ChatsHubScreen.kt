@@ -65,6 +65,7 @@ import com.example.remote.RemoteControlConfig
 import com.example.remote.RemoteCustomPromoBannerCard
 import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
 
@@ -120,16 +121,20 @@ fun ChatsHubScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = stringResource(R.string.chat_screen_title),
                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground
                             )
-                            Text(
-                                text = "Club Lounge & athlete direct messages",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            InfoHintButton(
+                                title = "GymChal Chats",
+                                details = "Club Lounge is shared with all club members. Long-press or tap any message to reply, react, or block. Tap + to start a private DM.",
+                                testTag = "chat_hub_info_button"
                             )
                         }
                         Row(
@@ -210,7 +215,7 @@ fun ChatsHubScreen(
                                         borderColor = semantic.activeGreenContainer
                                     )
                                     Text(
-                                        text = "${state.totalActiveNowCount} active now",
+                                        text = "${state.totalActiveNowCount} online",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = semantic.activeGreen,
                                         maxLines = 1,
@@ -349,11 +354,11 @@ fun ChatsHubScreen(
                             ) {
                                 EmptyStateView(
                                     icon = Icons.Rounded.ChatBubbleOutline,
-                                    title = if (queryLower.isEmpty()) "No Direct Chats Yet" else "No Matching Conversations",
+                                    title = if (queryLower.isEmpty()) "No DMs Yet" else "No Matches",
                                     subtitle = if (queryLower.isEmpty()) {
-                                        "Tap New Chat below to start a private conversation with any GymChal member."
+                                        "Tap + to message a member."
                                     } else {
-                                        "Try another member name or keyword."
+                                        "Try another search."
                                     }
                                 )
                                 if (queryLower.isEmpty()) {
@@ -361,7 +366,7 @@ fun ChatsHubScreen(
                                         onClick = { showMemberPicker = true },
                                         modifier = Modifier.testTag("chat_empty_start_dm_button")
                                     ) {
-                                        Text("Start Direct Message")
+                                        Text("New Chat")
                                     }
                                 }
                             }
@@ -683,7 +688,7 @@ private fun DirectThreadRowCard(
                                 )
                             }
                             Text(
-                                text = thread.lastMessageText.ifBlank { "Tap to chat privately" },
+                                text = thread.lastMessageText.ifBlank { "Tap to chat" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = if (thread.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,

@@ -84,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.config.AppConfig
 import com.example.ui.components.ApexSubScreenTopBar
+import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MemberAvatar
 import com.example.ui.components.PrimaryAthleticButton
 import com.example.ui.theme.LocalGymSemanticColors
@@ -160,9 +161,9 @@ fun RegisterScreen(
                     RegisterStep.JOINING_DATE -> stringResource(R.string.onboarding_joining_date_title)
                 },
                 subtitle = when (state.currentStep) {
-                    RegisterStep.DETAILS -> "Step 1 of 3 • Personal Details"
-                    RegisterStep.SELECT_GYM -> "Step 2 of 3 • Club Verification"
-                    RegisterStep.JOINING_DATE -> "Step 3 of 3 • Start Date"
+                    RegisterStep.DETAILS -> "Step 1/3 • Details"
+                    RegisterStep.SELECT_GYM -> "Step 2/3 • Club"
+                    RegisterStep.JOINING_DATE -> "Step 3/3 • Start"
                 },
                 onBackClick = {
                     if (!viewModel.goBackRegisterStep()) {
@@ -504,9 +505,14 @@ fun RegisterScreen(
                                                         modifier = Modifier.size(13.dp)
                                                     )
                                                     Text(
-                                                        text = "Verified Club • Code Required",
+                                                        text = "Code required",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    InfoHintButton(
+                                                        title = "Club Code",
+                                                        details = "Requires 6-digit gym access code from your trainer or admin.",
+                                                        testTag = "register_club_code_info_button"
                                                     )
                                                 }
                                             }
@@ -699,7 +705,7 @@ fun RegisterScreen(
                             .testTag("register_signin_link")
                     ) {
                         Text(
-                            text = "Already registered? Sign In",
+                            text = "Already registered? Sign in",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )

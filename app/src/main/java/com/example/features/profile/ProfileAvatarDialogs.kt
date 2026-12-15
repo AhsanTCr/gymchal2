@@ -187,7 +187,7 @@ fun AvatarCropperDialog(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Drag or pinch to center",
+                                    text = "Drag or pinch",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -616,7 +616,7 @@ fun AvatarLightboxDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Pinch or double-tap to inspect",
+                    text = "Pinch or double-tap",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.65f)
                 )
