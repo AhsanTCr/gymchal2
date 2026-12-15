@@ -68,8 +68,7 @@ data class AppUpdateManagerState(
             hasNewerRelease
 
     val releasePageUrl: String
-        get() = release?.releasePageUrl?.takeIf { it.isNotBlank() }
-            ?: storefrontUrl.takeIf { it.isNotBlank() }
+        get() = storefrontUrl.takeIf { it.isNotBlank() }
             ?: AppConfig.PLAYSTORE_UPDATE_URL
 
     val shouldShowAutoUpdateDialog: Boolean
@@ -121,8 +120,8 @@ object AppUpdateManager {
                     version = cleanMin,
                     releaseName = "GymChal v$cleanMin",
                     releaseDate = "Required Update",
-                    downloadUrl = "https://github.com/${current.githubRepo}/releases/latest",
-                    releasePageUrl = "https://github.com/${current.githubRepo}/releases/latest",
+                    downloadUrl = AppConfig.PLAYSTORE_UPDATE_URL,
+                    releasePageUrl = AppConfig.PLAYSTORE_UPDATE_URL,
                     highlights = listOf(forceMessage.ifBlank { "Mandatory update required." })
                 )
             } else {
@@ -257,8 +256,8 @@ object AppUpdateManager {
                     version = cleanVer,
                     releaseName = "GymChal v$cleanVer (Preview)",
                     releaseDate = "Simulated",
-                    downloadUrl = "https://github.com/${current.githubRepo}/releases/latest",
-                    releasePageUrl = "https://github.com/${current.githubRepo}/releases/latest",
+                    downloadUrl = AppConfig.PLAYSTORE_UPDATE_URL,
+                    releasePageUrl = AppConfig.PLAYSTORE_UPDATE_URL,
                     highlights = listOf(
                         "Blocking forced update preview",
                         "Remote minimum version enforcement",
@@ -302,7 +301,7 @@ object AppUpdateManager {
     }
 
     fun openReleaseInBrowser(context: Context): Boolean =
-        openStorefrontInBrowser(context, _state.value.releasePageUrl)
+        openStorefrontInBrowser(context, _state.value.storefrontUrl)
 
     fun dismissHomeBanner() {
         _state.update { it.copy(bannerDismissed = true) }

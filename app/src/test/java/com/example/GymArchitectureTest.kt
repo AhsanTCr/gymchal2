@@ -475,6 +475,18 @@ class GymArchitectureTest {
         assertEquals("https://playstore.bolt.host", defaultState.storefrontUrl)
         assertEquals("https://playstore.bolt.host", defaultState.releasePageUrl)
 
+        val stateWithGithubRelease = defaultState.copy(
+            release = GitHubReleaseResult(
+                tagName = "v9.9.9",
+                version = "9.9.9",
+                releaseDate = "Today",
+                downloadUrl = "https://github.com/AhsanTCr/GymChal/releases/download/v9.9.9/app.apk",
+                releasePageUrl = "https://github.com/AhsanTCr/GymChal/releases/tag/v9.9.9",
+                highlights = emptyList()
+            )
+        )
+        assertEquals("https://playstore.bolt.host", stateWithGithubRelease.releasePageUrl)
+
         assertEquals(
             "https://github.com/AhsanTCr/GymChal/releases/latest",
             AppUpdateManager.normalizeHttpsUrl("http://github.com/AhsanTCr/GymChal/releases/latest")
