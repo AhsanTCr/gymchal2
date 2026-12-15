@@ -113,7 +113,8 @@ object DeveloperControlStore {
             it.copy(
                 isSyncConnected = false,
                 popupShownThisSession = false,
-                activeTimedPopupId = null
+                activeTimedPopupId = null,
+                activeProUpgradeRequest = null
             )
         }
     }
@@ -322,6 +323,34 @@ object DeveloperControlStore {
 
     fun dismissActiveTimedPopup() {
         _state.update { it.copy(activeTimedPopupId = null) }
+    }
+
+    fun openProUpgradePopup(
+        trigger: ProRestrictionTrigger? = null,
+        customReasonTitle: String? = null,
+        customReasonMessage: String? = null,
+        isPreviewFromStudio: Boolean = false
+    ) {
+        val current = _state.value
+        val proConfig = current.effectiveConfig.proConfig
+        if (!isPreviewFromStudio) {
+            if (!proConfig.enabled) return
+            if (trigger != null && !proConfig.isTriggerEnabled(trigger)) return
+        }
+        _state.update {
+            it.copy(
+                activeProUpgradeRequest = ProUpgradeRequest(
+                    trigger = trigger,
+                    customReasonTitle = customReasonTitle,
+                    customReasonMessage = customReasonMessage,
+                    isPreviewFromStudio = isPreviewFromStudio
+                )
+            )
+        }
+    }
+
+    fun dismissProUpgradePopup() {
+        _state.update { it.copy(activeProUpgradeRequest = null) }
     }
 
     fun evaluateAndSelectPopup(
@@ -549,6 +578,8 @@ object DeveloperControlStore {
         put("broadcastScheduleMs", config.broadcastScheduleMs)
         put("broadcastChannelType", config.broadcastChannelType)
         put("broadcastSoundEnabled", config.broadcastSoundEnabled)
+        put("proConfig", mapToJsonValue(config.proConfig.toMap()))
+        put("proMemberUserIds", JSONArray(config.proMemberUserIds))
         put("updatedByEmail", config.updatedByEmail)
         put("updatedAtMs", config.updatedAtMs)
     }

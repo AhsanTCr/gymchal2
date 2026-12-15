@@ -49,6 +49,14 @@ service cloud.firestore {
              remoteConfigData().clubChatReadOnlyMode == true;
     }
 
+    function isProMember() {
+      return isSignedIn() &&
+             remoteConfigExists() &&
+             ('proMemberUserIds' in remoteConfigData()) &&
+             remoteConfigData().proMemberUserIds is list &&
+             (request.auth.uid in remoteConfigData().proMemberUserIds);
+    }
+
     function maxChatEditMinutes() {
       return (remoteConfigExists() &&
               ('maxChatEditMinutes' in remoteConfigData()) &&
@@ -673,7 +681,7 @@ service cloud.firestore {
       allow create: if isValidId(messageId) &&
                        isSignedIn() &&
                        !isGlobalChatBlocked() &&
-                       (!isClubLoungeReadOnly() || isAdmin() || isDeveloperStudioOwner()) &&
+                       (!isClubLoungeReadOnly() || isAdmin() || isDeveloperStudioOwner() || isProMember()) &&
                        incoming().senderId == request.auth.uid &&
                        !('editedAt' in incoming()) &&
                        incoming().expiresAt >= request.time &&
@@ -689,7 +697,7 @@ service cloud.firestore {
                        incoming().expiresAt == existing().expiresAt && (
                          isCallerReactionOnlyMutation() ||
                          (existing().senderId == request.auth.uid &&
-                          request.time <= existing().createdAt + duration.value(maxChatEditMinutes(), 'm') &&
+                          (isProMember() || request.time <= existing().createdAt + duration.value(maxChatEditMinutes(), 'm')) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAt']) &&
                           isValidTimestamp(incoming().editedAt))
                        );
@@ -775,7 +783,7 @@ service cloud.firestore {
                          incoming().expiresAt == existing().expiresAt && (
                            isCallerReactionOnlyMutation() ||
                            (existing().senderId == request.auth.uid &&
-                            request.time <= existing().createdAt + duration.value(maxChatEditMinutes(), 'm') &&
+                            (isProMember() || request.time <= existing().createdAt + duration.value(maxChatEditMinutes(), 'm')) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAt']) &&
                             isValidTimestamp(incoming().editedAt))
                          );

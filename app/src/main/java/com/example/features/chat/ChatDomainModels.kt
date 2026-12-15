@@ -52,7 +52,8 @@ data class ChatMessageUi(
     val isMine: Boolean = false,
     val isEdited: Boolean = false,
     val isReadByPartner: Boolean = false,
-    val canEdit: Boolean = false
+    val canEdit: Boolean = false,
+    val canPromptProEdit: Boolean = false
 ) {
     val previewSnippet: String
         get() = when {
@@ -175,6 +176,10 @@ data class MemberChatUiState(
     val isGloballyChatBlocked: Boolean = false,
     val clubLoungeReadOnly: Boolean = false,
     val isDeveloperOwner: Boolean = false,
+    val isProMember: Boolean = false,
+    val canPromptChatReadOnlyPro: Boolean = false,
+    val canPromptChatBlockedPro: Boolean = false,
+    val proUpgradeCtaLabel: String = "Upgrade to Pro",
     val maxChatEditMinutes: Int = 10,
     val loungeNoticeText: String = "",
     val loungePinnedModeratorNotice: String = "",

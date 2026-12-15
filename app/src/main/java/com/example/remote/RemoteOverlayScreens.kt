@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Code
@@ -447,6 +448,9 @@ fun ConstructionBlurOverlay(
     layer: OverlayLayerConfig,
     config: RemoteControlConfig,
     onSilentSevenTap: () -> Unit,
+    showUpgradeToPro: Boolean = false,
+    upgradeCtaLabel: String = "Upgrade to Pro",
+    onUpgradeToPro: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalGymSemanticColors.current
@@ -625,6 +629,32 @@ fun ConstructionBlurOverlay(
                                 color = Color(0xFFE2E8F0)
                             )
                         }
+                    }
+                }
+
+                if (showUpgradeToPro) {
+                    Button(
+                        onClick = onUpgradeToPro,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("construction_upgrade_pro_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = upgradeCtaLabel.ifBlank { "Upgrade to Pro" },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
                     }
                 }
 

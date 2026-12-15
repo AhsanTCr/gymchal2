@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
@@ -175,6 +176,7 @@ private enum class StudioSectionTab(
     OVERLAYS("Overlays", "Overlays & Ticker", Icons.Rounded.Layers),
     SCREEN_STUDIO("Screens", "Screen & Banner Studio", Icons.Rounded.AutoAwesome),
     POPUPS("Popups", "Popups & Timers", Icons.Rounded.Campaign),
+    PRO("Pro", "Pro & Perks", Icons.Rounded.WorkspacePremium),
     CHAT_MOD("Chat Mod", "Chat Moderation", Icons.Rounded.Forum),
     BRANDING("Branding", "Branding & Club", Icons.Rounded.Palette),
     CLUB_OPS("Club Ops", "Club & Operations", Icons.Rounded.BusinessCenter),
@@ -356,6 +358,18 @@ fun HiddenDeveloperStudioModal(
                                         draft = draft,
                                         onUpdateDraft = { draft = it },
                                         onDismissStudio = onDismiss
+                                    )
+                                    StudioSectionTab.PRO -> StudioProWorkspacePane(
+                                        draft = draft,
+                                        clubMembers = clubMembers,
+                                        isCloudPublishAuthorized = isCloudPublishAuthorized,
+                                        onUpdateDraft = { draft = it },
+                                        onPublishImmediate = { updated ->
+                                            isInternetOnline = NetworkConnectivityHelper.isConnectedToInternet(context)
+                                            DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
+                                                localActionFeedback = msg
+                                            }
+                                        }
                                     )
                                     StudioSectionTab.CHAT_MOD -> StudioChatModerationPane(
                                         context = context,

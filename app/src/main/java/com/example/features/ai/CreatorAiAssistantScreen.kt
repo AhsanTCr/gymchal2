@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.features.profile.copyTextToClipboard
+import com.example.remote.ProRestrictionTrigger
 import com.example.remote.RemoteControlConfig
 import com.example.ui.components.InfoHintButton
 import com.example.ui.theme.LocalGymSemanticColors
@@ -144,17 +145,21 @@ fun CreatorAiAssistantScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    val canSwitchModels = remoteConfig.allowMemberAiSwitch || state.isProActive
+                    val canPromptLockedSwitch = remoteConfig.proConfig.isTriggerEnabled(
+                        ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK
+                    )
                     val orderedProviders = listOf(AiProvider.GROQ, AiProvider.GEMINI)
                     orderedProviders.forEach { provider ->
                         val selected = state.selectedProvider == provider
-                        val enabled = remoteConfig.allowMemberAiSwitch && !state.isGenerating
+                        val clickable = !state.isGenerating && (canSwitchModels || (!selected && canPromptLockedSwitch))
                         Surface(
                             shape = CircleShape,
                             color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
                             shadowElevation = if (selected) 2.dp else 0.dp,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .clickable(enabled = enabled) {
+                                .clickable(enabled = clickable) {
                                     viewModel.selectProvider(provider)
                                 }
                                 .testTag("ai_provider_pill_${provider.name.lowercase()}")
@@ -186,10 +191,10 @@ fun CreatorAiAssistantScreen(
                             }
                         }
                     }
-                    if (!remoteConfig.allowMemberAiSwitch) {
+                    if (!canSwitchModels) {
                         Icon(
                             imageVector = Icons.Rounded.Lock,
-                            contentDescription = "Locked by club creator",
+                            contentDescription = "Pro required to switch models",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .padding(end = 8.dp)
@@ -275,13 +280,18 @@ fun CreatorAiAssistantScreen(
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
+                    val canSwitchModels = remoteConfig.allowMemberAiSwitch || state.isProActive
+                    val canShowSwitchAction = canSwitchModels ||
+                        remoteConfig.proConfig.isTriggerEnabled(ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK)
+
                     items(state.messages, key = { it.id }) { msg ->
                         if (msg.isUser) {
                             UserPromptRow(text = msg.text)
                         } else {
                             EditorialAssistantRow(
                                 message = msg,
-                                canSwitchModel = remoteConfig.allowMemberAiSwitch && !state.isGenerating,
+                                canSwitchModel = canShowSwitchAction && !state.isGenerating,
+                                isSwitchLockedToPro = !canSwitchModels,
                                 onCopy = { copyTextToClipboard(context, "AI Reply", msg.text) },
                                 onRetry = { viewModel.retryAssistantMessage(msg.id, switchProvider = false) },
                                 onSwitchAndRetry = { viewModel.retryAssistantMessage(msg.id, switchProvider = true) }
@@ -293,7 +303,8 @@ fun CreatorAiAssistantScreen(
                         item(key = "failover_error_card") {
                             AiFailoverRecoveryCard(
                                 error = err,
-                                canSwitch = remoteConfig.allowMemberAiSwitch,
+                                canSwitch = canShowSwitchAction,
+                                isSwitchLockedToPro = !canSwitchModels,
                                 onSwitchAndRetry = { viewModel.switchToAlternateAiAndRetry() },
                                 onRetrySame = { viewModel.retrySameProvider() }
                             )
@@ -594,6 +605,7 @@ private fun UserPromptRow(text: String) {
 private fun EditorialAssistantRow(
     message: AiChatMessage,
     canSwitchModel: Boolean,
+    isSwitchLockedToPro: Boolean,
     onCopy: () -> Unit,
     onRetry: () -> Unit,
     onSwitchAndRetry: () -> Unit
@@ -710,13 +722,17 @@ private fun EditorialAssistantRow(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
+                                imageVector = if (isSwitchLockedToPro) Icons.Rounded.Lock else Icons.Rounded.SwapHoriz,
                                 contentDescription = "Ask ${provider.opposite().displayName}",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = "Try ${provider.opposite().displayName}",
+                                text = if (isSwitchLockedToPro) {
+                                    "Try ${provider.opposite().displayName} (Pro)"
+                                } else {
+                                    "Try ${provider.opposite().displayName}"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -763,6 +779,9 @@ fun AiPausedScreen(
     title: String,
     message: String,
     onNavigateBack: () -> Unit,
+    showUpgradeToPro: Boolean = false,
+    upgradeCtaLabel: String = "Upgrade to Pro",
+    onUpgradeToPro: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalGymSemanticColors.current
@@ -807,6 +826,23 @@ fun AiPausedScreen(
             modifier = Modifier.widthIn(max = 360.dp)
         )
         Spacer(Modifier.height(20.dp))
+        if (showUpgradeToPro) {
+            Button(
+                onClick = onUpgradeToPro,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("ai_paused_upgrade_pro_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = upgradeCtaLabel.ifBlank { "Upgrade to Pro" },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         OutlinedButton(
             onClick = onNavigateBack,
             modifier = Modifier.heightIn(min = 48.dp)
@@ -821,6 +857,7 @@ fun AiPausedScreen(
 private fun AiFailoverRecoveryCard(
     error: AiFailoverError,
     canSwitch: Boolean,
+    isSwitchLockedToPro: Boolean,
     onSwitchAndRetry: () -> Unit,
     onRetrySame: () -> Unit
 ) {
@@ -862,9 +899,19 @@ private fun AiFailoverRecoveryCard(
                             .heightIn(min = 48.dp)
                             .testTag("ai_switch_retry_button")
                     ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            imageVector = if (isSwitchLockedToPro) Icons.Rounded.Lock else Icons.Rounded.SwapHoriz,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(Modifier.size(6.dp))
-                        Text("Switch to ${error.alternateProvider.displayName} & Retry")
+                        Text(
+                            if (isSwitchLockedToPro) {
+                                "Switch to ${error.alternateProvider.displayName} (Pro)"
+                            } else {
+                                "Switch to ${error.alternateProvider.displayName} & Retry"
+                            }
+                        )
                     }
                 }
                 OutlinedButton(

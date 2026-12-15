@@ -158,6 +158,10 @@ data class RemoteControlConfig(
     val broadcastChannelType: String = "CLUB",
     val broadcastSoundEnabled: Boolean = true,
 
+    // Pro Upgrade Popup, Perks & Allowlist
+    val proConfig: ProUpgradeConfig = ProUpgradeConfig(),
+    val proMemberUserIds: List<String> = emptyList(),
+
     // Sync metadata
     val updatedByEmail: String = "",
     val updatedAtMs: Long = 0L
@@ -189,6 +193,9 @@ data class RemoteControlConfig(
 
     fun isUserGloballyChatBlocked(userId: String): Boolean =
         userId.isNotBlank() && userId in blockedChatUserIds
+
+    fun isUserProMember(userId: String, isStudioUnlocked: Boolean = false): Boolean =
+        isStudioUnlocked || (userId.isNotBlank() && userId in proMemberUserIds)
 
     fun shouldShowPromoBannerFor(
         placement: BannerPlacement,
@@ -303,6 +310,8 @@ data class RemoteControlConfig(
         put("broadcastScheduleMs", broadcastScheduleMs)
         put("broadcastChannelType", broadcastChannelType)
         put("broadcastSoundEnabled", broadcastSoundEnabled)
+        put("proConfig", proConfig.toMap())
+        put("proMemberUserIds", proMemberUserIds.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(500))
         put("updatedByEmail", publisherEmail)
         put("updatedAtMs", System.currentTimeMillis())
         put("updatedAt", FieldValue.serverTimestamp())
@@ -316,6 +325,10 @@ data class RemoteControlConfig(
             val updatedAtServer = (map["updatedAt"] as? Timestamp)?.toDate()?.time
             val updatedAtMs = (map["updatedAtMs"] as? Number)?.toLong() ?: updatedAtServer ?: 0L
             val parsedBlockedChatIds = (map["blockedChatUserIds"] as? List<*>)
+                ?.mapNotNull { (it as? String)?.trim()?.takeIf { uid -> uid.isNotBlank() } }
+                ?.distinct()
+                .orEmpty()
+            val parsedProMemberIds = (map["proMemberUserIds"] as? List<*>)
                 ?.mapNotNull { (it as? String)?.trim()?.takeIf { uid -> uid.isNotBlank() } }
                 ?.distinct()
                 .orEmpty()
@@ -535,6 +548,8 @@ data class RemoteControlConfig(
                     it == "CLUB" || it == "REMINDERS"
                 } ?: defaults.broadcastChannelType,
                 broadcastSoundEnabled = (map["broadcastSoundEnabled"] as? Boolean) ?: defaults.broadcastSoundEnabled,
+                proConfig = ProUpgradeConfig.fromMap(map["proConfig"] as? Map<String, Any?>),
+                proMemberUserIds = parsedProMemberIds,
                 updatedByEmail = (map["updatedByEmail"] as? String).orEmpty(),
                 updatedAtMs = updatedAtMs
             )
@@ -551,7 +566,8 @@ data class DeveloperStudioState(
     val publishFeedback: String? = null,
     val isPinUnlockedSession: Boolean = false,
     val activeTimedPopupId: String? = null,
-    val popupShownThisSession: Boolean = false
+    val popupShownThisSession: Boolean = false,
+    val activeProUpgradeRequest: ProUpgradeRequest? = null
 ) {
     val effectiveConfig: RemoteControlConfig
         get() = localPreviewConfig ?: liveConfig
@@ -561,4 +577,7 @@ data class DeveloperStudioState(
 
     val activeTimedPopup: SinglePopupConfig?
         get() = effectiveConfig.findPopupById(activeTimedPopupId)
+
+    fun isProActiveForUser(userId: String): Boolean =
+        effectiveConfig.isUserProMember(userId, isPinUnlockedSession)
 }

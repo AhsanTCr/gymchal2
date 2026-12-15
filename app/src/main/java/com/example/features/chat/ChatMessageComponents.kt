@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -550,6 +551,16 @@ internal fun ChatMessageBubbleRow(
                                     showActionMenu = false
                                     onEditMessage(msg)
                                 }
+                            )
+                        } else if (msg.canPromptProEdit) {
+                            DropdownMenuItem(
+                                text = { Text("${stringResource(R.string.chat_edit_action)} (Pro)") },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                                onClick = {
+                                    showActionMenu = false
+                                    onEditMessage(msg)
+                                },
+                                modifier = Modifier.testTag("chat_edit_pro_menu_${msg.id}")
                             )
                         }
                         if (msg.isMine) {

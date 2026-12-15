@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -111,6 +112,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.remote.DeveloperControlStore
+import com.example.remote.ProRestrictionTrigger
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
@@ -566,7 +569,7 @@ fun ChatRoomScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -579,11 +582,25 @@ fun ChatRoomScreen(
                         Text(
                             text = "Chat paused by moderator.",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = semantic.alertCoral
+                            color = semantic.alertCoral,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (state.canPromptChatBlockedPro) {
+                            Button(
+                                onClick = {
+                                    DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.CHAT_BLOCKED)
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("chat_blocked_upgrade_pro_button"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(state.proUpgradeCtaLabel)
+                            }
+                        }
                     }
                 }
-            } else if (isClubLounge && state.clubLoungeReadOnly && !state.isDeveloperOwner) {
+            } else if (isClubLounge && state.clubLoungeReadOnly && !state.isDeveloperOwner && !state.isProMember) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -595,7 +612,7 @@ fun ChatRoomScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -606,10 +623,24 @@ fun ChatRoomScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Read-only (Admins only).",
+                            text = "Read-only (Admins & Pro).",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (state.canPromptChatReadOnlyPro) {
+                            Button(
+                                onClick = {
+                                    DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.CHAT_READ_ONLY)
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("chat_readonly_upgrade_pro_button"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(state.proUpgradeCtaLabel)
+                            }
+                        }
                     }
                 }
             } else if (!isClubLounge && state.isActiveDmPartnerBlocked && state.activeDmPartner != null) {

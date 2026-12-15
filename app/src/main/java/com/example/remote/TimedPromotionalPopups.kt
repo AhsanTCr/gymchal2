@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.example.database.safeFirebaseAuth
 import com.example.features.profile.PaymentMethodsList
 import com.example.features.profile.buildWhatsAppUrl
 import com.example.features.profile.copyTextToClipboard
@@ -81,6 +82,12 @@ fun TimedPromotionalPopupDialog(
     val context = LocalContext.current
     val semantic = LocalGymSemanticColors.current
     val isDonate = popup.id == "donate"
+    val currentUid = remember(context) { safeFirebaseAuth(context)?.currentUser?.uid.orEmpty() }
+    val recordDonateIntentIfNeeded: () -> Unit = {
+        if (isDonate && currentUid.isNotBlank()) {
+            PaymentProofFollowUpPrefs.recordPaymentIntent(context, currentUid, PaymentFollowUpSource.DONATE)
+        }
+    }
     val totalLockSec = popup.closeUnlockSeconds.coerceIn(0, 30)
     val customAccent = remember(popup.accentHex) { parseHexColorOrNull(popup.accentHex) }
     val resolvedAccent = customAccent ?: if (isDonate) {
@@ -261,6 +268,7 @@ fun TimedPromotionalPopupDialog(
                         PaymentMethodsList(
                             remoteConfig = remoteConfig,
                             onCopyValue = { label, value ->
+                                recordDonateIntentIfNeeded()
                                 DeveloperAnalyticsRepository.recordPopupEventAsync(
                                     context = context,
                                     event = if (label.equals("WhatsApp", true)) {
@@ -273,6 +281,7 @@ fun TimedPromotionalPopupDialog(
                                 copyTextToClipboard(context, label, value)
                             },
                             onOpenUrl = { url ->
+                                recordDonateIntentIfNeeded()
                                 DeveloperAnalyticsRepository.recordPopupEventAsync(
                                     context = context,
                                     event = if (url.contains("wa.me", true)) {
@@ -301,6 +310,7 @@ fun TimedPromotionalPopupDialog(
                         if (primaryTarget.isNotBlank()) {
                             Button(
                                 onClick = {
+                                    recordDonateIntentIfNeeded()
                                     DeveloperAnalyticsRepository.recordPopupEventAsync(
                                         context = context,
                                         event = if (primaryTarget.contains("wa.me", true)) {

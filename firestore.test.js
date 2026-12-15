@@ -1070,4 +1070,109 @@ test("Dynamic maxChatEditMinutes Live Sync enforces Studio edit limits in Club L
   );
 });
 
+test("Pro member allowlist bypasses Club Lounge read-only mode and edit windows while honoring moderator blocks", async () => {
+  const devOwnerDb = getDb(
+    testEnv.authenticatedContext("dev_owner_1", {
+      email: "ahaan.pc.in@gmail.com",
+      email_verified: true,
+    })
+  );
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }));
+  const threadId = `${ALICE_UID}_${BOB_UID}`;
+  const futureExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const minsAgo45 = new Date(Date.now() - 45 * 60 * 1000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = getDb(ctx);
+    await db.collection("club_chat_messages").doc("msg_pro_old").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 3,
+      text: "Old club msg",
+      createdAt: minsAgo45,
+      expiresAt: futureExpiry,
+    });
+    await db.collection("chat_threads").doc(threadId).set({
+      participantUids: [ALICE_UID, BOB_UID],
+      participantNames: { [ALICE_UID]: "Alice", [BOB_UID]: "Bob" },
+      lastMessageText: "Hi",
+      lastSenderId: ALICE_UID,
+      updatedAt: minsAgo45,
+    });
+    await db.collection("chat_threads").doc(threadId).collection("messages").doc("dm_pro_old").set({
+      participantUids: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      text: "Old DM msg",
+      createdAt: minsAgo45,
+      expiresAt: futureExpiry,
+    });
+  });
+
+  // Grant Pro to Alice while Club Lounge is read-only and Bob is standard member
+  await assertSucceeds(
+    devOwnerDb.collection("app_config").doc("remote_control").set({
+      clubChatReadOnlyMode: true,
+      maxChatEditMinutes: 10,
+      proMemberUserIds: [ALICE_UID],
+      blockedChatUserIds: [],
+    })
+  );
+
+  // Standard Bob cannot post in read-only Club Lounge, whereas Pro Alice CAN
+  await assertFails(
+    bobDb.collection("club_chat_messages").doc("msg_bob_ro").set({
+      senderId: BOB_UID,
+      senderName: "Bob Stone",
+      senderStreakDays: 1,
+      text: "Blocked for non-Pro",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_alice_ro").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 3,
+      text: "Pro post in read-only!",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+
+  // Pro Alice can also edit 45-minute-old Club Lounge and DM messages past 10-min limit
+  await assertSucceeds(
+    aliceDb.collection("club_chat_messages").doc("msg_pro_old").update({
+      text: "Edited as Pro past window",
+      editedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chat_threads").doc(threadId).collection("messages").doc("dm_pro_old").update({
+      text: "DM edited as Pro past window",
+      editedAt: serverTimestamp(),
+    })
+  );
+
+  // Even Pro Alice is blocked if a moderator puts her in blockedChatUserIds
+  await assertSucceeds(
+    devOwnerDb.collection("app_config").doc("remote_control").update({
+      blockedChatUserIds: [ALICE_UID],
+    })
+  );
+  await assertFails(
+    aliceDb.collection("club_chat_messages").doc("msg_alice_blocked").set({
+      senderId: ALICE_UID,
+      senderName: "Alice Vance",
+      senderStreakDays: 3,
+      text: "Should stay blocked",
+      createdAt: serverTimestamp(),
+      expiresAt: futureExpiry,
+    })
+  );
+});
+
+
 

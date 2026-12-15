@@ -5,7 +5,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.features.ai.AiQuotaCheckResult
 import com.example.features.ai.AiQuotaPrefs
 import com.example.features.ai.CreatorQuickInfoSnapshot
+import com.example.remote.PaymentFollowUpSource
+import com.example.remote.PaymentProofFollowUpPrefs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,4 +58,41 @@ class ExampleRobolectricTest {
         assertEquals(3200, loaded.monthlyFeeAmount)
         assertEquals("GymChal Dev", loaded.creatorKnowledge)
     }
+
+    @Test
+    fun `payment proof followup triggers strictly once on next open for pro and donate`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val uid = "member_pro_test"
+        PaymentProofFollowUpPrefs.clearPending(context, uid)
+        PaymentProofFollowUpPrefs.resetForTesting("proc_1")
+
+        // Initially nothing pending
+        assertFalse(PaymentProofFollowUpPrefs.hasPendingIntent(context, uid))
+        assertNull(PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid))
+
+        // Record PRO tap inside current process; same-session open without leaving should wait
+        PaymentProofFollowUpPrefs.recordPaymentIntent(context, uid, PaymentFollowUpSource.PRO)
+        assertTrue(PaymentProofFollowUpPrefs.hasPendingIntent(context, uid))
+        assertNull(PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid))
+
+        // Leaving app (e.g. to JazzCash/WhatsApp) and returning makes it ready once
+        PaymentProofFollowUpPrefs.onAppBackgrounded()
+        assertEquals(
+            PaymentFollowUpSource.PRO,
+            PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid)
+        )
+        // Consumed immediately — never shows a second time unless tapped again
+        assertFalse(PaymentProofFollowUpPrefs.hasPendingIntent(context, uid))
+        assertNull(PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid))
+
+        // Record DONATE tap and simulate full app restart (new process token)
+        PaymentProofFollowUpPrefs.recordPaymentIntent(context, uid, PaymentFollowUpSource.DONATE)
+        PaymentProofFollowUpPrefs.resetForTesting("proc_2")
+        assertEquals(
+            PaymentFollowUpSource.DONATE,
+            PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid)
+        )
+        assertNull(PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid))
+    }
 }
+

@@ -17,6 +17,7 @@ import com.example.database.UserProfileDoc
 import com.example.database.safeFirebaseAuth
 import com.example.database.toFriendlyFirestoreMessage
 import com.example.remote.DeveloperControlStore
+import com.example.remote.ProRestrictionTrigger
 import com.example.remote.RemoteControlConfig
 import com.example.utils.DateTimeUtils
 import com.example.utils.ImageCompressionUtils
@@ -86,7 +87,8 @@ private data class ChatContextStreams(
     val streakDays: Int,
     val todayCheckedIn: Boolean,
     val todayLog: DailyFoodLogDoc?,
-    val remoteConfig: RemoteControlConfig
+    val remoteConfig: RemoteControlConfig,
+    val isStudioUnlocked: Boolean
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -197,7 +199,8 @@ class MemberChatViewModel(
             streakDays = streak,
             todayCheckedIn = checkedToday,
             todayLog = todayLog,
-            remoteConfig = studioState.effectiveConfig
+            remoteConfig = studioState.effectiveConfig,
+            isStudioUnlocked = studioState.isPinUnlockedSession
         )
     }
 
@@ -232,6 +235,8 @@ class MemberChatViewModel(
             ?: appContext?.let { safeFirebaseAuth(it)?.currentUser?.email }.orEmpty()
         val isDeveloperOwner = signedInEmail.equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true)
         val isGloballyChatBlocked = remoteCfg.isUserGloballyChatBlocked(currentUserId)
+        val isProMember = remoteCfg.isUserProMember(currentUserId, ctx.isStudioUnlocked)
+        val editExpiredProTriggerEnabled = remoteCfg.proConfig.isTriggerEnabled(ProRestrictionTrigger.CHAT_EDIT_EXPIRED)
 
         // Merge & map Club Lounge messages (excluding blocked senders)
         val mergedLounge = (ctrl.earlierLoungeDocs + social.loungeLive)
@@ -242,6 +247,10 @@ class MemberChatViewModel(
                 val lbEntry = memberLookup[doc.senderId]
                 val millis = doc.createdAt?.toDate()?.time ?: nowMs
                 val isMine = doc.senderId == currentUserId
+                val canNormalEdit = !isGloballyChatBlocked && isMine &&
+                    (isProMember || ChatDomainUtils.canEditMessage(isMine, millis, nowMs, maxEditMinutes))
+                val canPromptProEdit = !isGloballyChatBlocked && isMine && !isProMember && !canNormalEdit &&
+                    editExpiredProTriggerEnabled
                 ChatMessageUi(
                     id = doc.id,
                     senderId = doc.senderId,
@@ -264,8 +273,8 @@ class MemberChatViewModel(
                     isMine = isMine,
                     isEdited = doc.editedAt != null,
                     isReadByPartner = false,
-                    canEdit = !isGloballyChatBlocked &&
-                        ChatDomainUtils.canEditMessage(isMine, millis, nowMs, maxEditMinutes)
+                    canEdit = canNormalEdit,
+                    canPromptProEdit = canPromptProEdit
                 )
             }
 
@@ -370,6 +379,10 @@ class MemberChatViewModel(
                 val lbEntry = memberLookup[doc.senderId]
                 val millis = doc.createdAt?.toDate()?.time ?: nowMs
                 val isMine = doc.senderId == currentUserId
+                val canNormalEdit = !isGloballyChatBlocked && isMine &&
+                    (isProMember || ChatDomainUtils.canEditMessage(isMine, millis, nowMs, maxEditMinutes))
+                val canPromptProEdit = !isGloballyChatBlocked && isMine && !isProMember && !canNormalEdit &&
+                    editExpiredProTriggerEnabled
                 ChatMessageUi(
                     id = doc.id,
                     senderId = doc.senderId,
@@ -389,8 +402,8 @@ class MemberChatViewModel(
                     isMine = isMine,
                     isEdited = doc.editedAt != null,
                     isReadByPartner = isMine && partnerLastReadMillis + 1500L >= millis,
-                    canEdit = !isGloballyChatBlocked &&
-                        ChatDomainUtils.canEditMessage(isMine, millis, nowMs, maxEditMinutes)
+                    canEdit = canNormalEdit,
+                    canPromptProEdit = canPromptProEdit
                 )
             }
 
@@ -541,6 +554,10 @@ class MemberChatViewModel(
             isGloballyChatBlocked = isGloballyChatBlocked,
             clubLoungeReadOnly = remoteCfg.clubChatReadOnlyMode,
             isDeveloperOwner = isDeveloperOwner,
+            isProMember = isProMember,
+            canPromptChatReadOnlyPro = !isProMember && remoteCfg.proConfig.isTriggerEnabled(ProRestrictionTrigger.CHAT_READ_ONLY),
+            canPromptChatBlockedPro = !isProMember && remoteCfg.proConfig.isTriggerEnabled(ProRestrictionTrigger.CHAT_BLOCKED),
+            proUpgradeCtaLabel = remoteCfg.proConfig.ctaLabel.ifBlank { "Upgrade to Pro" },
             maxChatEditMinutes = maxEditMinutes,
             loungeNoticeText = remoteCfg.chatLoungeOverride.resolvedText(),
             loungePinnedModeratorNotice = remoteCfg.clubChatPinnedNotice.trim(),
@@ -914,11 +931,15 @@ class MemberChatViewModel(
         val roomId = uiControl.value.activeRoomId ?: return
         val snapshot = uiState.value
         if (snapshot.isGloballyChatBlocked) {
+            DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.CHAT_BLOCKED)
             uiControl.update { it.copy(errorMessage = "Chat access paused by club moderator.") }
             return
         }
         val maxEditMinutes = snapshot.maxChatEditMinutes
-        if (!ChatDomainUtils.canEditMessage(message.isMine, message.timestampMillis, maxEditMinutes = maxEditMinutes)) {
+        val canEditNow = snapshot.isProMember ||
+            ChatDomainUtils.canEditMessage(message.isMine, message.timestampMillis, maxEditMinutes = maxEditMinutes)
+        if (!canEditNow) {
+            DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.CHAT_EDIT_EXPIRED)
             uiControl.update {
                 it.copy(errorMessage = "Messages can only be edited within $maxEditMinutes minutes of sending.")
             }
@@ -1008,11 +1029,17 @@ class MemberChatViewModel(
         val editMsgId = ctrl.editingMessageId
         val snapshot = uiState.value
         if (snapshot.isGloballyChatBlocked) {
+            DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.CHAT_BLOCKED)
             uiControl.update { it.copy(errorMessage = "Chat access paused by club moderator.") }
             return
         }
-        if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE && snapshot.clubLoungeReadOnly && !snapshot.isDeveloperOwner) {
-            uiControl.update { it.copy(errorMessage = "Club Lounge is currently in read-only mode (Admins & Owner only).") }
+        if (roomId == ChatDomainUtils.ROOM_CLUB_LOUNGE &&
+            snapshot.clubLoungeReadOnly &&
+            !snapshot.isDeveloperOwner &&
+            !snapshot.isProMember
+        ) {
+            DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.CHAT_READ_ONLY)
+            uiControl.update { it.copy(errorMessage = "Club Lounge is currently in read-only mode (Admins & Pro only).") }
             return
         }
 

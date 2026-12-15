@@ -17,11 +17,14 @@ import com.example.features.chat.ChatTimelineRow
 import com.example.navigation.AppRoutes
 import com.example.remote.BannerPlacement
 import com.example.remote.DeveloperControlStore
+import com.example.remote.DeveloperStudioState
 import com.example.remote.OverlayLayerConfig
 import com.example.remote.OverlayLinkButton
 import com.example.remote.OverlayLinkType
 import com.example.remote.OverlayTargetScreen
 import com.example.remote.PopupTelemetryRecord
+import com.example.remote.ProRestrictionTrigger
+import com.example.remote.ProUpgradeConfig
 import com.example.remote.RemoteControlConfig
 import com.example.remote.ScreenOverrideConfig
 import com.example.remote.SinglePopupConfig
@@ -944,4 +947,113 @@ class GymArchitectureTest {
         DeveloperControlStore.lockStudioSession()
         assertFalse(DeveloperControlStore.state.value.isPinUnlockedSession)
     }
+
+    @Test
+    fun `pro upgrade config live sync perks trigger filtering and allowlist resolve accurately`() {
+        val customPro = ProUpgradeConfig(
+            enabled = true,
+            badgeLabel = "ELITE",
+            title = "Unlock GymChal Pro",
+            subtitle = "Everything unlocked",
+            perksHeader = "Included in Pro",
+            perks = listOf("Unlimited AI", "  ", "Edit anytime", "Read-only chat access"),
+            priceTag = "PKR 999/mo",
+            ctaLabel = "Go Pro Now",
+            whatsAppPrefillMessage = "Hi, upgrade me to Pro!",
+            accentHex = "#22C55E",
+            showJazzCash = true,
+            showEasyPaisa = false,
+            showUpi = true,
+            showWhatsApp = true,
+            showSupportLink = true,
+            enabledTriggerKeys = listOf(
+                ProRestrictionTrigger.AI_DAILY_LIMIT.key,
+                ProRestrictionTrigger.CHAT_READ_ONLY.key
+            ),
+            paymentProofFollowUpEnabled = true,
+            paymentProofPromptTitle = "Paid already?",
+            paymentProofPromptMessage = "Send receipt on WhatsApp",
+            paymentProofButtonLabel = "Attach Receipt"
+        )
+        val cfg = RemoteControlConfig(
+            proConfig = customPro,
+            proMemberUserIds = listOf("uid_pro_1", "uid_pro_2")
+        )
+
+        val reparsed = RemoteControlConfig.fromMap(cfg.toFirestoreMap("ahaan.pc.in@gmail.com"))
+        assertEquals("ELITE", reparsed.proConfig.badgeLabel)
+        assertEquals("Unlock GymChal Pro", reparsed.proConfig.title)
+        assertEquals("PKR 999/mo", reparsed.proConfig.priceTag)
+        assertEquals(
+            listOf("Unlimited AI", "Edit anytime", "Read-only chat access"),
+            reparsed.proConfig.resolvedPerks()
+        )
+        assertFalse(reparsed.proConfig.showEasyPaisa)
+        assertTrue(reparsed.proConfig.showSupportLink)
+        assertTrue(reparsed.proConfig.isTriggerEnabled(ProRestrictionTrigger.AI_DAILY_LIMIT))
+        assertTrue(reparsed.proConfig.isTriggerEnabled(ProRestrictionTrigger.CHAT_READ_ONLY))
+        assertFalse(reparsed.proConfig.isTriggerEnabled(ProRestrictionTrigger.AI_PAUSED))
+        assertEquals("Paid already?", reparsed.proConfig.paymentProofPromptTitle)
+        assertEquals(listOf("uid_pro_1", "uid_pro_2"), reparsed.proMemberUserIds)
+
+        assertTrue(reparsed.isUserProMember("uid_pro_1"))
+        assertFalse(reparsed.isUserProMember("uid_free_member"))
+        assertFalse(reparsed.isUserProMember(""))
+
+        val studioUnlockedState = DeveloperStudioState(
+            liveConfig = reparsed,
+            isPinUnlockedSession = true
+        )
+        assertTrue(studioUnlockedState.isProActiveForUser("uid_free_member"))
+
+        val lockedMemberState = DeveloperStudioState(
+            liveConfig = reparsed,
+            isPinUnlockedSession = false
+        )
+        assertFalse(lockedMemberState.isProActiveForUser("uid_free_member"))
+        assertTrue(lockedMemberState.isProActiveForUser("uid_pro_2"))
+    }
+
+    @Test
+    fun `developer control store gates pro popup by enabled triggers and allows studio preview`() {
+        DeveloperControlStore.dismissProUpgradePopup()
+        DeveloperControlStore.setLocalPreview(
+            RemoteControlConfig(
+                proConfig = ProUpgradeConfig(
+                    enabled = true,
+                    enabledTriggerKeys = listOf(ProRestrictionTrigger.CHAT_EDIT_EXPIRED.key)
+                )
+            )
+        )
+
+        // Disabled trigger does not open for members
+        DeveloperControlStore.openProUpgradePopup(trigger = ProRestrictionTrigger.AI_DAILY_LIMIT)
+        assertNull(DeveloperControlStore.state.value.activeProUpgradeRequest)
+
+        // Enabled trigger opens with matching trigger
+        DeveloperControlStore.openProUpgradePopup(trigger = ProRestrictionTrigger.CHAT_EDIT_EXPIRED)
+        assertEquals(
+            ProRestrictionTrigger.CHAT_EDIT_EXPIRED,
+            DeveloperControlStore.state.value.activeProUpgradeRequest?.trigger
+        )
+        DeveloperControlStore.dismissProUpgradePopup()
+        assertNull(DeveloperControlStore.state.value.activeProUpgradeRequest)
+
+        // Studio preview opens even when proConfig.enabled is false
+        DeveloperControlStore.setLocalPreview(
+            RemoteControlConfig(proConfig = ProUpgradeConfig(enabled = false))
+        )
+        DeveloperControlStore.openProUpgradePopup(trigger = ProRestrictionTrigger.AI_PAUSED)
+        assertNull(DeveloperControlStore.state.value.activeProUpgradeRequest)
+
+        DeveloperControlStore.openProUpgradePopup(
+            trigger = ProRestrictionTrigger.AI_PAUSED,
+            isPreviewFromStudio = true
+        )
+        assertTrue(DeveloperControlStore.state.value.activeProUpgradeRequest?.isPreviewFromStudio == true)
+
+        DeveloperControlStore.dismissProUpgradePopup()
+        DeveloperControlStore.setLocalPreview(null)
+    }
 }
+

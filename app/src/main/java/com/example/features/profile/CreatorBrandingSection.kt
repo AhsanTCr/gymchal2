@@ -62,6 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.R
+import com.example.database.safeFirebaseAuth
+import com.example.remote.PaymentFollowUpSource
+import com.example.remote.PaymentProofFollowUpPrefs
 import com.example.remote.RemoteControlConfig
 import com.example.ui.theme.LocalGymSemanticColors
 
@@ -190,7 +193,13 @@ fun CreatorBrandingSection(
                 }
 
                 Button(
-                    onClick = { showDonateModal = true },
+                    onClick = {
+                        val uid = safeFirebaseAuth(context)?.currentUser?.uid.orEmpty()
+                        if (uid.isNotBlank()) {
+                            PaymentProofFollowUpPrefs.recordPaymentIntent(context, uid, PaymentFollowUpSource.DONATE)
+                        }
+                        showDonateModal = true
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -341,9 +350,19 @@ fun DonateSupportDialog(
                 PaymentMethodsList(
                     remoteConfig = remoteConfig,
                     onCopyValue = { label, value ->
+                        val uid = safeFirebaseAuth(context)?.currentUser?.uid.orEmpty()
+                        if (uid.isNotBlank()) {
+                            PaymentProofFollowUpPrefs.recordPaymentIntent(context, uid, PaymentFollowUpSource.DONATE)
+                        }
                         copyTextToClipboard(context, label, value)
                     },
-                    onOpenUrl = { url -> openExternalLink(context, url) }
+                    onOpenUrl = { url ->
+                        val uid = safeFirebaseAuth(context)?.currentUser?.uid.orEmpty()
+                        if (uid.isNotBlank()) {
+                            PaymentProofFollowUpPrefs.recordPaymentIntent(context, uid, PaymentFollowUpSource.DONATE)
+                        }
+                        openExternalLink(context, url)
+                    }
                 )
             }
         }

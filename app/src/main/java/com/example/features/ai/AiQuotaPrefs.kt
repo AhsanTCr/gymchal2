@@ -9,7 +9,10 @@ import java.util.Locale
 
 sealed interface AiQuotaCheckResult {
     data object Allowed : AiQuotaCheckResult
-    data class Blocked(val reason: String) : AiQuotaCheckResult
+    data class Blocked(
+        val reason: String,
+        val isDailyLimit: Boolean = false
+    ) : AiQuotaCheckResult
 }
 
 /**
@@ -62,7 +65,8 @@ class AiQuotaPrefs(
         val snapshot = getUsageSnapshot(dailyLimit, isUnlimitedDevMode = false, nowMs = nowMs)
         if (snapshot.usedToday >= snapshot.dailyLimit) {
             return AiQuotaCheckResult.Blocked(
-                "Daily AI limit reached (${snapshot.dailyLimit}/day). Quota resets tomorrow."
+                reason = "Daily AI limit reached (${snapshot.dailyLimit}/day). Quota resets tomorrow.",
+                isDailyLimit = true
             )
         }
         return AiQuotaCheckResult.Allowed

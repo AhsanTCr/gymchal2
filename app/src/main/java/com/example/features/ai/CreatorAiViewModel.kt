@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.remote.DeveloperControlStore
+import com.example.remote.ProRestrictionTrigger
 import com.example.remote.RemoteControlConfig
 import com.example.utils.NetworkConnectivityHelper
 import kotlinx.coroutines.CancellationException
@@ -23,7 +24,8 @@ data class CreatorAiUiState(
     val quotaNotice: String? = null,
     val usage: AiUsageSnapshot = AiUsageSnapshot(),
     val quickInfo: CreatorQuickInfoSnapshot = CreatorQuickInfoSnapshot(),
-    val starterPrompts: List<String> = emptyList()
+    val starterPrompts: List<String> = emptyList(),
+    val isProActive: Boolean = false
 )
 
 class CreatorAiViewModel(
@@ -45,17 +47,19 @@ class CreatorAiViewModel(
         viewModelScope.launch {
             DeveloperControlStore.state.collect { studioState ->
                 val config = studioState.effectiveConfig
+                val isProOrDev = studioState.isProActiveForUser(uid)
+                val canSwitch = config.allowMemberAiSwitch || isProOrDev
                 val quick = CreatorQuickInfoSnapshot.fromConfig(config)
                 quotaPrefs.saveQuickInfoCache(quick)
                 val usage = quotaPrefs.getUsageSnapshot(
                     dailyLimit = config.dailyAiMessageLimit,
-                    isUnlimitedDevMode = studioState.isPinUnlockedSession
+                    isUnlimitedDevMode = isProOrDev
                 )
-                if (!config.allowMemberAiSwitch) {
+                if (!canSwitch) {
                     hasManualProviderSelection = false
                 }
                 _uiState.update { current ->
-                    val nextProvider = if (config.allowMemberAiSwitch && hasManualProviderSelection) {
+                    val nextProvider = if (canSwitch && hasManualProviderSelection) {
                         current.selectedProvider
                     } else {
                         AiProvider.fromConfigKey(config.resolvedDefaultAiProvider())
@@ -65,7 +69,8 @@ class CreatorAiViewModel(
                         usage = usage,
                         quickInfo = quick,
                         starterPrompts = buildStarterPrompts(config),
-                        isOffline = !NetworkConnectivityHelper.isConnectedToInternet(appContext)
+                        isOffline = !NetworkConnectivityHelper.isConnectedToInternet(appContext),
+                        isProActive = isProOrDev
                     )
                 }
             }
@@ -75,6 +80,7 @@ class CreatorAiViewModel(
     private fun buildInitialState(): CreatorAiUiState {
         val studioState = DeveloperControlStore.state.value
         val config = studioState.effectiveConfig
+        val isProOrDev = studioState.isProActiveForUser(uid)
         val initialProvider = AiProvider.fromConfigKey(config.resolvedDefaultAiProvider())
         val quick = quotaPrefs.loadQuickInfoCache(CreatorQuickInfoSnapshot.fromConfig(config))
         quotaPrefs.saveQuickInfoCache(quick)
@@ -84,16 +90,24 @@ class CreatorAiViewModel(
             isOffline = !NetworkConnectivityHelper.isConnectedToInternet(appContext),
             usage = quotaPrefs.getUsageSnapshot(
                 dailyLimit = config.dailyAiMessageLimit,
-                isUnlimitedDevMode = studioState.isPinUnlockedSession
+                isUnlimitedDevMode = isProOrDev
             ),
             quickInfo = quick,
-            starterPrompts = buildStarterPrompts(config)
+            starterPrompts = buildStarterPrompts(config),
+            isProActive = isProOrDev
         )
     }
 
     fun selectProvider(provider: AiProvider) {
-        val config = DeveloperControlStore.state.value.effectiveConfig
-        if (!config.allowMemberAiSwitch) return
+        val studioState = DeveloperControlStore.state.value
+        val config = studioState.effectiveConfig
+        val canSwitch = config.allowMemberAiSwitch || studioState.isProActiveForUser(uid)
+        if (!canSwitch) {
+            if (provider != _uiState.value.selectedProvider) {
+                DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK)
+            }
+            return
+        }
         hasManualProviderSelection = true
         _uiState.update { it.copy(selectedProvider = provider, quotaNotice = null) }
     }
@@ -130,19 +144,33 @@ class CreatorAiViewModel(
     fun switchToAlternateAiAndRetry() {
         val err = _uiState.value.failoverError ?: return
         if (_uiState.value.isGenerating) return
+        val studioState = DeveloperControlStore.state.value
+        val canSwitch = studioState.effectiveConfig.allowMemberAiSwitch || studioState.isProActiveForUser(uid)
+        if (!canSwitch) {
+            DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK)
+            return
+        }
         val alternate = err.alternateProvider
+        hasManualProviderSelection = true
         _uiState.update { it.copy(selectedProvider = alternate) }
         dispatchPrompt(prompt = err.originalPrompt, provider = alternate, appendUserBubble = false)
     }
 
     fun retryAssistantMessage(assistantMessageId: String, switchProvider: Boolean) {
         if (_uiState.value.isGenerating) return
+        val studioState = DeveloperControlStore.state.value
+        val canSwitch = studioState.effectiveConfig.allowMemberAiSwitch || studioState.isProActiveForUser(uid)
+        if (switchProvider && !canSwitch) {
+            DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK)
+            return
+        }
         val msgs = _uiState.value.messages
         val targetIndex = msgs.indexOfFirst { it.id == assistantMessageId && !it.isUser }
         if (targetIndex < 0) return
         val userTurn = msgs.take(targetIndex).lastOrNull { it.isUser } ?: return
         val baseProvider = msgs[targetIndex].provider ?: _uiState.value.selectedProvider
-        val nextProvider = if (switchProvider && DeveloperControlStore.state.value.effectiveConfig.allowMemberAiSwitch) {
+        val nextProvider = if (switchProvider && canSwitch) {
+            hasManualProviderSelection = true
             baseProvider.opposite()
         } else {
             baseProvider
@@ -163,7 +191,7 @@ class CreatorAiViewModel(
     ) {
         val studioState = DeveloperControlStore.state.value
         val config: RemoteControlConfig = studioState.effectiveConfig
-        val isDevUnlimited = studioState.isPinUnlockedSession
+        val isDevUnlimited = studioState.isProActiveForUser(uid)
 
         val isOnline = NetworkConnectivityHelper.isConnectedToInternet(appContext)
         if (!isOnline) {
@@ -185,6 +213,9 @@ class CreatorAiViewModel(
         ) {
             is AiQuotaCheckResult.Blocked -> {
                 _uiState.update { it.copy(quotaNotice = check.reason) }
+                if (check.isDailyLimit) {
+                    DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.AI_DAILY_LIMIT)
+                }
                 return
             }
             AiQuotaCheckResult.Allowed -> Unit

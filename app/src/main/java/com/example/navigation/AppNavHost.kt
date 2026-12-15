@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -121,6 +122,11 @@ import com.example.remote.DeveloperControlStore
 import com.example.remote.FullScreenLockOverlay
 import com.example.remote.HiddenDeveloperStudioModal
 import com.example.remote.HiddenPinGateDialog
+import com.example.remote.PaymentFollowUpSource
+import com.example.remote.PaymentProofFollowUpDialog
+import com.example.remote.PaymentProofFollowUpPrefs
+import com.example.remote.ProRestrictionTrigger
+import com.example.remote.ProUpgradePopupDialog
 import com.example.remote.RemoteTopAnnouncementTicker
 import com.example.remote.TimedPromotionalPopupDialog
 import com.example.services.GymAuthManager
@@ -359,15 +365,33 @@ private fun AuthenticatedMemberNavShell(
     val studioState by DeveloperControlStore.state.collectAsStateWithLifecycle()
     val effectiveConfig = studioState.effectiveConfig
     val isFullLockActive = effectiveConfig.isFullLockActiveNow()
+    val isProMember = studioState.isProActiveForUser(uid)
     val chatPrefs = remember(appContext, uid) { ChatLocalPrefs(appContext, uid) }
 
     var showPinGate by remember { mutableStateOf(false) }
     var showDeveloperStudio by remember { mutableStateOf(false) }
+    var pendingPaymentProofSource by remember(uid) { mutableStateOf<PaymentFollowUpSource?>(null) }
     var hasAutoPeekedRankThisLaunch by rememberSaveable { mutableStateOf(false) }
     var hasPromptedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val isBlurredOnCurrentScreen = !isFullLockActive &&
         !showDeveloperStudio &&
+        !isProMember &&
         effectiveConfig.isBlurredConstructionActiveForRoute(currentRoute)
+
+    val canShowPaymentProofNow = effectiveConfig.proConfig.paymentProofFollowUpEnabled &&
+        !isFullLockActive &&
+        !appUpdateState.shouldShowAutoUpdateDialog &&
+        !showDeveloperStudio &&
+        !showPinGate
+    val latestCanShowPaymentProof by rememberUpdatedState(canShowPaymentProofNow)
+    val tryConsumePaymentProof: () -> Unit = {
+        if (latestCanShowPaymentProof && pendingPaymentProofSource == null) {
+            val ready = PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(appContext, uid)
+            if (ready != null) {
+                pendingPaymentProofSource = ready
+            }
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -411,12 +435,28 @@ private fun AuthenticatedMemberNavShell(
     )
     val chatUiState by chatViewModel.uiState.collectAsStateWithLifecycle()
 
+    LaunchedEffect(uid, canShowPaymentProofNow) {
+        if (canShowPaymentProofNow && pendingPaymentProofSource == null) {
+            val ready = PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(appContext, uid)
+            if (ready != null) {
+                pendingPaymentProofSource = ready
+            }
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, chatViewModel) {
+    DisposableEffect(lifecycleOwner, chatViewModel, uid) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> chatViewModel.setForegroundActive(true)
-                Lifecycle.Event.ON_STOP -> chatViewModel.setForegroundActive(false)
+                Lifecycle.Event.ON_START -> {
+                    chatViewModel.setForegroundActive(true)
+                    tryConsumePaymentProof()
+                }
+                Lifecycle.Event.ON_RESUME -> chatViewModel.setForegroundActive(true)
+                Lifecycle.Event.ON_STOP -> {
+                    chatViewModel.setForegroundActive(false)
+                    PaymentProofFollowUpPrefs.onAppBackgrounded()
+                }
                 else -> Unit
             }
         }
@@ -1021,7 +1061,7 @@ private fun AuthenticatedMemberNavShell(
                 enterTransition = { slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(220)) },
                 popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)) }
             ) {
-                if (effectiveConfig.aiAssistantEnabled) {
+                if (effectiveConfig.aiAssistantEnabled || isProMember) {
                     CreatorAiAssistantScreen(
                         viewModel = creatorAiViewModel,
                         remoteConfig = effectiveConfig,
@@ -1031,7 +1071,14 @@ private fun AuthenticatedMemberNavShell(
                     AiPausedScreen(
                         title = effectiveConfig.aiPausedTitle,
                         message = effectiveConfig.aiPausedMessage,
-                        onNavigateBack = { navController.popBackStack() }
+                        onNavigateBack = { navController.popBackStack() },
+                        showUpgradeToPro = effectiveConfig.proConfig.isTriggerEnabled(
+                            ProRestrictionTrigger.AI_PAUSED
+                        ),
+                        upgradeCtaLabel = effectiveConfig.proConfig.ctaLabel.ifBlank { "Upgrade to Pro" },
+                        onUpgradeToPro = {
+                            DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.AI_PAUSED)
+                        }
                     )
                 }
             }
@@ -1045,7 +1092,14 @@ private fun AuthenticatedMemberNavShell(
                             ConstructionBlurOverlay(
                                 layer = effectiveConfig.blurredConstructionConfig,
                                 config = effectiveConfig,
-                                onSilentSevenTap = openHiddenDeveloperGate
+                                onSilentSevenTap = openHiddenDeveloperGate,
+                                showUpgradeToPro = effectiveConfig.proConfig.isTriggerEnabled(
+                                    ProRestrictionTrigger.CONSTRUCTION_BLUR
+                                ),
+                                upgradeCtaLabel = effectiveConfig.proConfig.ctaLabel.ifBlank { "Upgrade to Pro" },
+                                onUpgradeToPro = {
+                                    DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.CONSTRUCTION_BLUR)
+                                }
                             )
                         }
                     }
@@ -1103,7 +1157,9 @@ private fun AuthenticatedMemberNavShell(
         !isFullLockActive &&
         !appUpdateState.shouldShowAutoUpdateDialog &&
         !showDeveloperStudio &&
-        !showPinGate
+        !showPinGate &&
+        pendingPaymentProofSource == null &&
+        studioState.activeProUpgradeRequest == null
     ) {
         TimedPromotionalPopupDialog(
             popup = activeTimedPopup,
@@ -1139,6 +1195,25 @@ private fun AuthenticatedMemberNavShell(
                 showDeveloperStudio = false
                 DeveloperControlStore.lockStudioSession()
             }
+        )
+    }
+
+    val activeProRequest = studioState.activeProUpgradeRequest
+    if (activeProRequest != null && (!isFullLockActive || activeProRequest.isPreviewFromStudio || showDeveloperStudio)) {
+        ProUpgradePopupDialog(
+            request = activeProRequest,
+            remoteConfig = effectiveConfig,
+            currentUid = uid,
+            onDismiss = { DeveloperControlStore.dismissProUpgradePopup() }
+        )
+    }
+
+    val proofSource = pendingPaymentProofSource
+    if (proofSource != null && canShowPaymentProofNow && activeProRequest == null) {
+        PaymentProofFollowUpDialog(
+            source = proofSource,
+            remoteConfig = effectiveConfig,
+            onDismiss = { pendingPaymentProofSource = null }
         )
     }
 }
