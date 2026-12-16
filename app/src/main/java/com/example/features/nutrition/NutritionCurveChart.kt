@@ -82,6 +82,7 @@ fun SmoothProteinTrendCard(
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalGymSemanticColors.current
+    val haptic = LocalHapticFeedback.current
 
     val trackedPoints = chartPoints.filter { it.source != DataSourceType.MISSING && it.proteinGrams > 0 }
     val avgGrams = if (trackedPoints.isNotEmpty()) {
@@ -159,7 +160,10 @@ fun SmoothProteinTrendCard(
                     val selected = selectedPeriod == period
                     FilterChip(
                         selected = selected,
-                        onClick = { onSelectPeriod(period) },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectPeriod(period)
+                        },
                         modifier = Modifier.testTag("chart_period_${period.name.lowercase()}"),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,

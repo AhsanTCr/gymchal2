@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
     tools:shrinkMode="safe"
-    tools:keep="@string/default_web_client_*,@string/google_*,@string/gcm_defaultSenderId,@string/project_id,@string/firebase_database_url,@string/firestore_database_id,@string/recaptcha_site_key" />
+    tools:keep="@string/default_web_client_*,@string/google_*,@string/gcm_defaultSenderId,@string/project_id,@string/firebase_database_url,@string/firestore_database_id" />

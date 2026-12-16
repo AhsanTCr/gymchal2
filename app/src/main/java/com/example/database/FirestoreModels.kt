@@ -229,8 +229,12 @@ data class MemberSettingsDoc(
     val proteinGoalGrams: Long = com.example.config.AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS.toLong(),
     val dailyFoodTarget: Long = com.example.config.AppConfig.DEFAULT_FOOD_TARGET_COUNT.toLong(),
     val waterGoalGlasses: Long = com.example.config.AppConfig.DEFAULT_WATER_GOAL_GLASSES.toLong(),
+    val workoutReminderHour: Long = 18L,
+    val hydrationNudgeEnabled: Boolean = true,
+    val streakAtRiskAlertEnabled: Boolean = true,
     val mutedRoomIds: List<String> = emptyList(),
     val blockedUserIds: List<String> = emptyList(),
+    val subscribedAuthorIds: List<String> = emptyList(),
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun toWriteMap(): Map<String, Any> = buildMap {
@@ -246,10 +250,14 @@ data class MemberSettingsDoc(
         put("proteinGoalGrams", proteinGoalGrams.coerceIn(40L, 400L))
         put("dailyFoodTarget", dailyFoodTarget.coerceIn(1L, 12L))
         put("waterGoalGlasses", waterGoalGlasses.coerceIn(4L, 16L))
+        put("workoutReminderHour", workoutReminderHour.coerceIn(0L, 23L))
+        put("hydrationNudgeEnabled", hydrationNudgeEnabled)
+        put("streakAtRiskAlertEnabled", streakAtRiskAlertEnabled)
         put("mutedRoomIds", mutedRoomIds.distinct().take(100))
         if (blockedUserIds.isNotEmpty()) {
             put("blockedUserIds", blockedUserIds.distinct().take(100))
         }
+        put("subscribedAuthorIds", subscribedAuthorIds.distinct().take(200))
         put("updatedAt", FieldValue.serverTimestamp())
     }
 }
@@ -692,3 +700,71 @@ data class MemberPresenceDoc(
         put("updatedAt", FieldValue.serverTimestamp())
     }
 }
+
+@Keep
+@IgnoreExtraProperties
+data class UnlockedBadgeDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val badgeKey: String = "",
+    val tier: String = "BRONZE",
+    val unlockedDateLabel: String = "",
+    @ServerTimestamp val unlockedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = mapOf(
+        "userId" to userId,
+        "badgeKey" to badgeKey,
+        "tier" to tier,
+        "unlockedDateLabel" to unlockedDateLabel,
+        "unlockedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ClubStoryDoc(
+    @DocumentId val id: String = "",
+    val authorUid: String = "",
+    val authorName: String = "",
+    val authorAvatarData: String? = null,
+    val authorStreakDays: Long = 0L,
+    val caption: String = "",
+    val durationSeconds: Long = 15L,
+    val chunkCount: Long = 1L,
+    val likeCount: Long = 0L,
+    val likedByMap: Map<String, Boolean> = emptyMap(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    val expiresAt: Timestamp? = null
+) {
+    fun toCreateMap(expiresAtDate: Date): Map<String, Any> = buildMap {
+        put("authorUid", authorUid)
+        put("authorName", authorName)
+        if (!authorAvatarData.isNullOrBlank()) put("authorAvatarData", authorAvatarData)
+        put("authorStreakDays", authorStreakDays.coerceIn(0L, 3660L))
+        put("caption", caption.take(140))
+        put("durationSeconds", durationSeconds.coerceIn(1L, 15L))
+        put("chunkCount", chunkCount.coerceIn(1L, 12L))
+        put("likeCount", 0L)
+        put("likedByMap", emptyMap<String, Boolean>())
+        put("createdAt", FieldValue.serverTimestamp())
+        put("expiresAt", Timestamp(expiresAtDate))
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ClubStoryChunkDoc(
+    @DocumentId val id: String = "",
+    val storyId: String = "",
+    val authorUid: String = "",
+    val chunkIndex: Long = 0L,
+    val data: String = ""
+) {
+    fun toCreateMap(): Map<String, Any> = mapOf(
+        "storyId" to storyId,
+        "authorUid" to authorUid,
+        "chunkIndex" to chunkIndex,
+        "data" to data
+    )
+}
+

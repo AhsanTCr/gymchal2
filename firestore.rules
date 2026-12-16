@@ -176,6 +176,9 @@ service cloud.firestore {
              (!('proteinGoalGrams' in data) || (data.proteinGoalGrams is int && data.proteinGoalGrams >= 40 && data.proteinGoalGrams <= 400)) &&
              (!('dailyFoodTarget' in data) || (data.dailyFoodTarget is int && data.dailyFoodTarget >= 1 && data.dailyFoodTarget <= 12)) &&
              (!('waterGoalGlasses' in data) || (data.waterGoalGlasses is int && data.waterGoalGlasses >= 4 && data.waterGoalGlasses <= 16)) &&
+             (!('workoutReminderHour' in data) || (data.workoutReminderHour is int && data.workoutReminderHour >= 0 && data.workoutReminderHour <= 23)) &&
+             (!('hydrationNudgeEnabled' in data) || data.hydrationNudgeEnabled is bool) &&
+             (!('streakAtRiskAlertEnabled' in data) || data.streakAtRiskAlertEnabled is bool) &&
              (!('mutedRoomIds' in data) || (
                data.mutedRoomIds is list &&
                data.mutedRoomIds.size() <= 100 &&
@@ -185,6 +188,11 @@ service cloud.firestore {
                data.blockedUserIds is list &&
                data.blockedUserIds.size() <= 100 &&
                (data.blockedUserIds.size() == 0 || data.blockedUserIds[0] is string)
+             )) &&
+             (!('subscribedAuthorIds' in data) || (
+               data.subscribedAuthorIds is list &&
+               data.subscribedAuthorIds.size() <= 200 &&
+               (data.subscribedAuthorIds.size() == 0 || data.subscribedAuthorIds[0] is string)
              ));
     }
 
@@ -535,6 +543,25 @@ service cloud.firestore {
 
         allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
       }
+
+      // Unlocked achievement badges per user
+      match /badges/{badgeKey} {
+        allow get: if isValidId(userId) && isValidId(badgeKey) && (isOwner(userId) || isAdmin() || isDeveloperStudioOwner());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin() || isDeveloperStudioOwner());
+
+        allow create: if isValidId(userId) && isValidId(badgeKey) && isOwner(userId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().badgeKey == badgeKey &&
+                         incoming().tier in ['BRONZE', 'SILVER', 'GOLD', 'APEX'] &&
+                         incoming().unlockedDateLabel is string &&
+                         incoming().unlockedDateLabel.size() <= 40 &&
+                         isValidTimestamp(incoming().unlockedAt) &&
+                         incoming().keys().hasAll(['userId', 'badgeKey', 'tier', 'unlockedDateLabel', 'unlockedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'badgeKey', 'tier', 'unlockedDateLabel', 'unlockedAt']);
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      }
     }
 
     // --- Public Leaderboard Stats (NO PII) ---
@@ -837,6 +864,86 @@ service cloud.firestore {
                                incoming().keys().hasOnly(['userId', 'memberName', 'donateImpressions', 'tellUsImpressions', 'totalPopupTaps', 'donateCtaTaps', 'whatsAppCtaTaps', 'supportLinkTaps', 'dismissTaps', 'lastActionLabel', 'lastInteractedAtMs', 'updatedAt']) &&
                                isValidPopupTelemetry(incoming());
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin() || isDeveloperStudioOwner());
+    }
+
+    function isValidClubStory(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
+             (!('authorAvatarData' in data) || data.authorAvatarData == null || (data.authorAvatarData is string && data.authorAvatarData.size() <= 120000)) &&
+             data.authorStreakDays is int && data.authorStreakDays >= 0 && data.authorStreakDays <= 3660 &&
+             data.caption is string && data.caption.size() <= 140 &&
+             data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 15 &&
+             data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 12 &&
+             data.likeCount is int && data.likeCount >= 0 && data.likeCount <= 50000 &&
+             (!('likedByMap' in data) || (data.likedByMap is map && data.likedByMap.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             data.expiresAt is timestamp;
+    }
+
+    function isCallerStoryLikeMutation() {
+      let prevMap = ('likedByMap' in existing() && existing().likedByMap is map) ? existing().likedByMap : {};
+      let nextMap = ('likedByMap' in incoming() && incoming().likedByMap is map) ? incoming().likedByMap : {};
+      return incoming().diff(existing()).affectedKeys().hasOnly(['likedByMap', 'likeCount']) &&
+             nextMap.size() <= 500 &&
+             nextMap.diff(prevMap).affectedKeys().hasOnly([request.auth.uid]) &&
+             (!(request.auth.uid in nextMap) || nextMap[request.auth.uid] == true) &&
+             incoming().likeCount == nextMap.size();
+    }
+
+    // --- Camera-Only 15s Club Stories & Video Chunks (24h TTL) ---
+    match /club_stories/{storyId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(storyId) &&
+                       isSignedIn() &&
+                       !isGlobalChatBlocked() &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().likeCount == 0 &&
+                       (!('likedByMap' in incoming()) || incoming().likedByMap.size() == 0) &&
+                       incoming().expiresAt > request.time &&
+                       incoming().expiresAt <= request.time + duration.value(25, 'h') &&
+                       incoming().keys().hasAll(['authorUid', 'authorName', 'authorStreakDays', 'caption', 'durationSeconds', 'chunkCount', 'likeCount', 'createdAt', 'expiresAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'authorName', 'authorAvatarData', 'authorStreakDays', 'caption', 'durationSeconds', 'chunkCount', 'likeCount', 'likedByMap', 'createdAt', 'expiresAt']) &&
+                       isValidClubStory(incoming());
+      allow update: if isValidId(storyId) &&
+                       isSignedIn() &&
+                       !isGlobalChatBlocked() &&
+                       isValidClubStory(incoming()) &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().durationSeconds == existing().durationSeconds &&
+                       incoming().chunkCount == existing().chunkCount &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().expiresAt == existing().expiresAt && (
+                         isCallerStoryLikeMutation() ||
+                         (existing().authorUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['caption']))
+                       );
+      allow delete: if isValidId(storyId) &&
+                       isSignedIn() &&
+                       (existing().authorUid == request.auth.uid || isAdmin() || isDeveloperStudioOwner());
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(storyId) && isValidId(chunkId) && isSignedIn();
+        allow list: if isValidId(storyId) && isSignedIn();
+        allow create: if isValidId(storyId) &&
+                         isValidId(chunkId) &&
+                         isSignedIn() &&
+                         !isGlobalChatBlocked() &&
+                         incoming().authorUid == request.auth.uid &&
+                         incoming().storyId == storyId &&
+                         incoming().chunkIndex is int &&
+                         incoming().chunkIndex >= 0 &&
+                         incoming().chunkIndex < 12 &&
+                         incoming().data is string &&
+                         incoming().data.size() >= 1 &&
+                         incoming().data.size() <= 300000 &&
+                         incoming().keys().hasAll(['storyId', 'authorUid', 'chunkIndex', 'data']) &&
+                         incoming().keys().hasOnly(['storyId', 'authorUid', 'chunkIndex', 'data']);
+        allow update: if false;
+        allow delete: if isValidId(storyId) &&
+                         isValidId(chunkId) &&
+                         isSignedIn() &&
+                         (existing().authorUid == request.auth.uid || isAdmin() || isDeveloperStudioOwner());
+      }
     }
   }
 }

@@ -41,8 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.features.gamification.BadgeDetailDialog
+import com.example.features.gamification.ProfileBadgesShowcaseCard
 import com.example.features.notifications.NotificationPreferencesDialog
 import com.example.features.notifications.NotificationsViewModel
+import com.example.models.AchievementBadgeUi
 import com.example.remote.BannerPlacement
 import com.example.remote.RemoteControlConfig
 import com.example.remote.RemoteCustomPromoBannerCard
@@ -83,6 +86,7 @@ fun MemberProfileScreen(
     var showAvatarLightbox by remember { mutableStateOf(false) }
     var pendingCropImageUri by remember { mutableStateOf<String?>(null) }
     var cropSavePending by remember { mutableStateOf(false) }
+    var inspectedBadge by remember { mutableStateOf<AchievementBadgeUi?>(null) }
 
     var sectionsRevealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { sectionsRevealed = true }
@@ -244,6 +248,18 @@ fun MemberProfileScreen(
                         habitsScore = state.habitsScore,
                         bestStreakDays = member.stats.longestStreakDays
                     )
+                }
+            }
+
+            // 3b. Achievement Badges Trophy Case
+            if (state.badges.isNotEmpty()) {
+                item {
+                    StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 135) {
+                        ProfileBadgesShowcaseCard(
+                            badges = state.badges,
+                            onBadgeClick = { inspectedBadge = it }
+                        )
+                    }
                 }
             }
 
@@ -414,6 +430,13 @@ fun MemberProfileScreen(
                 profileViewModel.resetDeleteAccountState()
                 showDeleteAccountDialog = false
             }
+        )
+    }
+
+    inspectedBadge?.let { selectedBadge ->
+        BadgeDetailDialog(
+            badge = selectedBadge,
+            onDismiss = { inspectedBadge = null }
         )
     }
 }

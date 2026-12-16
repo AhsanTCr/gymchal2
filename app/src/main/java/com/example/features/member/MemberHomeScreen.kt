@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,11 +43,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.features.gamification.WeeklyChallengeCard
+import com.example.models.WeeklyChallengeCategory
 import com.example.remote.BannerPlacement
 import com.example.remote.RemoteControlConfig
 import com.example.remote.RemoteCustomPromoBannerCard
 import com.example.remote.ScreenOverrideBanner
 import com.example.ui.components.ApexPulseLogo
+import com.example.ui.components.AthleticPullToRefreshBox
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
@@ -70,7 +74,9 @@ fun MemberHomeScreen(
     onAutoPeekRankCompleted: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val semantic = LocalGymSemanticColors.current
 
     val member = state.member
@@ -206,15 +212,21 @@ fun MemberHomeScreen(
             }
         }
 
-        // Studio Dashboard Body
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter
+        // Studio Dashboard Body with Rotating Athletic Pull-to-Refresh
+        AthleticPullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refresh(context) },
+            initialModeOffset = 0,
+            modifier = Modifier.weight(1f)
         ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 680.dp),
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 680.dp),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
@@ -376,6 +388,23 @@ fun MemberHomeScreen(
                     }
                 }
 
+                // 2b. Active Weekly Challenge Card
+                state.weeklyChallenge?.let { challenge ->
+                    item {
+                        WeeklyChallengeCard(
+                            challenge = challenge,
+                            onClick = {
+                                when (challenge.category) {
+                                    WeeklyChallengeCategory.PROTEIN,
+                                    WeeklyChallengeCategory.HYDRATION -> onNavigateToGoals()
+                                    WeeklyChallengeCategory.ATTENDANCE,
+                                    WeeklyChallengeCategory.STORIES -> onNavigateToLeaderboard()
+                                }
+                            }
+                        )
+                    }
+                }
+
                 // 3. Membership Pass Strip & Days-Left Ring
                 item {
                     MembershipPassStripCard(
@@ -396,6 +425,7 @@ fun MemberHomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

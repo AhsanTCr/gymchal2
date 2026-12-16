@@ -1,5 +1,6 @@
 package com.example.features.nutrition
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.config.AppConfig
@@ -12,6 +13,7 @@ import com.example.models.HealthyFoodItem
 import com.example.models.NutritionChartPeriod
 import com.example.models.NutritionChartPoint
 import com.example.models.NutritionReminderSettings
+import com.example.services.SmartReminderScheduler
 import com.example.utils.NutritionAnalyticsEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -70,7 +72,8 @@ private data class NutritionLocalOverrides(
 
 class NutritionGoalsViewModel(
     private val repository: MemberFirestoreRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val _selectedPeriod = MutableStateFlow(NutritionChartPeriod.WEEKLY)
@@ -183,8 +186,24 @@ class NutritionGoalsViewModel(
         val reminderSettings = NutritionReminderSettings(
             morningFuelEnabled = settingsDoc?.morningFuelEnabled ?: true,
             postWorkoutProteinEnabled = settingsDoc?.postWorkoutProteinEnabled ?: true,
-            eveningCheckInEnabled = settingsDoc?.eveningCheckInEnabled ?: false
+            eveningCheckInEnabled = settingsDoc?.eveningCheckInEnabled ?: false,
+            workoutReminderHour = (settingsDoc?.workoutReminderHour?.toInt() ?: 18).coerceIn(5, 22),
+            hydrationNudgeEnabled = settingsDoc?.hydrationNudgeEnabled ?: true,
+            streakAtRiskAlertEnabled = settingsDoc?.streakAtRiskAlertEnabled ?: true
         )
+
+        val currentProtein = foods.sumOf { it.proteinGrams * it.servingsCount }
+        appContext?.let { ctx ->
+            SmartReminderScheduler.syncTelemetry(
+                context = ctx,
+                uid = currentUserId,
+                todayWaterGlasses = activeWater,
+                waterGoalGlasses = waterGoal,
+                todayProteinGrams = currentProtein,
+                proteinGoalGrams = proteinGoal,
+                waterDateKey = todayKey
+            )
+        }
 
         NutritionGoalsUiState(
             isLoading = false,
@@ -351,8 +370,23 @@ class NutritionGoalsViewModel(
             userId = currentUserId,
             morningFuelEnabled = updated.morningFuelEnabled,
             postWorkoutProteinEnabled = updated.postWorkoutProteinEnabled,
-            eveningCheckInEnabled = updated.eveningCheckInEnabled
+            eveningCheckInEnabled = updated.eveningCheckInEnabled,
+            workoutReminderHour = updated.workoutReminderHour.coerceIn(5, 22).toLong(),
+            hydrationNudgeEnabled = updated.hydrationNudgeEnabled,
+            streakAtRiskAlertEnabled = updated.streakAtRiskAlertEnabled
         )
+        _latestSettingsDoc.value = merged
+        appContext?.let { ctx ->
+            SmartReminderScheduler.syncPrefs(
+                context = ctx,
+                uid = currentUserId,
+                attendanceReminders = merged.attendanceReminders,
+                nutritionGoalReminders = merged.nutritionGoalReminders,
+                hydrationNudgeEnabled = merged.hydrationNudgeEnabled,
+                streakAtRiskAlertEnabled = merged.streakAtRiskAlertEnabled,
+                workoutReminderHour = merged.workoutReminderHour.toInt()
+            )
+        }
         _actionError.value = null
         viewModelScope.launch {
             try {

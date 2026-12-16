@@ -1174,5 +1174,125 @@ test("Pro member allowlist bypasses Club Lounge read-only mode and edit windows 
   );
 });
 
+test("Camera-only 15s Club Stories, likes, chunks, badges, and smart reminder settings security rules", async () => {
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }));
+  const validExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const invalidOver15Expiry = new Date(Date.now() + 30 * 60 * 60 * 1000);
+
+  // Story exceeding 15 seconds MUST FAIL
+  await assertFails(
+    aliceDb.collection("club_stories").doc("story_too_long").set({
+      authorUid: ALICE_UID,
+      authorName: "Alice Vance",
+      authorStreakDays: 7,
+      caption: "Too long clip",
+      durationSeconds: 18,
+      chunkCount: 1,
+      likeCount: 0,
+      likedByMap: {},
+      createdAt: serverTimestamp(),
+      expiresAt: validExpiry,
+    })
+  );
+
+  // Story exceeding 25h TTL MUST FAIL
+  await assertFails(
+    aliceDb.collection("club_stories").doc("story_bad_ttl").set({
+      authorUid: ALICE_UID,
+      authorName: "Alice Vance",
+      authorStreakDays: 7,
+      caption: "Bad expiry",
+      durationSeconds: 12,
+      chunkCount: 1,
+      likeCount: 0,
+      likedByMap: {},
+      createdAt: serverTimestamp(),
+      expiresAt: invalidOver15Expiry,
+    })
+  );
+
+  // Valid 15s story + chunk succeeds for Alice
+  const storyRef = aliceDb.collection("club_stories").doc("story_ok_1");
+  await assertSucceeds(
+    storyRef.set({
+      authorUid: ALICE_UID,
+      authorName: "Alice Vance",
+      authorStreakDays: 7,
+      caption: "Morning squat session!",
+      durationSeconds: 15,
+      chunkCount: 1,
+      likeCount: 0,
+      likedByMap: {},
+      createdAt: serverTimestamp(),
+      expiresAt: validExpiry,
+    })
+  );
+  await assertSucceeds(
+    storyRef.collection("chunks").doc("chunk_0").set({
+      storyId: "story_ok_1",
+      authorUid: ALICE_UID,
+      chunkIndex: 0,
+      data: "AAAA",
+    })
+  );
+
+  // Bob can read story + chunk, and toggle ONLY his own like
+  const bobStoryRef = bobDb.collection("club_stories").doc("story_ok_1");
+  await assertSucceeds(bobStoryRef.get());
+  await assertSucceeds(bobStoryRef.collection("chunks").get());
+  await assertSucceeds(
+    bobStoryRef.update({
+      likedByMap: { [BOB_UID]: true },
+      likeCount: 1,
+    })
+  );
+
+  // Bob CANNOT spoof Alice's like or inflate likeCount
+  await assertFails(
+    bobStoryRef.update({
+      likedByMap: { [BOB_UID]: true, [ALICE_UID]: true },
+      likeCount: 2,
+    })
+  );
+  await assertFails(bobStoryRef.delete());
+
+  // Alice can record her own badge and smart settings with subscribedAuthorIds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("badges").doc("streak_7").set({
+      userId: ALICE_UID,
+      badgeKey: "streak_7",
+      tier: "BRONZE",
+      unlockedDateLabel: "Dec 15, 2026",
+      unlockedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("badges").doc("streak_14").set({
+      userId: ALICE_UID,
+      badgeKey: "streak_14",
+      tier: "SILVER",
+      unlockedDateLabel: "Dec 15, 2026",
+      unlockedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("settings").doc("notifications").set({
+      userId: ALICE_UID,
+      attendanceReminders: true,
+      nutritionGoalReminders: true,
+      membershipExpiryAlerts: true,
+      gymAnnouncements: true,
+      leaderboardUpdates: false,
+      workoutReminderHour: 18,
+      hydrationNudgeEnabled: true,
+      streakAtRiskAlertEnabled: true,
+      subscribedAuthorIds: [BOB_UID],
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+
 
 

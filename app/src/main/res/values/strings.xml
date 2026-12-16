@@ -88,4 +88,27 @@
     <string name="profile_delete_account_confirm_hint">Type DELETE to confirm</string>
     <string name="profile_delete_account_reauth">Verify &amp; Delete</string>
     <string name="notification_permission_rationale">Allow alerts for Lounge and DM messages.</string>
+    <string name="stories_section_title">Ranked Club Stories</string>
+    <string name="stories_record_cta">Record Story (15s)</string>
+    <string name="stories_camera_only_hint">Camera-only • Max 15s • 24h Live</string>
+    <string name="stories_filter_all">All Club</string>
+    <string name="stories_filter_subscribed">Subscribed</string>
+    <string name="stories_subscribe">Subscribe</string>
+    <string name="stories_subscribed">Subscribed</string>
+    <string name="stories_post_cta">Post 24h Story</string>
+    <string name="stories_retake_cta">Retake</string>
+    <string name="stories_caption_hint">Add a quick training note (optional)...</string>
+    <string name="stories_empty_title">No Live Stories Yet</string>
+    <string name="stories_empty_subtitle">Be the first in the club to drop a quick 15-second camera training clip.</string>
+    <string name="cd_story_like">Like story</string>
+    <string name="cd_story_subscribe">Subscribe to creator</string>
+    <string name="cd_story_record">Record 15-second camera story</string>
+    <string name="cd_story_flip_camera">Switch front or back camera</string>
+    <string name="cd_story_toggle_mic">Toggle microphone recording</string>
+    <string name="cd_story_close">Close story</string>
+    <string name="badges_section_title">Achievement Badges</string>
+    <string name="weekly_challenge_title">Weekly Challenge</string>
+    <string name="reminders_workout_window">Smart Workout Window</string>
+    <string name="reminders_hydration_nudges">Hydration Interval Nudges</string>
+    <string name="reminders_streak_at_risk">Streak-at-Risk Evening Alert</string>
 </resources>

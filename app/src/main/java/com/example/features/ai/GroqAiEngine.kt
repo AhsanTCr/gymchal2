@@ -286,15 +286,15 @@ class GroqAiEngine {
         }.getOrDefault("")
         return when (code) {
             401, 403 -> "GPT Astra 6.3 authentication failed (HTTP $code). Check GROQ_API_KEY in build secrets or Developer Studio."
-            429 -> "GPT Astra 6.3 rate limit reached (HTTP 429). Try switching to Sonnet 5.5 and retry."
-            in 500..599 -> "GPT Astra 6.3 is temporarily busy (HTTP $code). Try switching to Sonnet 5.5."
+            429 -> "GPT Astra 6.3 rate limit reached (HTTP 429). Try switching to OpenRouter AI and retry."
+            in 500..599 -> "GPT Astra 6.3 is temporarily busy (HTTP $code). Try switching to OpenRouter AI."
             else -> apiMessage.ifBlank { "GPT Astra 6.3 request failed (HTTP $code)." }
         }
     }
 
     fun toFriendlyErrorMessage(error: Throwable): String {
         val raw = error.localizedMessage.orEmpty()
-        return raw.ifBlank { "GPT Astra 6.3 could not complete this reply. Try switching to Sonnet 5.5." }
+        return raw.ifBlank { "GPT Astra 6.3 could not complete this reply. Try switching to OpenRouter AI." }
     }
 
     companion object {

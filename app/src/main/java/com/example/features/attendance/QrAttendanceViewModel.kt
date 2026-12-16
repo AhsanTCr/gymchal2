@@ -14,6 +14,7 @@ import com.example.models.QrScanUiState
 import com.example.models.TodayAttendanceState
 import com.example.models.UserRole
 import com.example.remote.DeveloperControlStore
+import com.example.services.SmartReminderScheduler
 import com.example.utils.QrAntiFraudVerifier
 import com.example.utils.QrVerificationResult
 import com.example.utils.StreakAndLeaderboardEngine
@@ -248,12 +249,19 @@ class QrAttendanceViewModel(
                             memberNameForLeaderboard = member.fullName,
                             avatarDataForLeaderboard = member.avatarUri
                         )
+                        val updatedStreak = member.stats.currentStreakDays + 1
+                        SmartReminderScheduler.syncTelemetry(
+                            context = context,
+                            uid = currentUserId,
+                            lastCheckInDateKey = todayKey,
+                            currentStreakDays = updatedStreak
+                        )
                         _scanState.value = QrScanUiState.Confirmed(
                             memberName = member.fullName,
                             memberCode = member.memberCode,
                             timestamp = recorded.checkInTime,
                             entranceCode = verification.entranceCode,
-                            updatedStreakDays = member.stats.currentStreakDays + 1
+                            updatedStreakDays = updatedStreak
                         )
                     } catch (e: Exception) {
                         _scanState.value = QrScanUiState.Error(

@@ -101,6 +101,9 @@ class MemberFirestoreRepository(
     private val guestSettingsFlow = MutableStateFlow<MemberSettingsDoc?>(
         MemberSettingsDoc(userId = AppConfig.PREVIEW_GUEST_UID)
     )
+    private val guestUnlockedBadgesFlow = MutableStateFlow<List<UnlockedBadgeDoc>>(emptyList())
+    private val guestClubStoriesFlow = MutableStateFlow<List<ClubStoryDoc>>(emptyList())
+    private val guestStoryFiles = mutableMapOf<String, ByteArray>()
 
     private fun requireDb(): FirebaseFirestore {
         return db ?: throw IllegalStateException(
@@ -970,6 +973,37 @@ class MemberFirestoreRepository(
                     }
                     .handleSnapshotErrors(OperationType.LIST, path, null)
             )
+        }
+    }
+
+    suspend fun syncFreshLeaderboardData() {
+        val firestore = (if (isPausedGuestSession) null else db) ?: return
+        val source = com.google.firebase.firestore.Source.SERVER
+        runCatching {
+            firestore.collection("leaderboard_stats").get(source).await()
+        }
+        runCatching {
+            firestore.collection("competition_configs").get(source).await()
+        }
+        runCatching {
+            firestore.collection("leaderboard_history").get(source).await()
+        }
+    }
+
+    suspend fun syncFreshHomeData(userId: String) {
+        val firestore = (if (isPausedGuestSession) null else db) ?: return
+        val source = com.google.firebase.firestore.Source.SERVER
+        runCatching {
+            firestore.collection("users").document(userId).get(source).await()
+        }
+        runCatching {
+            firestore.collection("users").document(userId).collection("attendance").get(source).await()
+        }
+        runCatching {
+            firestore.collection("leaderboard_stats").get(source).await()
+        }
+        runCatching {
+            firestore.collection("announcements").get(source).await()
         }
     }
 
@@ -1890,12 +1924,355 @@ class MemberFirestoreRepository(
         }
     }
 
+    // --- 10. Achievement Badges, Camera-Only 15s Stories & Creator Subscriptions ---
+
+    fun observeUnlockedBadges(userId: String): Flow<List<UnlockedBadgeDoc>> {
+        if (isPreviewGuestUser(userId)) return guestUnlockedBadgesFlow
+        val firestore = db ?: return flowOf(emptyList())
+        val path = "users/$userId/${DatabaseConfig.Collections.BADGES}"
+        return firestore.collection("users").document(userId)
+            .collection(DatabaseConfig.Collections.BADGES)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(UnlockedBadgeDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            }
+            .handleSnapshotErrors(OperationType.LIST, path, userId)
+    }
+
+    suspend fun persistUnlockedBadges(
+        badges: List<com.example.models.AchievementBadgeUi>,
+        existingKeys: Set<String>
+    ) {
+        val newlyUnlocked = badges.filter { it.isUnlocked && it.definition.key !in existingKeys }
+        if (newlyUnlocked.isEmpty()) return
+        val todayLabel = todayDateLabel()
+        if (isPausedGuestSession) {
+            val added = newlyUnlocked.map {
+                UnlockedBadgeDoc(
+                    id = it.definition.key,
+                    userId = AppConfig.PREVIEW_GUEST_UID,
+                    badgeKey = it.definition.key,
+                    tier = it.definition.tier.name,
+                    unlockedDateLabel = todayLabel
+                )
+            }
+            guestUnlockedBadgesFlow.update { current ->
+                (current + added).distinctBy { it.badgeKey }
+            }
+            return
+        }
+        val firestore = db ?: return
+        val uid = auth?.currentUser?.uid ?: return
+        for (badge in newlyUnlocked) {
+            val key = badge.definition.key
+            val docRef = firestore.collection("users").document(uid)
+                .collection(DatabaseConfig.Collections.BADGES)
+                .document(key)
+            val doc = UnlockedBadgeDoc(
+                id = key,
+                userId = uid,
+                badgeKey = key,
+                tier = badge.definition.tier.name,
+                unlockedDateLabel = todayLabel
+            )
+            runCatching {
+                docRef.set(doc.toCreateMap()).await()
+            }
+        }
+    }
+
+    fun observeActiveClubStories(): Flow<List<ClubStoryDoc>> {
+        val path = DatabaseConfig.Collections.CLUB_STORIES
+        return flow {
+            if (isPausedGuestSession) {
+                emitAll(guestClubStoriesFlow)
+                return@flow
+            }
+            val firestore = db
+            if (firestore == null) {
+                emit(emptyList())
+                return@flow
+            }
+            requireUserId()
+            emitAll(
+                firestore.collection(path)
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
+                    .limit(40)
+                    .snapshots()
+                    .map { snapshot ->
+                        val now = System.currentTimeMillis()
+                        snapshot.toObjects(ClubStoryDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                            .filter { story ->
+                                val exp = story.expiresAt?.toDate()?.time ?: Long.MAX_VALUE
+                                exp > now
+                            }
+                    }
+                    .handleSnapshotErrors(OperationType.LIST, path, null)
+            )
+        }
+    }
+
+    suspend fun uploadCameraStory(
+        videoFile: java.io.File,
+        durationSeconds: Int,
+        caption: String,
+        authorName: String,
+        authorAvatarData: String?,
+        authorStreakDays: Int
+    ): Result<String> {
+        if (!videoFile.exists() || videoFile.length() <= 0L) {
+            return Result.failure(IllegalArgumentException("Recorded clip is empty. Please retake."))
+        }
+        val safeDuration = durationSeconds.coerceIn(1, 15)
+        val rawBytes = videoFile.readBytes()
+        val encoded = android.util.Base64.encodeToString(rawBytes, android.util.Base64.NO_WRAP)
+        val chunkSize = com.example.features.chat.StoryRankingEngine.MAX_CHUNK_BASE64_CHARS
+        val chunks = encoded.chunked(chunkSize)
+        if (chunks.isEmpty() || chunks.size > com.example.features.chat.StoryRankingEngine.MAX_CHUNKS_PER_STORY) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Video clip is too large (${rawBytes.size / 1024} KB). Keep it brief under 15 seconds."
+                )
+            )
+        }
+        val cleanCaption = caption.trim().take(140)
+        val safeName = authorName.trim().ifBlank { "Club Member" }.take(80)
+        val expiresAtDate = Date(
+            System.currentTimeMillis() + com.example.features.chat.StoryRankingEngine.STORY_TTL_MILLIS
+        )
+        val storyId = "story_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+
+        if (isPausedGuestSession) {
+            guestStoryFiles[storyId] = rawBytes
+            val guestDoc = ClubStoryDoc(
+                id = storyId,
+                authorUid = AppConfig.PREVIEW_GUEST_UID,
+                authorName = safeName,
+                authorAvatarData = authorAvatarData,
+                authorStreakDays = authorStreakDays.toLong(),
+                caption = cleanCaption,
+                durationSeconds = safeDuration.toLong(),
+                chunkCount = chunks.size.toLong(),
+                likeCount = 0L,
+                likedByMap = emptyMap(),
+                createdAt = Timestamp.now(),
+                expiresAt = Timestamp(expiresAtDate)
+            )
+            guestClubStoriesFlow.update { listOf(guestDoc) + it }
+            return Result.success(storyId)
+        }
+
+        val path = "${DatabaseConfig.Collections.CLUB_STORIES}/$storyId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val storyRef = firestore.collection(DatabaseConfig.Collections.CLUB_STORIES).document(storyId)
+            val storyDoc = ClubStoryDoc(
+                id = storyId,
+                authorUid = uid,
+                authorName = safeName,
+                authorAvatarData = authorAvatarData?.take(120_000),
+                authorStreakDays = authorStreakDays.toLong(),
+                caption = cleanCaption,
+                durationSeconds = safeDuration.toLong(),
+                chunkCount = chunks.size.toLong()
+            )
+            val batch = firestore.batch()
+            batch.set(storyRef, storyDoc.toCreateMap(expiresAtDate))
+            chunks.forEachIndexed { idx, chunkData ->
+                val chunkRef = storyRef.collection(DatabaseConfig.Collections.STORY_CHUNKS)
+                    .document("chunk_$idx")
+                val chunkDoc = ClubStoryChunkDoc(
+                    id = "chunk_$idx",
+                    storyId = storyId,
+                    authorUid = uid,
+                    chunkIndex = idx.toLong(),
+                    data = chunkData
+                )
+                batch.set(chunkRef, chunkDoc.toCreateMap())
+            }
+            batch.commit().await()
+            Result.success(storyId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun loadStoryVideoFile(context: Context, storyId: String): Result<java.io.File> {
+        val cacheDir = java.io.File(context.cacheDir, "club_stories_cache").apply {
+            if (!exists()) mkdirs()
+        }
+        // Evict stale story cache files older than 24h
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        cacheDir.listFiles()?.forEach { stale ->
+            if (stale.lastModified() < cutoff) stale.delete()
+        }
+        val targetFile = java.io.File(cacheDir, "${storyId.take(64)}.mp4")
+        if (targetFile.exists() && targetFile.length() > 0L) {
+            return Result.success(targetFile)
+        }
+
+        if (isPausedGuestSession) {
+            val bytes = guestStoryFiles[storyId]
+                ?: return Result.failure(IllegalStateException("Story video not cached."))
+            targetFile.writeBytes(bytes)
+            return Result.success(targetFile)
+        }
+
+        val path = "${DatabaseConfig.Collections.CLUB_STORIES}/$storyId/${DatabaseConfig.Collections.STORY_CHUNKS}"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            val snap = firestore.collection(DatabaseConfig.Collections.CLUB_STORIES)
+                .document(storyId)
+                .collection(DatabaseConfig.Collections.STORY_CHUNKS)
+                .orderBy("chunkIndex", Query.Direction.ASCENDING)
+                .get()
+                .await()
+            val chunks = snap.toObjects(ClubStoryChunkDoc::class.java)
+                .sortedBy { it.chunkIndex }
+            if (chunks.isEmpty()) {
+                return Result.failure(IllegalStateException("Story media is unavailable."))
+            }
+            val joined = chunks.joinToString(separator = "") { it.data }
+            val bytes = android.util.Base64.decode(joined, android.util.Base64.DEFAULT)
+            targetFile.writeBytes(bytes)
+            Result.success(targetFile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleStoryLike(storyId: String, currentlyLiked: Boolean): Result<Unit> {
+        if (isPausedGuestSession) {
+            guestClubStoriesFlow.update { stories ->
+                stories.map { story ->
+                    if (story.id != storyId) story else {
+                        val nextMap = story.likedByMap.toMutableMap()
+                        if (currentlyLiked) nextMap.remove(AppConfig.PREVIEW_GUEST_UID)
+                        else nextMap[AppConfig.PREVIEW_GUEST_UID] = true
+                        story.copy(likedByMap = nextMap, likeCount = nextMap.size.toLong())
+                    }
+                }
+            }
+            return Result.success(Unit)
+        }
+        val path = "${DatabaseConfig.Collections.CLUB_STORIES}/$storyId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val storyRef = firestore.collection(DatabaseConfig.Collections.CLUB_STORIES).document(storyId)
+            firestore.runTransaction { tx ->
+                val snap = tx.get(storyRef)
+                if (!snap.exists()) return@runTransaction null
+                val existingDoc = snap.toObject(ClubStoryDoc::class.java) ?: return@runTransaction null
+                val nextMap = existingDoc.likedByMap.toMutableMap()
+                if (uid in nextMap) {
+                    nextMap.remove(uid)
+                } else {
+                    nextMap[uid] = true
+                }
+                tx.update(
+                    storyRef,
+                    mapOf(
+                        "likedByMap" to nextMap,
+                        "likeCount" to nextMap.size.toLong()
+                    )
+                )
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setAuthorSubscribed(authorUid: String, subscribed: Boolean): Result<Unit> {
+        val cleanAuthor = authorUid.trim().take(128)
+        if (cleanAuthor.isBlank()) return Result.success(Unit)
+        if (isPausedGuestSession) {
+            val current = guestSettingsFlow.value ?: MemberSettingsDoc(userId = AppConfig.PREVIEW_GUEST_UID)
+            val next = if (subscribed) {
+                (current.subscribedAuthorIds + cleanAuthor).distinct().take(200)
+            } else {
+                current.subscribedAuthorIds.filterNot { it == cleanAuthor }
+            }
+            guestSettingsFlow.value = current.copy(subscribedAuthorIds = next)
+            return Result.success(Unit)
+        }
+        val uid = requireUserId()
+        if (cleanAuthor == uid) return Result.success(Unit)
+        val path = "users/$uid/settings/notifications"
+        return try {
+            val firestore = requireDb()
+            val settingsRef = firestore.collection("users").document(uid)
+                .collection("settings").document("notifications")
+            val snap = runCatching { settingsRef.get().await() }.getOrNull()
+            val current = if (snap != null && snap.exists()) {
+                snap.toObject(MemberSettingsDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?: MemberSettingsDoc(userId = uid)
+            } else {
+                MemberSettingsDoc(userId = uid)
+            }
+            val nextSubs = if (subscribed) {
+                (current.subscribedAuthorIds + cleanAuthor).distinct().take(200)
+            } else {
+                current.subscribedAuthorIds.filterNot { it == cleanAuthor }
+            }
+            settingsRef.set(current.copy(userId = uid, subscribedAuthorIds = nextSubs).toWriteMap()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteClubStory(storyId: String): Result<Unit> {
+        if (isPausedGuestSession) {
+            guestStoryFiles.remove(storyId)
+            guestClubStoriesFlow.update { list -> list.filterNot { it.id == storyId } }
+            return Result.success(Unit)
+        }
+        val path = "${DatabaseConfig.Collections.CLUB_STORIES}/$storyId"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            val storyRef = firestore.collection(DatabaseConfig.Collections.CLUB_STORIES).document(storyId)
+            val chunkSnap = runCatching {
+                storyRef.collection(DatabaseConfig.Collections.STORY_CHUNKS).get().await()
+            }.getOrNull()
+            val batch = firestore.batch()
+            chunkSnap?.documents?.forEach { batch.delete(it.reference) }
+            batch.delete(storyRef)
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteCurrentUserAccountData(): Result<Unit> {
         if (isPausedGuestSession) {
             guestPaymentRequestsFlow.value = emptyList()
             guestAttendanceFlow.value = emptyList()
             guestFoodLogsFlow.value = emptyList()
             guestSettingsFlow.value = null
+            guestUnlockedBadgesFlow.value = emptyList()
+            guestClubStoriesFlow.value = emptyList()
             return Result.success(Unit)
         }
         val firestore = db ?: return Result.success(Unit)
@@ -1910,7 +2287,8 @@ class MemberFirestoreRepository(
                 "payments",
                 "attendance",
                 "food_logs",
-                "settings"
+                "settings",
+                DatabaseConfig.Collections.BADGES
             )
             for (sub in subcollections) {
                 val snap = runCatching { userRef.collection(sub).get().await() }.getOrNull() ?: continue
@@ -1919,6 +2297,17 @@ class MemberFirestoreRepository(
                     chunk.forEach { doc -> batch.delete(doc.reference) }
                     batch.commit().await()
                 }
+            }
+
+            // Delete any club stories authored by this user along with their chunk docs
+            val storySnap = runCatching {
+                firestore.collection(DatabaseConfig.Collections.CLUB_STORIES)
+                    .whereEqualTo("authorUid", uid)
+                    .get()
+                    .await()
+            }.getOrNull()
+            storySnap?.documents?.forEach { storyDoc ->
+                runCatching { deleteClubStory(storyDoc.id) }
             }
 
             runCatching {

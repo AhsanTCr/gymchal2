@@ -152,7 +152,7 @@ object DeveloperControlStore {
     ) {
         val appContext = context.applicationContext
         if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
-            val msg = "No internet connection detected. Connect to Wi-Fi or mobile data before publishing live."
+            val msg = "Offline — Connect to the internet to publish live."
             _state.update { it.copy(publishFeedback = msg) }
             onComplete(false, msg)
             return
@@ -208,6 +208,92 @@ object DeveloperControlStore {
         }
     }
 
+    /**
+     * Resets all Developer Studio locks, screen blurs, feature pauses, popups, tickers,
+     * banners, overrides, and cooldown caches back to clean zeroed factory defaults locally
+     * and publishes them to Firestore when online and owner-authorized.
+     */
+    fun resetAllToNormal(
+        context: Context,
+        onComplete: (Boolean, String, RemoteControlConfig) -> Unit = { _, _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        val cleanDefaults = RemoteControlConfig.factoryNormalDefaults()
+
+        resetPopupCooldowns(appContext, popupId = null)
+        prefs(appContext).edit()
+            .remove(KEY_CACHED_JSON)
+            .remove(KEY_LAST_BROADCAST_ID)
+            .apply()
+        saveCachedConfig(appContext, cleanDefaults)
+        applyRemoteFlagsToUpdater(cleanDefaults)
+
+        _state.update {
+            it.copy(
+                liveConfig = cleanDefaults,
+                localPreviewConfig = null,
+                activeTimedPopupId = null,
+                popupShownThisSession = false,
+                activeProUpgradeRequest = null
+            )
+        }
+
+        if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
+            val msg = "Offline — Connect to the internet to sync factory reset to cloud. Local device settings were reset."
+            _state.update { it.copy(publishFeedback = msg) }
+            onComplete(false, msg, cleanDefaults)
+            return
+        }
+
+        val auth = safeFirebaseAuth(appContext)
+        val email = auth?.currentUser?.email?.trim().orEmpty()
+        if (!email.equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true)) {
+            val msg = "Local device reset to normal (cloud publish restricted to ${AppConfig.DEVELOPER_AUTHORIZED_EMAIL})."
+            _state.update { it.copy(publishFeedback = msg) }
+            onComplete(false, msg, cleanDefaults)
+            return
+        }
+
+        val firestore = safeFirebaseFirestore(appContext)
+        if (firestore == null) {
+            val msg = "Local device reset to normal (Firestore unavailable)."
+            _state.update { it.copy(publishFeedback = msg) }
+            onComplete(false, msg, cleanDefaults)
+            return
+        }
+
+        scope.launch {
+            _state.update { it.copy(isPublishing = true, publishFeedback = null) }
+            try {
+                firestore.document(AppConfig.REMOTE_CONTROL_DOC_PATH)
+                    .set(cleanDefaults.toFirestoreMap(email))
+                    .await()
+                val committed = cleanDefaults.copy(
+                    updatedByEmail = email,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                saveCachedConfig(appContext, committed)
+                applyRemoteFlagsToUpdater(committed)
+                val msg = "All Developer Studio settings reset to normal locally and synced to cloud!"
+                _state.update {
+                    it.copy(
+                        isPublishing = false,
+                        liveConfig = committed,
+                        localPreviewConfig = null,
+                        publishFeedback = msg
+                    )
+                }
+                onComplete(true, msg, committed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.toFriendlyFirestoreMessage("Local settings reset, but failed to sync cloud reset.")
+                _state.update { it.copy(isPublishing = false, publishFeedback = msg) }
+                onComplete(false, msg, cleanDefaults)
+            }
+        }
+    }
+
     fun observeClubLoungeForStudio(context: Context, limit: Long = 50L): Flow<List<ClubChatMessageDoc>> {
         val appContext = context.applicationContext
         val firestore = safeFirebaseFirestore(appContext) ?: return flowOf(emptyList())
@@ -242,7 +328,7 @@ object DeveloperControlStore {
     ) {
         val appContext = context.applicationContext
         if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
-            onComplete(false, "Offline: Connect to the internet to delete Club Lounge messages.")
+            onComplete(false, "Offline — Connect to the internet to delete messages.")
             return
         }
         if (!canPublishToGlobalCloud(appContext)) {
@@ -275,7 +361,7 @@ object DeveloperControlStore {
     ) {
         val appContext = context.applicationContext
         if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
-            onComplete(false, "Offline: Connect to the internet to clear Club Lounge.")
+            onComplete(false, "Offline — Connect to the internet to clear Club Lounge.")
             return
         }
         if (!canPublishToGlobalCloud(appContext)) {
@@ -565,6 +651,8 @@ object DeveloperControlStore {
         put("aiSystemPromptOverride", config.aiSystemPromptOverride)
         put("groqModel", config.groqModel)
         put("groqApiKeyOverride", config.groqApiKeyOverride)
+        put("openRouterModel", config.openRouterModel)
+        put("openRouterApiKeyOverride", config.openRouterApiKeyOverride)
         put("dailyAiMessageLimit", config.dailyAiMessageLimit)
         put("aiRateLimitSeconds", config.aiRateLimitSeconds)
         put("aiMaxReplyTokens", config.aiMaxReplyTokens)

@@ -7,15 +7,22 @@ import androidx.lifecycle.viewModelScope
 import com.example.config.AppConfig
 import com.example.database.AppConfigDoc
 import com.example.database.AttendanceRecordDoc
+import com.example.database.ClubStoryDoc
+import com.example.database.DailyFoodLogDoc
 import com.example.database.LeaderboardStatDoc
 import com.example.database.MemberFirestoreRepository
+import com.example.database.MemberSettingsDoc
 import com.example.database.MembershipRecordDoc
 import com.example.database.PaymentRecordDoc
 import com.example.database.ReferralRecordDoc
+import com.example.database.UnlockedBadgeDoc
 import com.example.database.UserProfileDoc
 import com.example.database.toFriendlyFirestoreMessage
+import com.example.models.AchievementBadgeUi
 import com.example.models.AppUpdateInfo
 import com.example.models.AttendanceRecord
+import com.example.models.BadgeEvaluationInput
+import com.example.models.GamificationEngine
 import com.example.models.LeaderboardCategory
 import com.example.models.MemberProfile
 import com.example.models.MembershipOverview
@@ -74,6 +81,7 @@ data class MemberProfileUiState(
     val profileStatusMessage: String? = null,
     val updateActionMessage: String? = null,
     val habitsScore: Int = 0,
+    val badges: List<AchievementBadgeUi> = emptyList(),
     val isSavingProfile: Boolean = false,
     val deleteState: AccountDeleteUiState = AccountDeleteUiState.Idle
 )
@@ -128,6 +136,15 @@ class ProfileViewModel(
         ProfileClubStreamsExtended(lbStats, referrals, remoteConfig, updaterState)
     }
 
+    private val gamificationStreams = combine(
+        repository.observeFoodLogs(currentUserId).catch { emit(emptyList()) },
+        repository.observeMemberSettings(currentUserId).catch { emit(null) },
+        repository.observeUnlockedBadges(currentUserId).catch { emit(emptyList()) },
+        repository.observeActiveClubStories().catch { emit(emptyList()) }
+    ) { foodLogs, settings, unlockedBadges, stories ->
+        ProfileGamificationStreams(foodLogs, settings, unlockedBadges, stories)
+    }
+
     private val feedbackStreams = combine(
         _profileStatusMessage,
         _updateActionMessage,
@@ -140,8 +157,9 @@ class ProfileViewModel(
     val uiState: StateFlow<MemberProfileUiState> = combine(
         accountStreams,
         clubStreams,
+        gamificationStreams,
         feedbackStreams
-    ) { acct, club, feedback ->
+    ) { acct, club, gamification, feedback ->
         val profileDoc = acct.profile
         val cal = Calendar.getInstance()
         val metrics = StreakAndLeaderboardEngine.computeAttendanceMetrics(acct.attendance, cal)
@@ -239,6 +257,40 @@ class ProfileViewModel(
             }
         }
 
+        val mondayCal = (cal.clone() as Calendar).apply {
+            while (get(Calendar.DAY_OF_WEEK) != Calendar.MONDAY) {
+                add(Calendar.DAY_OF_YEAR, -1)
+            }
+        }
+        val weekKeys = (0..6).map { offset ->
+            val slot = (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
+            repository.todayDateKey(slot)
+        }.toSet()
+        val todayKey = repository.todayDateKey(cal)
+        val proteinGoal = (gamification.settings?.proteinGoalGrams?.toInt()
+            ?: AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS).coerceIn(40, 400)
+        val waterGoal = (gamification.settings?.waterGoalGlasses?.toInt()
+            ?: AppConfig.DEFAULT_WATER_GOAL_GLASSES).coerceIn(4, 16)
+        val todayLog = gamification.foodLogs.firstOrNull { it.dateKey == todayKey }
+        val badgeInput = BadgeEvaluationInput(
+            currentStreakDays = metrics.currentStreakDays,
+            longestStreakDays = metrics.longestStreakDays,
+            totalAttendanceCount = metrics.totalWorkouts,
+            weeklyCheckIns = acct.attendance.count { it.dateKey in weekKeys },
+            proteinGoalMetToday = (todayLog?.totalProteinGrams ?: 0L) >= proteinGoal,
+            proteinHitDaysThisWeek = gamification.foodLogs.count { it.dateKey in weekKeys && it.totalProteinGrams >= proteinGoal },
+            waterGoalMetToday = (todayLog?.waterGlasses ?: 0L) >= waterGoal,
+            hydrationHitDaysThisWeek = gamification.foodLogs.count { it.dateKey in weekKeys && it.waterGlasses >= waterGoal },
+            activeStoriesPostedCount = gamification.activeStories.count { it.authorUid == currentUserId }
+        )
+        val persistedMap = gamification.unlockedBadges.associate { it.badgeKey to it.unlockedDateLabel }
+        val evaluatedBadges = GamificationEngine.evaluateBadges(badgeInput, persistedMap)
+        if (evaluatedBadges.any { it.isUnlocked && it.definition.key !in persistedMap }) {
+            viewModelScope.launch {
+                repository.persistUnlockedBadges(evaluatedBadges, persistedMap.keys)
+            }
+        }
+
         MemberProfileUiState(
             isLoading = profileDoc == null,
             member = member,
@@ -261,6 +313,7 @@ class ProfileViewModel(
                 else -> feedback.updateActionMessage
             },
             habitsScore = lbHabitsScore,
+            badges = evaluatedBadges,
             isSavingProfile = feedback.isSavingProfile,
             deleteState = feedback.deleteState
         )
@@ -504,6 +557,13 @@ private data class ProfileClubStreamsExtended(
     val referrals: List<ReferralRecordDoc>,
     val remoteConfig: AppConfigDoc?,
     val updaterState: AppUpdateManagerState
+)
+
+private data class ProfileGamificationStreams(
+    val foodLogs: List<DailyFoodLogDoc>,
+    val settings: MemberSettingsDoc?,
+    val unlockedBadges: List<UnlockedBadgeDoc>,
+    val activeStories: List<ClubStoryDoc>
 )
 
 private data class ProfileFeedbackStreams(

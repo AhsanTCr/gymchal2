@@ -5,7 +5,10 @@ data class NotificationPreferences(
     val nutritionGoalReminders: Boolean = true,
     val membershipExpiryAlerts: Boolean = true,
     val gymAnnouncements: Boolean = true,
-    val leaderboardUpdates: Boolean = false
+    val leaderboardUpdates: Boolean = false,
+    val workoutReminderHour: Int = 18,
+    val hydrationNudgeEnabled: Boolean = true,
+    val streakAtRiskAlertEnabled: Boolean = true
 )
 
 enum class UpdateAvailabilityState {

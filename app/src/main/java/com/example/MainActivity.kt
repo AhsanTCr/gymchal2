@@ -11,7 +11,6 @@ import com.example.hooks.rememberThemeController
 import com.example.navigation.ApexPulseAppNavHost
 import com.example.remote.DeveloperControlStore
 import com.example.remote.StudioAccentPreset
-import com.example.services.configureAppCheck
 import com.example.ui.theme.ApexPulseTheme
 import com.example.ui.theme.AppThemeMode
 import com.example.utils.NotificationHelper
@@ -30,7 +29,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
         parseChatDeepLink(intent)
 

@@ -378,9 +378,9 @@ internal fun StudioAiPane(
                 label = { Text("GPT Astra 6.3") }
             )
             FilterChip(
-                selected = draft.resolvedDefaultAiProvider() == "GEMINI",
-                onClick = { onUpdateDraft(draft.copy(defaultAiProvider = "GEMINI")) },
-                label = { Text("Sonnet 5.5") }
+                selected = draft.resolvedDefaultAiProvider() == "OPENROUTER",
+                onClick = { onUpdateDraft(draft.copy(defaultAiProvider = "OPENROUTER")) },
+                label = { Text("OpenRouter AI") }
             )
         }
         OutlinedTextField(
@@ -417,9 +417,45 @@ internal fun StudioAiPane(
     }
 
     StudioSectionCard(
-        title = "Model & Limits",
-        subtitle = "Tune daily rate limits, cooldowns, and output length with sliders"
+        title = "Models, Keys & Limits",
+        subtitle = "Select Groq and OpenRouter models, optional key overrides, and rate limits"
     ) {
+        Text(
+            text = "OpenRouter Model",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                "openrouter/free",
+                "deepseek/deepseek-chat",
+                "deepseek/deepseek-r1",
+                "anthropic/claude-3.5-sonnet",
+                "qwen/qwen-2.5-72b-instruct"
+            ).forEach { modelId ->
+                FilterChip(
+                    selected = draft.openRouterModel == modelId,
+                    onClick = { onUpdateDraft(draft.copy(openRouterModel = modelId)) },
+                    label = { Text(modelId) }
+                )
+            }
+        }
+        OutlinedTextField(
+            value = draft.openRouterApiKeyOverride,
+            onValueChange = { onUpdateDraft(draft.copy(openRouterApiKeyOverride = it)) },
+            label = { Text("OpenRouter API Key Override") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text(
+            text = "Groq Model (GPT Astra 6.3)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -441,7 +477,7 @@ internal fun StudioAiPane(
         OutlinedTextField(
             value = draft.groqApiKeyOverride,
             onValueChange = { onUpdateDraft(draft.copy(groqApiKeyOverride = it)) },
-            label = { Text("API Key Override") },
+            label = { Text("Groq API Key Override") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )

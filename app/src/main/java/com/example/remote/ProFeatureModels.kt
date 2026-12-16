@@ -16,7 +16,7 @@ enum class ProRestrictionTrigger(
         key = "AI_MODEL_SWITCH_LOCK",
         label = "Locked AI Model Switching",
         defaultReasonTitle = "Model Switching is Pro",
-        defaultReasonMessage = "Switching between Sonnet 5.5 and GPT Astra 6.3 is locked for free members. Upgrade to Pro to switch anytime."
+        defaultReasonMessage = "Switching between OpenRouter AI and GPT Astra 6.3 is locked for free members. Upgrade to Pro to switch anytime."
     ),
     CHAT_EDIT_EXPIRED(
         key = "CHAT_EDIT_EXPIRED",
@@ -116,7 +116,7 @@ data class ProUpgradeConfig(
     companion object {
         val DEFAULT_PERKS: List<String> = listOf(
             "Unlimited daily Creator AI messages",
-            "Switch freely between Sonnet 5.5 & GPT Astra 6.3",
+            "Switch freely between OpenRouter AI & GPT Astra 6.3",
             "Edit chat messages anytime past the time limit",
             "Message in Club Lounge even during Read-Only mode",
             "Priority AI & Under Construction early access"

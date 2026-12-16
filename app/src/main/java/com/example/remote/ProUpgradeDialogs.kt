@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -46,7 +47,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,7 @@ fun ProUpgradePopupDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val semantic = LocalGymSemanticColors.current
     val proConfig = remoteConfig.proConfig
     val accent = remember(proConfig.accentHex) {
@@ -103,6 +107,7 @@ fun ProUpgradePopupDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 430.dp)
+                .imePadding()
                 .testTag("pro_upgrade_popup_dialog"),
             shape = RoundedCornerShape(24.dp),
             color = semantic.modalSurface,
@@ -298,6 +303,7 @@ fun ProUpgradePopupDialog(
                     PaymentMethodsList(
                         remoteConfig = remoteConfig,
                         onCopyValue = { label, value ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             recordProIntent()
                             DeveloperAnalyticsRepository.recordPopupEventAsync(
                                 context = context,
@@ -307,6 +313,7 @@ fun ProUpgradePopupDialog(
                             copyTextToClipboard(context, label, value)
                         },
                         onOpenUrl = { url ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             recordProIntent()
                             DeveloperAnalyticsRepository.recordPopupEventAsync(
                                 context = context,
@@ -329,6 +336,7 @@ fun ProUpgradePopupDialog(
 
                 Button(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         recordProIntent()
                         val targetUrl = when {
                             remoteConfig.whatsAppNumber.isNotBlank() ->
@@ -401,6 +409,7 @@ fun PaymentProofFollowUpDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val semantic = LocalGymSemanticColors.current
     val proConfig = remoteConfig.proConfig
     val sourceLabel = if (source == PaymentFollowUpSource.PRO) "Pro Upgrade" else "Creator Donate"
@@ -502,6 +511,7 @@ fun PaymentProofFollowUpDialog(
 
                 Button(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )

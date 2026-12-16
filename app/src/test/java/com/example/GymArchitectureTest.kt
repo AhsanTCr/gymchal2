@@ -7,13 +7,22 @@ import com.example.database.LeaderboardStatDoc
 import com.example.database.MemberPresenceDoc
 import com.example.database.MemberSettingsDoc
 import com.example.database.MembershipRecordDoc
+import androidx.compose.ui.graphics.Color
+import com.example.features.ai.AiMarkdownParser
 import com.example.features.ai.AiProvider
 import com.example.features.ai.GroqAiEngine
+import com.example.features.ai.MarkdownBlock
 import com.example.features.ai.buildCreatorSystemPrompt
+import com.example.features.ai.sanitizeApiKey
 import com.example.features.ai.sanitizeGroqKey
 import com.example.features.chat.ChatDomainUtils
 import com.example.features.chat.ChatMessageUi
 import com.example.features.chat.ChatTimelineRow
+import com.example.features.chat.RankedClubStoryUi
+import com.example.features.chat.StoryFilterMode
+import com.example.features.chat.StoryRankingEngine
+import com.example.models.BadgeEvaluationInput
+import com.example.models.GamificationEngine
 import com.example.navigation.AppRoutes
 import com.example.remote.BannerPlacement
 import com.example.remote.DeveloperControlStore
@@ -40,6 +49,8 @@ import com.example.models.NutritionChartPeriod
 import com.example.models.NutritionGoalPreset
 // import com.example.services.SampleGymData
 // import com.example.utils.AdminAnalyticsEngine
+import com.example.services.SmartReminderEvaluator
+import com.example.services.SmartReminderSnapshot
 import com.example.utils.AvatarUtils
 import com.example.utils.DateTimeUtils
 import com.example.updater.AppUpdateManager
@@ -745,15 +756,18 @@ class GymArchitectureTest {
         assertTrue(prompt.contains("4 days"))
         assertTrue(prompt.contains("Built GymChal & custom coaching trackers."))
 
-        assertEquals(AiProvider.GROQ, AiProvider.GEMINI.opposite())
-        assertEquals(AiProvider.GEMINI, AiProvider.GROQ.opposite())
+        assertEquals(AiProvider.GROQ, AiProvider.OPENROUTER.opposite())
+        assertEquals(AiProvider.OPENROUTER, AiProvider.GROQ.opposite())
         assertEquals(AiProvider.GROQ, AiProvider.fromConfigKey("groq"))
-        assertEquals(AiProvider.GEMINI, AiProvider.fromConfigKey("unknown"))
+        assertEquals(AiProvider.OPENROUTER, AiProvider.fromConfigKey("gemini"))
+        assertEquals(AiProvider.OPENROUTER, AiProvider.fromConfigKey("unknown"))
 
         assertNull(sanitizeGroqKey(""))
         assertNull(sanitizeGroqKey("GROQ_API_KEY_PLACEHOLDER"))
         assertNull(sanitizeGroqKey("null"))
         assertEquals("gsk_12345", sanitizeGroqKey("  gsk_12345  "))
+        assertNull(sanitizeApiKey("OPENROUTER_API_KEY_PLACEHOLDER"))
+        assertEquals("sk-or-v1-abc", sanitizeApiKey(" sk-or-v1-abc "))
 
         val record = PopupTelemetryRecord(
             userId = "u1",
@@ -763,7 +777,7 @@ class GymArchitectureTest {
             totalPopupTaps = 4
         )
         assertEquals(5, record.totalImpressions)
-        assertEquals("Sonnet 5.5", AiProvider.GEMINI.displayName)
+        assertEquals("OpenRouter AI", AiProvider.OPENROUTER.displayName)
         assertEquals("GPT Astra 6.3", AiProvider.GROQ.displayName)
         assertEquals("Creator Assistant", cfg.copy(aiAssistantName = "GymChal AI").sanitizedAiName())
     }
@@ -1055,5 +1069,230 @@ class GymArchitectureTest {
         DeveloperControlStore.dismissProUpgradePopup()
         DeveloperControlStore.setLocalPreview(null)
     }
+
+    @Test
+    fun `gamification engine evaluates unlocked badges and iso weekly challenge progress`() {
+        val cal = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 14, 18, 0, 0) }
+        val input = BadgeEvaluationInput(
+            currentStreakDays = 7,
+            longestStreakDays = 10,
+            totalAttendanceCount = 25,
+            weeklyCheckIns = 3,
+            proteinGoalMetToday = true,
+            proteinHitDaysThisWeek = 3,
+            waterGoalMetToday = true,
+            hydrationHitDaysThisWeek = 2,
+            activeStoriesPostedCount = 1
+        )
+
+        val badges = GamificationEngine.evaluateBadges(
+            input = input,
+            persistedUnlockedDates = mapOf("first_checkin" to "Dec 1, 2026")
+        )
+        assertTrue(badges.isNotEmpty())
+        assertTrue(badges.first { it.definition.key == "first_checkin" }.isUnlocked)
+        assertTrue(badges.first { it.definition.key == "streak_7" }.isUnlocked)
+        assertTrue(badges.first { it.definition.key == "protein_pro" }.isUnlocked)
+        assertTrue(badges.first { it.definition.key == "story_creator" }.isUnlocked)
+        assertFalse(badges.first { it.definition.key == "streak_30" }.isUnlocked)
+
+        val challenge = GamificationEngine.buildCurrentWeeklyChallenge(
+            input = input,
+            nowMillis = cal.timeInMillis
+        )
+        assertTrue(challenge.targetValue > 0)
+        assertTrue(challenge.currentValue >= 0)
+        assertTrue(challenge.weekLabel.startsWith("Week "))
+    }
+
+    @Test
+    fun `story ranking engine filters expired 24h clips ranks by engagement and filters subscribed`() {
+        val now = 1_765_000_000_000L
+        val raw = listOf(
+            RankedClubStoryUi(
+                storyId = "s_old",
+                authorUid = "u1",
+                authorName = "Ali",
+                createdAtMillis = now - 25 * 3_600_000L,
+                expiresAtMillis = now - 1_000L,
+                durationSeconds = 12,
+                likeCount = 99
+            ),
+            RankedClubStoryUi(
+                storyId = "s_second",
+                authorUid = "u2",
+                authorName = "Sara",
+                createdAtMillis = now - 20_000L,
+                expiresAtMillis = now + 20 * 3_600_000L,
+                durationSeconds = 15,
+                likeCount = 5,
+                isAuthorSubscribed = true
+            ),
+            RankedClubStoryUi(
+                storyId = "s_top",
+                authorUid = "u3",
+                authorName = "Zain",
+                createdAtMillis = now - 60_000L,
+                expiresAtMillis = now + 22 * 3_600_000L,
+                durationSeconds = 10,
+                likeCount = 12
+            )
+        )
+
+        val allRanked = StoryRankingEngine.rankStories(
+            stories = raw,
+            filterMode = StoryFilterMode.ALL_CLUB,
+            nowMillis = now
+        )
+        assertEquals(2, allRanked.size)
+        assertEquals("s_top", allRanked[0].storyId)
+        assertEquals(1, allRanked[0].rankPosition)
+        assertEquals("s_second", allRanked[1].storyId)
+        assertEquals(2, allRanked[1].rankPosition)
+        assertTrue(allRanked[1].isAuthorSubscribed)
+
+        val subscribedOnly = StoryRankingEngine.rankStories(
+            stories = raw,
+            filterMode = StoryFilterMode.SUBSCRIBED,
+            nowMillis = now
+        )
+        assertEquals(listOf("s_second"), subscribedOnly.map { it.storyId })
+        assertEquals(1, subscribedOnly.first().rankPosition)
+    }
+
+    @Test
+    fun `smart reminder evaluator enforces workout window hydration interval and streak at risk guards`() {
+        val today = "2026-12-15"
+
+        // Streak at risk triggers in evening (20..22) when streak >= 2 and not checked in today
+        val streakDue = SmartReminderEvaluator.evaluateDueNotification(
+            snapshot = SmartReminderSnapshot(
+                uid = "u1",
+                attendanceReminders = true,
+                streakAtRiskAlertEnabled = true,
+                workoutReminderHour = 18,
+                currentStreakDays = 4,
+                lastCheckInDateKey = "2026-12-14"
+            ),
+            currentHour = 21,
+            todayDateKey = today
+        )!!
+        assertEquals(SmartReminderEvaluator.NOTIF_ID_STREAK_AT_RISK, streakDue.notificationId)
+
+        // Already checked in today suppresses workout & streak-at-risk alerts
+        val suppressedWhenCheckedIn = SmartReminderEvaluator.evaluateDueNotification(
+            snapshot = SmartReminderSnapshot(
+                uid = "u1",
+                attendanceReminders = true,
+                streakAtRiskAlertEnabled = true,
+                nutritionGoalReminders = false,
+                workoutReminderHour = 18,
+                currentStreakDays = 5,
+                lastCheckInDateKey = today
+            ),
+            currentHour = 21,
+            todayDateKey = today
+        )
+        assertNull(suppressedWhenCheckedIn)
+
+        // Workout window fires during preferred hour window
+        val workoutDue = SmartReminderEvaluator.evaluateDueNotification(
+            snapshot = SmartReminderSnapshot(
+                uid = "u1",
+                attendanceReminders = true,
+                workoutReminderHour = 18,
+                currentStreakDays = 1,
+                lastCheckInDateKey = "2026-12-14"
+            ),
+            currentHour = 18,
+            todayDateKey = today
+        )!!
+        assertEquals(SmartReminderEvaluator.NOTIF_ID_WORKOUT_WINDOW, workoutDue.notificationId)
+
+        // Hydration nudge fires midday when behind goal and throttles per 3-hour slot
+        val hydrationDue = SmartReminderEvaluator.evaluateDueNotification(
+            snapshot = SmartReminderSnapshot(
+                uid = "u1",
+                attendanceReminders = false,
+                nutritionGoalReminders = true,
+                hydrationNudgeEnabled = true,
+                todayWaterGlasses = 3,
+                waterGoalGlasses = 8,
+                waterDateKey = today
+            ),
+            currentHour = 14,
+            todayDateKey = today
+        )!!
+        assertEquals(SmartReminderEvaluator.NOTIF_ID_HYDRATION, hydrationDue.notificationId)
+
+        val throttledSameSlot = SmartReminderEvaluator.evaluateDueNotification(
+            snapshot = SmartReminderSnapshot(
+                uid = "u1",
+                attendanceReminders = false,
+                nutritionGoalReminders = true,
+                hydrationNudgeEnabled = true,
+                todayWaterGlasses = 3,
+                waterGoalGlasses = 8,
+                waterDateKey = today,
+                lastHydrationAlertSlot = hydrationDue.throttleValue
+            ),
+            currentHour = 14,
+            todayDateKey = today
+        )
+        assertNull(throttledSameSlot)
+    }
+
+    @Test
+    fun `factory normal defaults clear locks blurs paused tabs popups tickers and migrate legacy gemini key`() {
+        val clean = RemoteControlConfig.factoryNormalDefaults()
+        assertFalse(clean.fullLockConfig.enabled)
+        assertFalse(clean.blurredConstructionConfig.enabled)
+        assertTrue(clean.blurredConstructionScreens.isEmpty())
+        assertFalse(clean.tickerEnabled)
+        assertFalse(clean.donatePopup.enabled)
+        assertFalse(clean.tellUsPopup.enabled)
+        assertTrue(clean.customPopups.isEmpty())
+        assertFalse(clean.proConfig.enabled)
+        assertFalse(clean.proConfig.paymentProofFollowUpEnabled)
+        assertTrue(clean.featureChatEnabled)
+        assertTrue(clean.featureLeaderboardEnabled)
+        assertTrue(clean.featureQrCheckInEnabled)
+        assertTrue(clean.featureNutritionEnabled)
+        assertTrue(clean.aiAssistantEnabled)
+        assertEquals("OPENROUTER", clean.resolvedDefaultAiProvider())
+
+        val legacyGeminiMap = RemoteControlConfig.fromMap(mapOf("defaultAiProvider" to "GEMINI"))
+        assertEquals("OPENROUTER", legacyGeminiMap.resolvedDefaultAiProvider())
+    }
+
+    @Test
+    fun `ai markdown parser structures headings numbered lists bullets code blocks and strips raw emphasis`() {
+        val sample = """
+            ## Upper Body Plan
+            1. **Bench Press** — 4 sets of *8 reps*
+            - Keep `core braced` at all times
+            > Focus on controlled eccentric tempo.
+            ```kotlin
+            val sets = 4
+            ```
+        """.trimIndent()
+
+        val blocks = AiMarkdownParser.parseBlocks(sample)
+        assertTrue(blocks.any { it is MarkdownBlock.Heading && it.level == 2 && it.text == "Upper Body Plan" })
+        assertTrue(blocks.any { it is MarkdownBlock.NumberedItem && it.number == "1" })
+        assertTrue(blocks.any { it is MarkdownBlock.BulletItem })
+        assertTrue(blocks.any { it is MarkdownBlock.Quote })
+        assertTrue(blocks.any { it is MarkdownBlock.CodeBlock && it.language == "kotlin" && it.code == "val sets = 4" })
+
+        val formatted = AiMarkdownParser.formatInlineAnnotated(
+            raw = "**Bench Press** — *8 reps* with `core braced`",
+            codeColor = Color.Cyan,
+            codeBg = Color.DarkGray
+        )
+        assertEquals("Bench Press — 8 reps with core braced", formatted.text)
+        assertFalse(formatted.text.contains("*"))
+        assertFalse(formatted.text.contains("`"))
+    }
 }
+
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
@@ -35,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,10 +54,12 @@ internal fun StudioProWorkspacePane(
     onPublishImmediate: (RemoteControlConfig) -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val haptic = LocalHapticFeedback.current
     val pro = draft.proConfig
     var newPerkText by remember { mutableStateOf("") }
     var manualProUid by remember { mutableStateOf("") }
     var memberQuery by remember { mutableStateOf("") }
+    var inlineProStatus by remember { mutableStateOf<String?>(null) }
 
     val updatePro: (ProUpgradeConfig) -> Unit = { updatedPro ->
         onUpdateDraft(draft.copy(proConfig = updatedPro))
@@ -312,10 +317,12 @@ internal fun StudioProWorkspacePane(
                 onClick = {
                     val clean = manualProUid.trim()
                     if (clean.isNotBlank()) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         val updated = draft.copy(
                             proMemberUserIds = (draft.proMemberUserIds + clean).distinct()
                         )
                         manualProUid = ""
+                        inlineProStatus = "Granted Pro to UID ${clean.take(12)}."
                         onUpdateDraft(updated)
                         if (isCloudPublishAuthorized) {
                             onPublishImmediate(updated)
@@ -336,9 +343,40 @@ internal fun StudioProWorkspacePane(
             onValueChange = { memberQuery = it },
             label = { Text("Search Club Members") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (memberQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { memberQuery = "" },
+                        modifier = Modifier.testTag("dev_studio_clear_member_search")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear member search"
+                        )
+                    }
+                }
+            },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("dev_studio_member_search_input")
         )
+
+        if (!inlineProStatus.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = semantic.activeGreenContainer,
+                border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = inlineProStatus.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = semantic.activeGreen,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
 
         val filteredMembers = remember(clubMembers, memberQuery) {
             val q = memberQuery.trim().lowercase()
@@ -348,6 +386,15 @@ internal fun StudioProWorkspacePane(
                     it.handle.orEmpty().lowercase().contains(q) ||
                     it.userId.lowercase().contains(q)
             }.take(25)
+        }
+
+        if (filteredMembers.isEmpty()) {
+            Text(
+                text = "No matching members found.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -415,12 +462,19 @@ internal fun StudioProWorkspacePane(
                         }
                         OutlinedButton(
                             onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val next = if (isPro) {
                                     draft.proMemberUserIds - member.userId
                                 } else {
                                     (draft.proMemberUserIds + member.userId).distinct()
                                 }
                                 val updated = draft.copy(proMemberUserIds = next)
+                                val nameLabel = member.memberName.ifBlank { member.userId.take(10) }
+                                inlineProStatus = if (isPro) {
+                                    "Revoked Pro from $nameLabel."
+                                } else {
+                                    "Granted Pro to $nameLabel."
+                                }
                                 onUpdateDraft(updated)
                                 if (isCloudPublishAuthorized) {
                                     onPublishImmediate(updated)

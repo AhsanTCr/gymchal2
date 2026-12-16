@@ -75,5 +75,8 @@ data class NutritionReminderSettings(
     val postWorkoutProteinEnabled: Boolean = true,
     val postWorkoutTime: String = "06:30 PM",
     val eveningCheckInEnabled: Boolean = false,
-    val eveningTime: String = "09:00 PM"
+    val eveningTime: String = "09:00 PM",
+    val workoutReminderHour: Int = 18,
+    val hydrationNudgeEnabled: Boolean = true,
+    val streakAtRiskAlertEnabled: Boolean = true
 )

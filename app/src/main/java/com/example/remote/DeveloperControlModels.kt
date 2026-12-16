@@ -132,7 +132,7 @@ data class RemoteControlConfig(
     val aiAssistantEnabled: Boolean = true,
     val aiPausedTitle: String = "AI Assistant Paused",
     val aiPausedMessage: String = "The assistant is temporarily offline for tuning. Please check back shortly.",
-    val defaultAiProvider: String = "GEMINI",
+    val defaultAiProvider: String = "OPENROUTER",
     val allowMemberAiSwitch: Boolean = true,
     val aiAssistantName: String = "Creator Assistant",
     val aiWelcomeMessage: String = "Assalam-o-Alaikum! Ask me anything about AhsanTCr, club memberships, QR check-in, or nutrition.",
@@ -140,6 +140,8 @@ data class RemoteControlConfig(
     val aiSystemPromptOverride: String = "You are a helpful, concise fitness and club assistant.",
     val groqModel: String = "llama-3.3-70b-versatile",
     val groqApiKeyOverride: String = "",
+    val openRouterModel: String = "openrouter/free",
+    val openRouterApiKeyOverride: String = "",
     val dailyAiMessageLimit: Int = 15,
     val aiRateLimitSeconds: Int = 4,
     val aiMaxReplyTokens: Int = 600,
@@ -167,7 +169,7 @@ data class RemoteControlConfig(
     val updatedAtMs: Long = 0L
 ) {
     fun resolvedDefaultAiProvider(): String =
-        if (defaultAiProvider.equals("GROQ", ignoreCase = true)) "GROQ" else "GEMINI"
+        if (defaultAiProvider.equals("GROQ", ignoreCase = true)) "GROQ" else "OPENROUTER"
 
     fun isFullLockActiveNow(nowMs: Long = System.currentTimeMillis()): Boolean =
         fullLockConfig.isActiveNow(nowMs)
@@ -297,6 +299,8 @@ data class RemoteControlConfig(
         put("aiSystemPromptOverride", aiSystemPromptOverride.trim())
         put("groqModel", groqModel.trim().ifBlank { "llama-3.3-70b-versatile" })
         put("groqApiKeyOverride", groqApiKeyOverride.trim())
+        put("openRouterModel", openRouterModel.trim().ifBlank { "openrouter/free" })
+        put("openRouterApiKeyOverride", openRouterApiKeyOverride.trim())
         put("dailyAiMessageLimit", dailyAiMessageLimit.coerceIn(1, 500))
         put("aiRateLimitSeconds", aiRateLimitSeconds.coerceIn(1, 60))
         put("aiMaxReplyTokens", aiMaxReplyTokens.coerceIn(100, 4096))
@@ -318,6 +322,26 @@ data class RemoteControlConfig(
     }
 
     companion object {
+        /**
+         * Clean zeroed factory baseline restoring GymChal to normal without popups, locks,
+         * screen blurs, feature pauses, banners, or overrides.
+         */
+        fun factoryNormalDefaults(): RemoteControlConfig {
+            val base = RemoteControlConfig()
+            return base.copy(
+                featurePopupsEnabled = false,
+                donatePopup = base.donatePopup.copy(enabled = false),
+                tellUsPopup = base.tellUsPopup.copy(enabled = false),
+                customPopups = emptyList(),
+                proConfig = ProUpgradeConfig(
+                    enabled = false,
+                    enabledTriggerKeys = emptyList(),
+                    paymentProofFollowUpEnabled = false
+                ),
+                proMemberUserIds = emptyList()
+            )
+        }
+
         @Suppress("UNCHECKED_CAST")
         fun fromMap(map: Map<String, Any?>?): RemoteControlConfig {
             if (map == null) return RemoteControlConfig()
@@ -515,9 +539,11 @@ data class RemoteControlConfig(
                     ?: defaults.aiPausedTitle,
                 aiPausedMessage = (map["aiPausedMessage"] as? String)?.takeIf { it.isNotBlank() }
                     ?: defaults.aiPausedMessage,
-                defaultAiProvider = (map["defaultAiProvider"] as? String)?.takeIf {
-                    it.equals("GEMINI", true) || it.equals("GROQ", true)
-                }?.uppercase() ?: defaults.defaultAiProvider,
+                defaultAiProvider = when ((map["defaultAiProvider"] as? String)?.trim()?.uppercase()) {
+                    "GROQ" -> "GROQ"
+                    "OPENROUTER", "GEMINI" -> "OPENROUTER"
+                    else -> defaults.defaultAiProvider
+                },
                 allowMemberAiSwitch = (map["allowMemberAiSwitch"] as? Boolean) ?: defaults.allowMemberAiSwitch,
                 aiAssistantName = cleanAiName,
                 aiWelcomeMessage = (map["aiWelcomeMessage"] as? String)?.takeIf { it.isNotBlank() }
@@ -527,6 +553,9 @@ data class RemoteControlConfig(
                     ?: defaults.aiSystemPromptOverride,
                 groqModel = (map["groqModel"] as? String)?.takeIf { it.isNotBlank() } ?: defaults.groqModel,
                 groqApiKeyOverride = (map["groqApiKeyOverride"] as? String).orEmpty(),
+                openRouterModel = (map["openRouterModel"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: defaults.openRouterModel,
+                openRouterApiKeyOverride = (map["openRouterApiKeyOverride"] as? String).orEmpty(),
                 dailyAiMessageLimit = (map["dailyAiMessageLimit"] as? Number)?.toInt()?.coerceIn(1, 500)
                     ?: defaults.dailyAiMessageLimit,
                 aiRateLimitSeconds = (map["aiRateLimitSeconds"] as? Number)?.toInt()?.coerceIn(1, 60)

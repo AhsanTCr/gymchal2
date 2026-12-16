@@ -8,14 +8,16 @@ enum class AiProvider(
     val displayName: String,
     val badgeLabel: String
 ) {
-    GEMINI("Sonnet 5.5", "Cloud Core"),
+    OPENROUTER("OpenRouter AI", "Multi-Model"),
     GROQ("GPT Astra 6.3", "Astra Engine");
 
-    fun opposite(): AiProvider = if (this == GEMINI) GROQ else GEMINI
+    fun opposite(): AiProvider = if (this == OPENROUTER) GROQ else OPENROUTER
 
     companion object {
-        fun fromConfigKey(raw: String): AiProvider =
-            if (raw.equals("GROQ", ignoreCase = true)) GROQ else GEMINI
+        fun fromConfigKey(raw: String): AiProvider = when {
+            raw.equals("GROQ", ignoreCase = true) -> GROQ
+            else -> OPENROUTER
+        }
     }
 }
 
@@ -82,13 +84,15 @@ data class CreatorQuickInfoSnapshot(
     }
 }
 
-fun sanitizeGroqKey(raw: String?): String? {
+fun sanitizeApiKey(raw: String?): String? {
     val trimmed = raw?.trim().orEmpty()
     if (trimmed.isBlank()) return null
     if (trimmed.contains("PLACEHOLDER", ignoreCase = true)) return null
     if (trimmed.equals("null", ignoreCase = true)) return null
     return trimmed
 }
+
+fun sanitizeGroqKey(raw: String?): String? = sanitizeApiKey(raw)
 
 fun buildCreatorSystemPrompt(config: RemoteControlConfig): String = buildString {
     val clubName = config.clubDisplayNameOverride.ifBlank { AppConfig.DEFAULT_CLUB_BRAND_NAME }
@@ -123,6 +127,7 @@ fun buildCreatorSystemPrompt(config: RemoteControlConfig): String = buildString 
     appendLine()
     appendLine("Guidelines:")
     appendLine("- Answer clearly, warmly, and concisely (ideal under 160 words unless asked for a detailed workout/diet plan).")
+    appendLine("- Use clean Markdown formatting (short headings, bold key metrics, and numbered or bulleted lists).")
     appendLine("- Reply in the user's language (English, Urdu, or Roman Urdu).")
     appendLine("- Never invent personal numbers, secrets, or member private data; rely only on the verified facts above.")
 }

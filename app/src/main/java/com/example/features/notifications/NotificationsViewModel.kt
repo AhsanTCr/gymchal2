@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.database.MemberFirestoreRepository
 import com.example.database.MemberSettingsDoc
 import com.example.models.NotificationPreferences
+import com.example.services.SmartReminderScheduler
 import com.example.utils.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,7 +22,8 @@ import java.util.Locale
 
 class NotificationsViewModel(
     private val repository: MemberFirestoreRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val _latestDoc = MutableStateFlow(MemberSettingsDoc(userId = currentUserId))
@@ -33,13 +35,28 @@ class NotificationsViewModel(
         .map { doc ->
             val resolved = doc ?: MemberSettingsDoc(userId = currentUserId)
             _latestDoc.value = resolved
-            NotificationPreferences(
+            val prefs = NotificationPreferences(
                 attendanceReminders = resolved.attendanceReminders,
                 nutritionGoalReminders = resolved.nutritionGoalReminders,
                 membershipExpiryAlerts = resolved.membershipExpiryAlerts,
                 gymAnnouncements = resolved.gymAnnouncements,
-                leaderboardUpdates = resolved.leaderboardUpdates
+                leaderboardUpdates = resolved.leaderboardUpdates,
+                workoutReminderHour = resolved.workoutReminderHour.toInt().coerceIn(5, 22),
+                hydrationNudgeEnabled = resolved.hydrationNudgeEnabled,
+                streakAtRiskAlertEnabled = resolved.streakAtRiskAlertEnabled
             )
+            appContext?.let { ctx ->
+                SmartReminderScheduler.syncPrefs(
+                    context = ctx,
+                    uid = currentUserId,
+                    attendanceReminders = prefs.attendanceReminders,
+                    nutritionGoalReminders = prefs.nutritionGoalReminders,
+                    hydrationNudgeEnabled = prefs.hydrationNudgeEnabled,
+                    streakAtRiskAlertEnabled = prefs.streakAtRiskAlertEnabled,
+                    workoutReminderHour = prefs.workoutReminderHour
+                )
+            }
+            prefs
         }
         .catch { emit(NotificationPreferences()) }
         .stateIn(
@@ -57,9 +74,23 @@ class NotificationsViewModel(
             nutritionGoalReminders = next.nutritionGoalReminders,
             membershipExpiryAlerts = next.membershipExpiryAlerts,
             gymAnnouncements = next.gymAnnouncements,
-            leaderboardUpdates = next.leaderboardUpdates
+            leaderboardUpdates = next.leaderboardUpdates,
+            workoutReminderHour = next.workoutReminderHour.coerceIn(5, 22).toLong(),
+            hydrationNudgeEnabled = next.hydrationNudgeEnabled,
+            streakAtRiskAlertEnabled = next.streakAtRiskAlertEnabled
         )
         _latestDoc.value = mergedDoc
+        appContext?.let { ctx ->
+            SmartReminderScheduler.syncPrefs(
+                context = ctx,
+                uid = currentUserId,
+                attendanceReminders = next.attendanceReminders,
+                nutritionGoalReminders = next.nutritionGoalReminders,
+                hydrationNudgeEnabled = next.hydrationNudgeEnabled,
+                streakAtRiskAlertEnabled = next.streakAtRiskAlertEnabled,
+                workoutReminderHour = next.workoutReminderHour
+            )
+        }
         viewModelScope.launch {
             runCatching { repository.saveMemberSettings(mergedDoc) }
                 .onFailure { _statusMessage.value = "Could not save notification preferences." }

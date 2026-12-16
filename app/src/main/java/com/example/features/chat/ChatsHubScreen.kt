@@ -27,12 +27,20 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -53,6 +61,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +80,9 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
+import com.example.ui.theme.PodiumBronze
+import com.example.ui.theme.PodiumGold
+import com.example.ui.theme.PodiumSilver
 
 @Composable
 fun ChatsHubScreen(
@@ -81,8 +96,12 @@ fun ChatsHubScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val semantic = LocalGymSemanticColors.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var showMemberPicker by remember { mutableStateOf(false) }
     var showBlockedSheet by remember { mutableStateOf(false) }
+    var showStoryRecorder by remember { mutableStateOf(false) }
+    var activePlayingStoryId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         if (state.activeRoomId != null) {
@@ -379,6 +398,50 @@ fun ChatsHubScreen(
                             )
                         }
                     }
+
+                    // Ranked 15s Camera Stories Section (Below Chat Cards)
+                    item(key = "stories_section_header") {
+                        RankedStoriesSectionHeader(
+                            totalActiveStories = state.totalActiveStoriesCount,
+                            filterMode = state.storyFilterMode,
+                            onFilterChange = viewModel::setStoryFilterMode,
+                            onRecordStoryClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.clearStoryStatusMessage()
+                                showStoryRecorder = true
+                            }
+                        )
+                    }
+
+                    if (state.rankedStories.isEmpty()) {
+                        item(key = "stories_empty") {
+                            EmptyStateView(
+                                icon = Icons.Rounded.Videocam,
+                                title = stringResource(R.string.stories_empty_title),
+                                subtitle = stringResource(R.string.stories_empty_subtitle),
+                                actionLabel = stringResource(R.string.stories_record_cta),
+                                onActionClick = {
+                                    viewModel.clearStoryStatusMessage()
+                                    showStoryRecorder = true
+                                }
+                            )
+                        }
+                    } else {
+                        items(state.rankedStories, key = { "story_${it.storyId}" }) { story ->
+                            RankedStoryCard(
+                                story = story,
+                                onOpenStory = { activePlayingStoryId = story.storyId },
+                                onToggleLike = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleStoryLike(story)
+                                },
+                                onToggleSubscribe = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleSubscribeAuthor(story.authorUid)
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -418,6 +481,41 @@ fun ChatsHubScreen(
             blockedMembers = state.blockedMembers,
             onUnblock = { uid -> viewModel.unblockUser(uid) },
             onDismiss = { showBlockedSheet = false }
+        )
+    }
+
+    if (showStoryRecorder) {
+        CameraStoryRecorderDialog(
+            isUploading = state.isUploadingStory,
+            errorMessage = state.storyStatusMessage,
+            onUploadClip = { file, durationSeconds, caption ->
+                viewModel.uploadCameraStory(
+                    videoFile = file,
+                    durationSeconds = durationSeconds,
+                    caption = caption,
+                    onSuccess = { showStoryRecorder = false }
+                )
+            },
+            onDismiss = {
+                viewModel.clearStoryStatusMessage()
+                showStoryRecorder = false
+            }
+        )
+    }
+
+    val playingStory = state.rankedStories.firstOrNull { it.storyId == activePlayingStoryId }
+    if (playingStory != null) {
+        StoryPlayerDialog(
+            story = playingStory,
+            onLoadVideoFile = { storyId -> viewModel.loadStoryVideoFile(context, storyId) },
+            onToggleLike = { viewModel.toggleStoryLike(playingStory) },
+            onToggleSubscribe = { viewModel.toggleSubscribeAuthor(playingStory.authorUid) },
+            onDeleteStory = if (playingStory.isMine) {
+                { viewModel.deleteClubStory(playingStory.storyId) }
+            } else {
+                null
+            },
+            onDismiss = { activePlayingStoryId = null }
         )
     }
 }
@@ -717,3 +815,308 @@ private fun DirectThreadRowCard(
         }
     }
 }
+
+@Composable
+private fun RankedStoriesSectionHeader(
+    totalActiveStories: Int,
+    filterMode: StoryFilterMode,
+    onFilterChange: (StoryFilterMode) -> Unit,
+    onRecordStoryClick: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.stories_section_title).uppercase(),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = semantic.infoCyan
+                )
+                Text(
+                    text = if (totalActiveStories == 0) {
+                        stringResource(R.string.stories_camera_only_hint)
+                    } else {
+                        "$totalActiveStories live • Ranked by club engagement"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Button(
+                onClick = onRecordStoryClick,
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("chat_record_story_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = stringResource(R.string.cd_story_record),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = stringResource(R.string.stories_record_cta),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = filterMode == StoryFilterMode.ALL_CLUB,
+                onClick = { onFilterChange(StoryFilterMode.ALL_CLUB) },
+                label = { Text(stringResource(R.string.stories_filter_all)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier.testTag("stories_filter_all_chip")
+            )
+            FilterChip(
+                selected = filterMode == StoryFilterMode.SUBSCRIBED,
+                onClick = { onFilterChange(StoryFilterMode.SUBSCRIBED) },
+                label = { Text(stringResource(R.string.stories_filter_subscribed)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier.testTag("stories_filter_subscribed_chip")
+            )
+        }
+    }
+}
+
+@Composable
+private fun RankedStoryCard(
+    story: RankedClubStoryUi,
+    onOpenStory: () -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleSubscribe: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    val podiumColor: Color? = when (story.rankPosition) {
+        1 -> PodiumGold
+        2 -> PodiumSilver
+        3 -> PodiumBronze
+        else -> null
+    }
+    val borderColor = podiumColor?.copy(alpha = 0.72f)
+        ?: MaterialTheme.colorScheme.outlineVariant
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ranked_story_card_${story.storyId}"),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (podiumColor != null) 1.4.dp else 1.dp, borderColor),
+        onClick = onOpenStory
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            (podiumColor ?: semantic.infoCyan).copy(alpha = 0.08f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = podiumColor ?: MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = "#${story.rankPosition}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (podiumColor != null) Color(0xFF0B0E14) else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+
+                MemberAvatar(
+                    fullName = story.authorName,
+                    avatarUri = story.authorAvatarData,
+                    size = 44.dp,
+                    borderColor = podiumColor ?: semantic.infoCyan
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = story.authorName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (story.authorStreakDays > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = semantic.warningAmberContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalFireDepartment,
+                                        contentDescription = null,
+                                        tint = semantic.warningAmber,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = "${story.authorStreakDays}d",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = semantic.warningAmber
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = story.caption.ifBlank { "${story.durationSeconds}s camera workout clip" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = semantic.infoCyanContainer,
+                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Watch story",
+                            tint = semantic.infoCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "${story.durationSeconds}s",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = semantic.infoCyan
+                        )
+                    }
+                }
+            }
+
+            // Bottom action strip: time remaining + small Like button + Subscribe button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${story.timeRemainingLabel} • Camera clip",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Small Like button (accessible 48dp touch area via minimumInteractiveComponentSize)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (story.isLikedByMe) semantic.alertCoralContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (story.isLikedByMe) semantic.alertCoral.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        onClick = onToggleLike,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("story_like_${story.storyId}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (story.isLikedByMe) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = stringResource(R.string.cd_story_like),
+                                tint = if (story.isLikedByMe) semantic.alertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${story.likeCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (story.isLikedByMe) semantic.alertCoral else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    if (!story.isMine) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (story.isAuthorSubscribed) semantic.activeGreenContainer else MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (story.isAuthorSubscribed) semantic.activeGreen.copy(alpha = 0.65f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                            ),
+                            onClick = onToggleSubscribe,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("story_subscribe_${story.storyId}")
+                        ) {
+                            Text(
+                                text = if (story.isAuthorSubscribed) {
+                                    stringResource(R.string.stories_subscribed)
+                                } else {
+                                    stringResource(R.string.stories_subscribe)
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (story.isAuthorSubscribed) semantic.activeGreen else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

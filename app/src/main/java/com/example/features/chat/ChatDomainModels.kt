@@ -185,7 +185,13 @@ data class MemberChatUiState(
     val loungePinnedModeratorNotice: String = "",
     val inAppToast: InAppChatToast? = null,
     val isSending: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val rankedStories: List<RankedClubStoryUi> = emptyList(),
+    val totalActiveStoriesCount: Int = 0,
+    val storyFilterMode: StoryFilterMode = StoryFilterMode.ALL_CLUB,
+    val subscribedAuthorIds: Set<String> = emptySet(),
+    val isUploadingStory: Boolean = false,
+    val storyStatusMessage: String? = null
 )
 
 object ChatDomainUtils {

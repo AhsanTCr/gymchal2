@@ -45,16 +45,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.features.gamification.LeaderboardChallengeHeaderCard
 import com.example.models.LeaderboardCategory
 import com.example.models.LeaderboardEntry
 import com.example.remote.RemoteControlConfig
 import com.example.remote.ScreenOverrideBanner
+import com.example.ui.components.AthleticPullToRefreshBox
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MemberAvatar
@@ -69,7 +72,9 @@ fun LeaderboardScreen(
     remoteConfig: RemoteControlConfig = RemoteControlConfig(),
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val semantic = LocalGymSemanticColors.current
     var showPastWinnersDialog by remember { mutableStateOf(false) }
 
@@ -77,19 +82,25 @@ fun LeaderboardScreen(
     val topThree = if (showPodium) state.entries.take(3) else emptyList()
     val listEntries = if (showPodium) state.entries.drop(3) else state.entries
 
-    Box(
+    AthleticPullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = { viewModel.refresh(context) },
+        initialModeOffset = 1,
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
         ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 680.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -174,6 +185,17 @@ fun LeaderboardScreen(
                             )
                         )
                     }
+                }
+            }
+
+            // Weekly Challenge & Badge Shelf Highlight
+            state.weeklyChallenge?.let { challenge ->
+                item {
+                    LeaderboardChallengeHeaderCard(
+                        challenge = challenge,
+                        unlockedCount = state.unlockedBadgesCount,
+                        totalBadgesCount = state.totalBadgesCount
+                    )
                 }
             }
 
@@ -290,6 +312,7 @@ fun LeaderboardScreen(
                     LeaderboardRankRow(entry = entry)
                 }
             }
+        }
         }
     }
 

@@ -26,13 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BusinessCenter
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Forum
@@ -41,11 +41,13 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
@@ -75,7 +77,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,8 +87,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.OfflineStatusBanner
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManagerState
 import com.example.utils.NetworkConnectivityHelper
@@ -185,24 +189,34 @@ private enum class StudioSectionTab(
     UPDATES_JSON("Updates", "Updates & JSON Sync", Icons.Rounded.SystemUpdate)
 }
 
+/**
+ * Full-screen separate Developer Studio route with adaptive drawer/rail, unified offline status,
+ * and one-tap Factory Reset to Normal (clearing locks, blurs, pauses, popups, and overrides).
+ */
 @Composable
-fun HiddenDeveloperStudioModal(
+fun DeveloperStudioScreen(
     studioState: DeveloperStudioState,
     updaterState: AppUpdateManagerState,
     isCloudPublishAuthorized: Boolean,
     signedInEmail: String,
-    onDismiss: () -> Unit
+    onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val semantic = LocalGymSemanticColors.current
     val scope = rememberCoroutineScope()
 
     var draft by remember { mutableStateOf(studioState.effectiveConfig) }
     var activeTab by remember { mutableStateOf(StudioSectionTab.ANALYTICS) }
-    var isInternetOnline by remember { mutableStateOf(NetworkConnectivityHelper.isConnectedToInternet(context)) }
+    val isInternetOnline by remember(context) {
+        NetworkConnectivityHelper.observeIsOnline(context)
+    }.collectAsStateWithLifecycle(
+        initialValue = NetworkConnectivityHelper.isConnectedToInternet(context)
+    )
     var localActionFeedback by remember { mutableStateOf<String?>(null) }
     var isSidebarExpanded by remember { mutableStateOf(true) }
     var showQuickRailOnCompact by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
     var analyticsState by remember { mutableStateOf(DeveloperStudioAnalytics(isLoading = true)) }
 
     val refreshAnalytics: () -> Unit = {
@@ -226,314 +240,338 @@ fun HiddenDeveloperStudioModal(
         DeveloperControlStore.observeClubMembersForStudio(context)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        BackHandler {
-            if (drawerState.isOpen) {
-                scope.launch { drawerState.close() }
-            } else {
-                onDismiss()
-            }
+    BackHandler {
+        when {
+            showResetConfirmDialog -> showResetConfirmDialog = false
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            else -> onNavigateBack()
         }
+    }
 
-        Surface(
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("hidden_developer_studio_screen"),
+        color = semantic.modalSurface
+    ) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .testTag("hidden_developer_studio_modal"),
-            color = semantic.modalSurface
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-            ) {
-                val isWideViewport = maxWidth >= 680.dp
+            val isWideViewport = maxWidth >= 680.dp
 
-                val workspaceScaffold: @Composable (onToggleSidebar: () -> Unit) -> Unit = { onToggleSidebar ->
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        StudioTopHeaderBar(
-                            activeTitle = activeTab.fullTitle,
-                            studioState = studioState,
-                            isCloudPublishAuthorized = isCloudPublishAuthorized,
-                            signedInEmail = signedInEmail,
-                            isInternetOnline = isInternetOnline,
-                            isSidebarExpanded = if (isWideViewport) isSidebarExpanded else drawerState.isOpen,
-                            onToggleSidebar = onToggleSidebar,
-                            onToggleCompactRail = if (!isWideViewport) {
-                                { showQuickRailOnCompact = !showQuickRailOnCompact }
-                            } else null,
-                            showCompactRail = showQuickRailOnCompact,
-                            onRefreshStatus = {
-                                isInternetOnline = NetworkConnectivityHelper.isConnectedToInternet(context)
-                                DeveloperControlStore.startFirestoreListener(context)
-                                refreshAnalytics()
-                                localActionFeedback = if (isInternetOnline) {
-                                    "Online connection & analytics refreshed."
-                                } else {
-                                    "Offline mode: connect to internet before publishing live."
-                                }
-                            },
-                            onDismiss = onDismiss
-                        )
-
-                        AnimatedVisibility(visible = !isInternetOnline) {
-                            Surface(
-                                color = semantic.warningAmberContainer,
-                                border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                                    .testTag("dev_studio_offline_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.WifiOff,
-                                        contentDescription = null,
-                                        tint = semantic.warningAmber,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Offline — reconnect to publish.",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
+            val workspaceScaffold: @Composable (onToggleSidebar: () -> Unit) -> Unit = { onToggleSidebar ->
+                Column(modifier = Modifier.fillMaxSize()) {
+                    StudioTopHeaderBar(
+                        activeTitle = activeTab.fullTitle,
+                        studioState = studioState,
+                        isCloudPublishAuthorized = isCloudPublishAuthorized,
+                        signedInEmail = signedInEmail,
+                        isInternetOnline = isInternetOnline,
+                        isSidebarExpanded = if (isWideViewport) isSidebarExpanded else drawerState.isOpen,
+                        onToggleSidebar = onToggleSidebar,
+                        onToggleCompactRail = if (!isWideViewport) {
+                            { showQuickRailOnCompact = !showQuickRailOnCompact }
+                        } else null,
+                        showCompactRail = showQuickRailOnCompact,
+                        onRequestResetAll = { showResetConfirmDialog = true },
+                        onRefreshStatus = {
+                            DeveloperControlStore.startFirestoreListener(context)
+                            refreshAnalytics()
+                            localActionFeedback = if (NetworkConnectivityHelper.isConnectedToInternet(context)) {
+                                "Connection & analytics refreshed."
+                            } else {
+                                "Offline — Connect to the internet to publish live."
                             }
-                        }
+                        },
+                        onNavigateBack = onNavigateBack
+                    )
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            if (!isWideViewport && showQuickRailOnCompact) {
-                                StudioIconRail(
-                                    activeTab = activeTab,
-                                    onSelectTab = { activeTab = it }
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .fillMaxHeight()
-                                        .padding(vertical = 8.dp)
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                when (activeTab) {
-                                    StudioSectionTab.ANALYTICS -> StudioAnalyticsPane(
-                                        context = context,
-                                        analytics = analyticsState,
-                                        onRefresh = refreshAnalytics
-                                    )
-                                    StudioSectionTab.OVERLAYS -> StudioOverlaysPane(
-                                        draft = draft,
-                                        onUpdateDraft = { draft = it }
-                                    )
-                                    StudioSectionTab.SCREEN_STUDIO -> StudioScreenAndBannerPane(
-                                        draft = draft,
-                                        onUpdateDraft = { draft = it }
-                                    )
-                                    StudioSectionTab.POPUPS -> StudioPopupsPane(
-                                        context = context,
-                                        draft = draft,
-                                        onUpdateDraft = { draft = it },
-                                        onDismissStudio = onDismiss
-                                    )
-                                    StudioSectionTab.PRO -> StudioProWorkspacePane(
-                                        draft = draft,
-                                        clubMembers = clubMembers,
-                                        isCloudPublishAuthorized = isCloudPublishAuthorized,
-                                        onUpdateDraft = { draft = it },
-                                        onPublishImmediate = { updated ->
-                                            isInternetOnline = NetworkConnectivityHelper.isConnectedToInternet(context)
-                                            DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
-                                                localActionFeedback = msg
-                                            }
-                                        }
-                                    )
-                                    StudioSectionTab.CHAT_MOD -> StudioChatModerationPane(
-                                        context = context,
-                                        draft = draft,
-                                        clubMessages = clubMessages,
-                                        clubMembers = clubMembers,
-                                        isCloudPublishAuthorized = isCloudPublishAuthorized,
-                                        onUpdateDraft = { draft = it },
-                                        onPublishImmediate = { updated ->
-                                            isInternetOnline = NetworkConnectivityHelper.isConnectedToInternet(context)
-                                            DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
-                                                localActionFeedback = msg
-                                            }
-                                        },
-                                        onFeedback = { localActionFeedback = it }
-                                    )
-                                    StudioSectionTab.BRANDING -> StudioBrandingPane(
-                                        draft = draft,
-                                        onUpdateDraft = { draft = it }
-                                    )
-                                    StudioSectionTab.CLUB_OPS -> StudioClubOperationsPane(
-                                        draft = draft,
-                                        onUpdateDraft = { draft = it }
-                                    )
-                                    StudioSectionTab.AI_STUDIO -> StudioAiPane(
-                                        draft = draft,
-                                        onUpdateDraft = { draft = it }
-                                    )
-                                    StudioSectionTab.BROADCAST -> StudioBroadcastPane(
-                                        context = context,
-                                        draft = draft,
-                                        onUpdateDraft = { draft = it },
-                                        onPublishImmediate = { updated ->
-                                            isInternetOnline = NetworkConnectivityHelper.isConnectedToInternet(context)
-                                            DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
-                                                localActionFeedback = msg
-                                            }
-                                        },
-                                        onFeedback = { localActionFeedback = it }
-                                    )
-                                    StudioSectionTab.UPDATES_JSON -> StudioUpdatesAndJsonPane(
-                                        context = context,
-                                        draft = draft,
-                                        updaterState = updaterState,
-                                        onUpdateDraft = { draft = it },
-                                        onFeedback = { localActionFeedback = it }
-                                    )
-                                }
-
-                                val displayFeedback = localActionFeedback ?: studioState.publishFeedback
-                                if (!displayFeedback.isNullOrBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = displayFeedback,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        StudioBottomPublishBar(
-                            studioState = studioState,
-                            isCloudPublishAuthorized = isCloudPublishAuthorized,
-                            onClearPreview = {
-                                DeveloperControlStore.setLocalPreview(null)
-                                draft = studioState.liveConfig
-                                localActionFeedback = "Cleared local preview."
-                            },
-                            onPreviewLocal = {
-                                DeveloperControlStore.setLocalPreview(draft)
-                                localActionFeedback = "Applied preview on this device."
-                            },
-                            onPublishLive = {
-                                isInternetOnline = NetworkConnectivityHelper.isConnectedToInternet(context)
-                                DeveloperControlStore.publishRemoteConfig(context, draft) { _, msg ->
-                                    localActionFeedback = msg
-                                }
-                            }
+                    AnimatedVisibility(visible = !isInternetOnline) {
+                        OfflineStatusBanner(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            testTag = "dev_studio_offline_banner"
                         )
                     }
-                }
 
-                if (isWideViewport) {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        if (isSidebarExpanded) {
-                            PermanentDrawerSheet(
-                                modifier = Modifier
-                                    .width(232.dp)
-                                    .fillMaxHeight()
-                                    .testTag("dev_studio_expanded_sidebar"),
-                                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            ) {
-                                StudioDrawerMenuContent(
-                                    activeTab = activeTab,
-                                    onSelectTab = { activeTab = it }
-                                )
-                            }
-                        } else {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        if (!isWideViewport && showQuickRailOnCompact) {
                             StudioIconRail(
                                 activeTab = activeTab,
                                 onSelectTab = { activeTab = it }
                             )
-                        }
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            workspaceScaffold { isSidebarExpanded = !isSidebarExpanded }
-                        }
-                    }
-                } else {
-                    ModalNavigationDrawer(
-                        drawerState = drawerState,
-                        drawerContent = {
-                            ModalDrawerSheet(
+                            Box(
                                 modifier = Modifier
-                                    .width(264.dp)
-                                    .testTag("dev_studio_drawer_sheet"),
-                                drawerContainerColor = semantic.modalSurface
-                            ) {
-                                StudioDrawerMenuContent(
-                                    activeTab = activeTab,
-                                    onSelectTab = { tab ->
-                                        activeTab = tab
-                                        scope.launch { drawerState.close() }
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .padding(vertical = 8.dp)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            when (activeTab) {
+                                StudioSectionTab.ANALYTICS -> StudioAnalyticsPane(
+                                    context = context,
+                                    analytics = analyticsState,
+                                    onRefresh = refreshAnalytics
+                                )
+                                StudioSectionTab.OVERLAYS -> StudioOverlaysPane(
+                                    draft = draft,
+                                    onUpdateDraft = { draft = it }
+                                )
+                                StudioSectionTab.SCREEN_STUDIO -> StudioScreenAndBannerPane(
+                                    draft = draft,
+                                    onUpdateDraft = { draft = it }
+                                )
+                                StudioSectionTab.POPUPS -> StudioPopupsPane(
+                                    context = context,
+                                    draft = draft,
+                                    onUpdateDraft = { draft = it },
+                                    onDismissStudio = onNavigateBack
+                                )
+                                StudioSectionTab.PRO -> StudioProWorkspacePane(
+                                    draft = draft,
+                                    clubMembers = clubMembers,
+                                    isCloudPublishAuthorized = isCloudPublishAuthorized,
+                                    onUpdateDraft = { draft = it },
+                                    onPublishImmediate = { updated ->
+                                        DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
+                                            localActionFeedback = msg
+                                        }
                                     }
                                 )
+                                StudioSectionTab.CHAT_MOD -> StudioChatModerationPane(
+                                    context = context,
+                                    draft = draft,
+                                    clubMessages = clubMessages,
+                                    clubMembers = clubMembers,
+                                    isCloudPublishAuthorized = isCloudPublishAuthorized,
+                                    onUpdateDraft = { draft = it },
+                                    onPublishImmediate = { updated ->
+                                        DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
+                                            localActionFeedback = msg
+                                        }
+                                    },
+                                    onFeedback = { localActionFeedback = it }
+                                )
+                                StudioSectionTab.BRANDING -> StudioBrandingPane(
+                                    draft = draft,
+                                    onUpdateDraft = { draft = it }
+                                )
+                                StudioSectionTab.CLUB_OPS -> StudioClubOperationsPane(
+                                    draft = draft,
+                                    onUpdateDraft = { draft = it }
+                                )
+                                StudioSectionTab.AI_STUDIO -> StudioAiPane(
+                                    draft = draft,
+                                    onUpdateDraft = { draft = it }
+                                )
+                                StudioSectionTab.BROADCAST -> StudioBroadcastPane(
+                                    context = context,
+                                    draft = draft,
+                                    onUpdateDraft = { draft = it },
+                                    onPublishImmediate = { updated ->
+                                        DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
+                                            localActionFeedback = msg
+                                        }
+                                    },
+                                    onFeedback = { localActionFeedback = it }
+                                )
+                                StudioSectionTab.UPDATES_JSON -> StudioUpdatesAndJsonPane(
+                                    context = context,
+                                    draft = draft,
+                                    updaterState = updaterState,
+                                    onUpdateDraft = { draft = it },
+                                    onFeedback = { localActionFeedback = it }
+                                )
+                            }
+
+                            val displayFeedback = localActionFeedback ?: studioState.publishFeedback
+                            if (!displayFeedback.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = displayFeedback,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
                             }
                         }
-                    ) {
-                        workspaceScaffold {
-                            scope.launch {
-                                if (drawerState.isOpen) drawerState.close() else drawerState.open()
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    StudioBottomPublishBar(
+                        studioState = studioState,
+                        isCloudPublishAuthorized = isCloudPublishAuthorized,
+                        onClearPreview = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            DeveloperControlStore.setLocalPreview(null)
+                            draft = studioState.liveConfig
+                            localActionFeedback = "Cleared local preview."
+                        },
+                        onPreviewLocal = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            DeveloperControlStore.setLocalPreview(draft)
+                            localActionFeedback = "Applied preview on this device."
+                        },
+                        onPublishLive = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            DeveloperControlStore.publishRemoteConfig(context, draft) { _, msg ->
+                                localActionFeedback = msg
                             }
+                        }
+                    )
+                }
+            }
+
+            if (isWideViewport) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (isSidebarExpanded) {
+                        PermanentDrawerSheet(
+                            modifier = Modifier
+                                .width(236.dp)
+                                .fillMaxHeight()
+                                .testTag("dev_studio_expanded_sidebar"),
+                            drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            StudioDrawerMenuContent(
+                                activeTab = activeTab,
+                                onSelectTab = { activeTab = it },
+                                onRequestResetAll = { showResetConfirmDialog = true }
+                            )
+                        }
+                    } else {
+                        StudioIconRail(
+                            activeTab = activeTab,
+                            onSelectTab = { activeTab = it }
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        workspaceScaffold { isSidebarExpanded = !isSidebarExpanded }
+                    }
+                }
+            } else {
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    drawerContent = {
+                        ModalDrawerSheet(
+                            modifier = Modifier
+                                .width(268.dp)
+                                .testTag("dev_studio_drawer_sheet"),
+                            drawerContainerColor = semantic.modalSurface
+                        ) {
+                            StudioDrawerMenuContent(
+                                activeTab = activeTab,
+                                onSelectTab = { tab ->
+                                    activeTab = tab
+                                    scope.launch { drawerState.close() }
+                                },
+                                onRequestResetAll = {
+                                    scope.launch { drawerState.close() }
+                                    showResetConfirmDialog = true
+                                }
+                            )
+                        }
+                    }
+                ) {
+                    workspaceScaffold {
+                        scope.launch {
+                            if (drawerState.isOpen) drawerState.close() else drawerState.open()
                         }
                     }
                 }
             }
         }
     }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            modifier = Modifier.testTag("dev_studio_reset_confirm_dialog"),
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = null,
+                    tint = semantic.alertCoral
+                )
+            },
+            title = {
+                Text(
+                    text = "Reset All to Normal?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "This zeroes and restores every Developer Studio setting back to clean defaults locally and in live cloud sync: removes full-screen locks, blurred overlays, paused tabs, promotional popups, tickers, banners, and Pro gates."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirmDialog = false
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        DeveloperControlStore.resetAllToNormal(context) { _, msg, cleanCfg ->
+                            draft = cleanCfg
+                            localActionFeedback = msg
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = semantic.alertCoral,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("dev_studio_reset_confirm_button")
+                ) {
+                    Text("Reset to Normal")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun StudioDrawerMenuContent(
     activeTab: StudioSectionTab,
-    onSelectTab: (StudioSectionTab) -> Unit
+    onSelectTab: (StudioSectionTab) -> Unit,
+    onRequestResetAll: () -> Unit
 ) {
+    val semantic = LocalGymSemanticColors.current
     Column(
         modifier = Modifier
             .fillMaxHeight()
@@ -561,6 +599,25 @@ private fun StudioDrawerMenuContent(
                 },
                 modifier = Modifier.testTag("dev_studio_nav_${tab.name.lowercase()}")
             )
+        }
+        Spacer(modifier = Modifier.size(10.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(modifier = Modifier.size(8.dp))
+        OutlinedButton(
+            onClick = onRequestResetAll,
+            border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.5f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = semantic.alertCoral),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.RestartAlt,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text("Reset All to Normal", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -606,17 +663,27 @@ private fun StudioTopHeaderBar(
     onToggleSidebar: () -> Unit,
     onToggleCompactRail: (() -> Unit)?,
     showCompactRail: Boolean,
+    onRequestResetAll: () -> Unit,
     onRefreshStatus: () -> Unit,
-    onDismiss: () -> Unit
+    onNavigateBack: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        IconButton(
+            onClick = onNavigateBack,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("dev_studio_close_button")
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Exit Developer Studio")
+        }
+
         IconButton(
             onClick = onToggleSidebar,
             modifier = Modifier
@@ -666,6 +733,27 @@ private fun StudioTopHeaderBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Surface(
+                    shape = CircleShape,
+                    color = if (studioState.isPreviewingLocally) {
+                        semantic.warningAmberContainer
+                    } else {
+                        semantic.activeGreenContainer
+                    }
+                ) {
+                    Text(
+                        text = if (studioState.isPreviewingLocally) "DRAFT" else "LIVE",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (studioState.isPreviewingLocally) {
+                            semantic.warningAmber
+                        } else {
+                            semantic.activeGreen
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
             }
         }
 
@@ -687,6 +775,36 @@ private fun StudioTopHeaderBar(
             }
         }
 
+        Surface(
+            onClick = onRequestResetAll,
+            shape = CircleShape,
+            color = semantic.alertCoralContainer,
+            border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("dev_studio_reset_all_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = "Reset all settings to normal",
+                    tint = semantic.alertCoral,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Reset",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = semantic.alertCoral,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
         IconButton(
             onClick = onRefreshStatus,
             modifier = Modifier
@@ -694,15 +812,6 @@ private fun StudioTopHeaderBar(
                 .testTag("dev_studio_refresh_button")
         ) {
             Icon(Icons.Rounded.Refresh, contentDescription = "Refresh sync status")
-        }
-
-        IconButton(
-            onClick = onDismiss,
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("dev_studio_close_button")
-        ) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close studio")
         }
     }
 }

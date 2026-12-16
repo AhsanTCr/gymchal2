@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.models.NutritionGoalPreset
 import com.example.models.NutritionReminderSettings
+import com.example.services.SmartReminderEvaluator
 import com.example.ui.components.StudioModalSurface
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlin.math.roundToInt
@@ -324,6 +325,7 @@ private fun TargetSliderStepperCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StyledNutritionRemindersDialog(
     settings: NutritionReminderSettings,
@@ -331,6 +333,7 @@ fun StyledNutritionRemindersDialog(
     onSave: (NutritionReminderSettings) -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val haptic = LocalHapticFeedback.current
     var draft by remember(settings) { mutableStateOf(settings) }
 
     StudioModalSurface(
@@ -344,7 +347,7 @@ fun StyledNutritionRemindersDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 360.dp)
+                .heightIn(max = 390.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -353,22 +356,102 @@ fun StyledNutritionRemindersDialog(
                 timeLabel = draft.morningTime,
                 checked = draft.morningFuelEnabled,
                 testTag = "reminder_morning_switch",
-                onCheckedChange = { draft = draft.copy(morningFuelEnabled = it) }
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    draft = draft.copy(morningFuelEnabled = it)
+                }
             )
             NutritionReminderRow(
                 title = "Post-Workout Protein",
                 timeLabel = draft.postWorkoutTime,
                 checked = draft.postWorkoutProteinEnabled,
                 testTag = "reminder_post_workout_switch",
-                onCheckedChange = { draft = draft.copy(postWorkoutProteinEnabled = it) }
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    draft = draft.copy(postWorkoutProteinEnabled = it)
+                }
             )
             NutritionReminderRow(
                 title = "Evening Check-In",
                 timeLabel = draft.eveningTime,
                 checked = draft.eveningCheckInEnabled,
                 testTag = "reminder_evening_switch",
-                onCheckedChange = { draft = draft.copy(eveningCheckInEnabled = it) }
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    draft = draft.copy(eveningCheckInEnabled = it)
+                }
             )
+            NutritionReminderRow(
+                title = stringResource(R.string.reminders_hydration_nudges),
+                timeLabel = "Every 3h (11 AM - 7 PM) if behind goal",
+                checked = draft.hydrationNudgeEnabled,
+                testTag = "reminder_hydration_nudge_switch",
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    draft = draft.copy(hydrationNudgeEnabled = it)
+                }
+            )
+            NutritionReminderRow(
+                title = stringResource(R.string.reminders_streak_at_risk),
+                timeLabel = "8 PM - 10 PM when 2+ day streak is unlogged",
+                checked = draft.streakAtRiskAlertEnabled,
+                testTag = "reminder_streak_at_risk_switch",
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    draft = draft.copy(streakAtRiskAlertEnabled = it)
+                }
+            )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.reminders_workout_window),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = SmartReminderEvaluator.formatHourLabel(draft.workoutReminderHour),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SmartReminderEvaluator.presetWorkoutHours.forEach { hour ->
+                            FilterChip(
+                                selected = draft.workoutReminderHour == hour,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    draft = draft.copy(workoutReminderHour = hour)
+                                },
+                                modifier = Modifier.testTag("reminder_workout_hour_$hour"),
+                                label = {
+                                    Text(
+                                        text = SmartReminderEvaluator.formatHourLabel(hour),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Row(
@@ -387,7 +470,10 @@ fun StyledNutritionRemindersDialog(
                 Text("Cancel")
             }
             Button(
-                onClick = { onSave(draft) },
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSave(draft)
+                },
                 modifier = Modifier
                     .weight(1.2f)
                     .heightIn(min = 48.dp)

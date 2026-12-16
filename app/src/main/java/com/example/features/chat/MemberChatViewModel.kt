@@ -7,6 +7,7 @@ import com.example.config.AppConfig
 import com.example.database.ChatThreadDoc
 import com.example.database.ClubChatMessageDoc
 import com.example.database.ClubRoomMetaDoc
+import com.example.database.ClubStoryDoc
 import com.example.database.DailyFoodLogDoc
 import com.example.database.DirectChatMessageDoc
 import com.example.database.LeaderboardStatDoc
@@ -70,7 +71,10 @@ private data class ChatControlState(
     val isSending: Boolean = false,
     val errorMessage: String? = null,
     val locallyBlockedIds: Set<String> = emptySet(),
-    val locallyUnblockedIds: Set<String> = emptySet()
+    val locallyUnblockedIds: Set<String> = emptySet(),
+    val storyFilterMode: StoryFilterMode = StoryFilterMode.ALL_CLUB,
+    val isUploadingStory: Boolean = false,
+    val storyStatusMessage: String? = null
 )
 
 private data class ChatSocialStreams(
@@ -88,7 +92,8 @@ private data class ChatContextStreams(
     val todayCheckedIn: Boolean,
     val todayLog: DailyFoodLogDoc?,
     val remoteConfig: RemoteControlConfig,
-    val isStudioUnlocked: Boolean
+    val isStudioUnlocked: Boolean,
+    val activeStories: List<ClubStoryDoc> = emptyList()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -186,13 +191,20 @@ class MemberChatViewModel(
             }
         }
 
+    private val studioAndStoriesFlow = combine(
+        DeveloperControlStore.state,
+        repository.observeActiveClubStories().catch { emit(emptyList()) }
+    ) { studioState, stories ->
+        studioState to stories
+    }
+
     private val contextStreams = combine(
         repository.observePresenceList().catch { emit(emptyList()) },
         repository.observeMemberSettings(currentUserId).catch { emit(null) },
         attendanceAndTodayFlow,
         todayFoodFlow,
-        DeveloperControlStore.state
-    ) { presenceList, settings, (streak, checkedToday), todayLog, studioState ->
+        studioAndStoriesFlow
+    ) { presenceList, settings, (streak, checkedToday), todayLog, (studioState, stories) ->
         ChatContextStreams(
             presenceList = presenceList,
             settings = settings,
@@ -200,7 +212,8 @@ class MemberChatViewModel(
             todayCheckedIn = checkedToday,
             todayLog = todayLog,
             remoteConfig = studioState.effectiveConfig,
-            isStudioUnlocked = studioState.isPinUnlockedSession
+            isStudioUnlocked = studioState.isPinUnlockedSession,
+            activeStories = stories
         )
     }
 
@@ -563,7 +576,44 @@ class MemberChatViewModel(
             loungePinnedModeratorNotice = remoteCfg.clubChatPinnedNotice.trim(),
             inAppToast = ctrl.inAppToast,
             isSending = ctrl.isSending,
-            errorMessage = ctrl.errorMessage
+            errorMessage = ctrl.errorMessage,
+            rankedStories = run {
+                val subscribedSet = ctx.settings?.subscribedAuthorIds.orEmpty().toSet()
+                val mappedStories = ctx.activeStories
+                    .filter { it.authorUid !in effectiveBlockedIds }
+                    .map { doc ->
+                        val lbAuthor = memberLookup[doc.authorUid]
+                        RankedClubStoryUi(
+                            storyId = doc.id,
+                            authorUid = doc.authorUid,
+                            authorName = doc.authorName.ifBlank { lbAuthor?.memberName ?: "Club Member" },
+                            authorAvatarData = doc.authorAvatarData ?: lbAuthor?.avatarData,
+                            authorStreakDays = maxOf(
+                                doc.authorStreakDays.toInt(),
+                                lbAuthor?.currentStreakDays?.toInt() ?: 0
+                            ),
+                            caption = doc.caption,
+                            durationSeconds = doc.durationSeconds.toInt().coerceIn(1, 15),
+                            chunkCount = doc.chunkCount.toInt().coerceAtLeast(1),
+                            likeCount = doc.likeCount.toInt().coerceAtLeast(doc.likedByMap.size),
+                            isLikedByMe = doc.likedByMap[currentUserId] == true,
+                            isAuthorSubscribed = doc.authorUid in subscribedSet,
+                            isMine = doc.authorUid == currentUserId,
+                            createdAtMillis = doc.createdAt?.toDate()?.time ?: nowMs,
+                            expiresAtMillis = doc.expiresAt?.toDate()?.time ?: (nowMs + StoryRankingEngine.STORY_TTL_MILLIS)
+                        )
+                    }
+                StoryRankingEngine.rankStories(
+                    stories = mappedStories,
+                    filterMode = ctrl.storyFilterMode,
+                    nowMillis = nowMs
+                )
+            },
+            totalActiveStoriesCount = ctx.activeStories.count { it.authorUid !in effectiveBlockedIds },
+            storyFilterMode = ctrl.storyFilterMode,
+            subscribedAuthorIds = ctx.settings?.subscribedAuthorIds.orEmpty().toSet(),
+            isUploadingStory = ctrl.isUploadingStory,
+            storyStatusMessage = ctrl.storyStatusMessage
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1382,6 +1432,90 @@ class MemberChatViewModel(
         }
         viewModelScope.launch {
             runCatching { repository.setUserBlocked(clean, false) }
+        }
+    }
+
+    fun setStoryFilterMode(mode: StoryFilterMode) {
+        uiControl.update { it.copy(storyFilterMode = mode) }
+    }
+
+    fun clearStoryStatusMessage() {
+        uiControl.update { it.copy(storyStatusMessage = null) }
+    }
+
+    fun toggleStoryLike(story: RankedClubStoryUi) {
+        viewModelScope.launch {
+            repository.toggleStoryLike(story.storyId, story.isLikedByMe)
+                .onFailure { err ->
+                    uiControl.update {
+                        it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to like story."))
+                    }
+                }
+        }
+    }
+
+    fun toggleSubscribeAuthor(authorUid: String) {
+        if (authorUid.isBlank() || authorUid == currentUserId) return
+        val currentlySubscribed = authorUid in uiState.value.subscribedAuthorIds
+        viewModelScope.launch {
+            repository.setAuthorSubscribed(authorUid, !currentlySubscribed)
+                .onFailure { err ->
+                    uiControl.update {
+                        it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to update subscription."))
+                    }
+                }
+        }
+    }
+
+    fun uploadCameraStory(
+        videoFile: java.io.File,
+        durationSeconds: Int,
+        caption: String,
+        onSuccess: () -> Unit
+    ) {
+        if (uiControl.value.isUploadingStory) return
+        val snapshot = uiState.value
+        val profileAvatar = snapshot.availableMembers
+            .firstOrNull { it.userId == currentUserId }?.avatarData
+        uiControl.update { it.copy(isUploadingStory = true, storyStatusMessage = null, errorMessage = null) }
+        viewModelScope.launch {
+            val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                repository.uploadCameraStory(
+                    videoFile = videoFile,
+                    durationSeconds = durationSeconds,
+                    caption = caption,
+                    authorName = snapshot.currentUserName,
+                    authorAvatarData = profileAvatar,
+                    authorStreakDays = snapshot.currentStreakDays
+                )
+            }
+            uiControl.update { it.copy(isUploadingStory = false) }
+            result.onSuccess {
+                videoFile.delete()
+                uiControl.update { it.copy(storyStatusMessage = "Story live for 24 hours!") }
+                onSuccess()
+            }.onFailure { err ->
+                uiControl.update {
+                    it.copy(storyStatusMessage = err.toFriendlyFirestoreMessage("Could not upload story."))
+                }
+            }
+        }
+    }
+
+    fun deleteClubStory(storyId: String) {
+        viewModelScope.launch {
+            repository.deleteClubStory(storyId)
+                .onFailure { err ->
+                    uiControl.update {
+                        it.copy(errorMessage = err.toFriendlyFirestoreMessage("Unable to delete story."))
+                    }
+                }
+        }
+    }
+
+    suspend fun loadStoryVideoFile(context: Context, storyId: String): Result<java.io.File> {
+        return withContext(kotlinx.coroutines.Dispatchers.IO) {
+            repository.loadStoryVideoFile(context, storyId)
         }
     }
 

@@ -119,8 +119,8 @@ import com.example.models.MembershipStatus
 import com.example.models.TodayAttendanceState
 import com.example.remote.ConstructionBlurOverlay
 import com.example.remote.DeveloperControlStore
+import com.example.remote.DeveloperStudioScreen
 import com.example.remote.FullScreenLockOverlay
-import com.example.remote.HiddenDeveloperStudioModal
 import com.example.remote.HiddenPinGateDialog
 import com.example.remote.PaymentFollowUpSource
 import com.example.remote.PaymentProofFollowUpDialog
@@ -130,11 +130,14 @@ import com.example.remote.ProUpgradePopupDialog
 import com.example.remote.RemoteTopAnnouncementTicker
 import com.example.remote.TimedPromotionalPopupDialog
 import com.example.services.GymAuthManager
+import com.example.services.SmartReminderScheduler
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.OfflineStatusBanner
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManager
 import com.example.updater.AutoUpdateDialog
+import com.example.utils.NetworkConnectivityHelper
 import com.example.utils.NotificationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -224,6 +227,7 @@ fun ApexPulseAppNavHost(
         // Keep remote overlays/tickers/popups isolated during unauthenticated / onboarding flows
         LaunchedEffect(Unit) {
             DeveloperControlStore.stopFirestoreListener()
+            SmartReminderScheduler.cancelAll(appContext)
         }
         // Unauthenticated Root: strictly no authenticated ViewModels or Firestore listeners exist here
         val authNavController = rememberNavController()
@@ -367,21 +371,26 @@ private fun AuthenticatedMemberNavShell(
     val isFullLockActive = effectiveConfig.isFullLockActiveNow()
     val isProMember = studioState.isProActiveForUser(uid)
     val chatPrefs = remember(appContext, uid) { ChatLocalPrefs(appContext, uid) }
+    val isInternetOnline by remember(appContext) {
+        NetworkConnectivityHelper.observeIsOnline(appContext)
+    }.collectAsStateWithLifecycle(
+        initialValue = NetworkConnectivityHelper.isConnectedToInternet(appContext)
+    )
 
     var showPinGate by remember { mutableStateOf(false) }
-    var showDeveloperStudio by remember { mutableStateOf(false) }
+    val isInDeveloperStudio = currentRoute == AppRoutes.ROUTE_DEVELOPER_STUDIO
     var pendingPaymentProofSource by remember(uid) { mutableStateOf<PaymentFollowUpSource?>(null) }
     var hasAutoPeekedRankThisLaunch by rememberSaveable { mutableStateOf(false) }
     var hasPromptedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val isBlurredOnCurrentScreen = !isFullLockActive &&
-        !showDeveloperStudio &&
+        !isInDeveloperStudio &&
         !isProMember &&
         effectiveConfig.isBlurredConstructionActiveForRoute(currentRoute)
 
     val canShowPaymentProofNow = effectiveConfig.proConfig.paymentProofFollowUpEnabled &&
         !isFullLockActive &&
         !appUpdateState.shouldShowAutoUpdateDialog &&
-        !showDeveloperStudio &&
+        !isInDeveloperStudio &&
         !showPinGate
     val latestCanShowPaymentProof by rememberUpdatedState(canShowPaymentProofNow)
     val tryConsumePaymentProof: () -> Unit = {
@@ -400,7 +409,9 @@ private fun AuthenticatedMemberNavShell(
 
     val openHiddenDeveloperGate: () -> Unit = {
         if (DeveloperControlStore.state.value.isPinUnlockedSession) {
-            showDeveloperStudio = true
+            navController.navigate(AppRoutes.ROUTE_DEVELOPER_STUDIO) {
+                launchSingleTop = true
+            }
         } else {
             showPinGate = true
         }
@@ -480,7 +491,7 @@ private fun AuthenticatedMemberNavShell(
     )
     val nutritionViewModel: NutritionGoalsViewModel = viewModel(
         key = "nut_$uid",
-        factory = viewModelFactory { initializer { NutritionGoalsViewModel(repository, uid) } }
+        factory = viewModelFactory { initializer { NutritionGoalsViewModel(repository, uid, appContext) } }
     )
     val announcementsViewModel: AnnouncementsViewModel = viewModel(
         key = "ann_$uid",
@@ -488,7 +499,7 @@ private fun AuthenticatedMemberNavShell(
     )
     val notificationsViewModel: NotificationsViewModel = viewModel(
         key = "notif_$uid",
-        factory = viewModelFactory { initializer { NotificationsViewModel(repository, uid) } }
+        factory = viewModelFactory { initializer { NotificationsViewModel(repository, uid, appContext) } }
     )
     val profileViewModel: ProfileViewModel = viewModel(
         key = "prof_$uid",
@@ -500,8 +511,39 @@ private fun AuthenticatedMemberNavShell(
     )
 
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    val notifPrefs by notificationsViewModel.preferences.collectAsStateWithLifecycle()
     LaunchedEffect(uid) {
         NotificationHelper.ensureChannels(appContext)
+    }
+    LaunchedEffect(
+        uid,
+        homeState.member?.stats?.currentStreakDays,
+        homeState.todayAttendance,
+        notifPrefs
+    ) {
+        val currentMember = homeState.member
+        if (currentMember != null) {
+            val todayKey = if (homeState.todayAttendance == TodayAttendanceState.CHECKED_IN) {
+                repository.todayDateKey()
+            } else {
+                ""
+            }
+            SmartReminderScheduler.syncTelemetry(
+                context = appContext,
+                uid = uid,
+                lastCheckInDateKey = todayKey,
+                currentStreakDays = currentMember.stats.currentStreakDays
+            )
+            SmartReminderScheduler.syncPrefs(
+                context = appContext,
+                uid = uid,
+                attendanceReminders = notifPrefs.attendanceReminders,
+                nutritionGoalReminders = notifPrefs.nutritionGoalReminders,
+                hydrationNudgeEnabled = notifPrefs.hydrationNudgeEnabled,
+                streakAtRiskAlertEnabled = notifPrefs.streakAtRiskAlertEnabled,
+                workoutReminderHour = notifPrefs.workoutReminderHour
+            )
+        }
     }
     LaunchedEffect(pendingChatDeepLink, effectiveConfig.featureChatEnabled, isFullLockActive) {
         val deepLink = pendingChatDeepLink ?: return@LaunchedEffect
@@ -603,9 +645,9 @@ private fun AuthenticatedMemberNavShell(
         isFullLockActive,
         appUpdateState.shouldShowAutoUpdateDialog,
         showPinGate,
-        showDeveloperStudio
+        isInDeveloperStudio
     ) {
-        if (isFullLockActive || appUpdateState.shouldShowAutoUpdateDialog || showPinGate || showDeveloperStudio) {
+        if (isFullLockActive || appUpdateState.shouldShowAutoUpdateDialog || showPinGate || isInDeveloperStudio) {
             return@LaunchedEffect
         }
         val candidate = DeveloperControlStore.evaluateAndSelectPopup(appContext) ?: return@LaunchedEffect
@@ -675,7 +717,7 @@ private fun AuthenticatedMemberNavShell(
                     val showAskAiFab = effectiveConfig.aiAssistantEnabled &&
                         !isFullLockActive &&
                         !isBlurredOnCurrentScreen &&
-                        !showDeveloperStudio &&
+                        !isInDeveloperStudio &&
                         !showPinGate &&
                         currentRoute in setOf(
                             AppRoutes.ROUTE_LEADERBOARD,
@@ -732,10 +774,22 @@ private fun AuthenticatedMemberNavShell(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (effectiveConfig.isTickerActiveNow() && !isFullLockActive) {
+                    if (effectiveConfig.isTickerActiveNow() && !isFullLockActive && !isInDeveloperStudio) {
                         RemoteTopAnnouncementTicker(
                             text = effectiveConfig.tickerText,
                             accentHex = effectiveConfig.tickerAccentHex
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = !isInternetOnline &&
+                            !isFullLockActive &&
+                            !isInDeveloperStudio &&
+                            currentRoute != AppRoutes.ROUTE_CREATOR_AI
+                    ) {
+                        OfflineStatusBanner(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            testTag = "global_offline_status_banner"
                         )
                     }
 
@@ -765,9 +819,14 @@ private fun AuthenticatedMemberNavShell(
                             val toIdx = tabIndex(targetState.destination.route)
                             if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
                                 val dir = if (toIdx > fromIdx) 1 else -1
-                                slideInHorizontally(tween(220)) { (it / 6) * dir } + fadeIn(tween(200))
+                                slideInHorizontally(
+                                    tween(250, easing = FastOutSlowInEasing)
+                                ) { (it / 5) * dir } + fadeIn(tween(220, easing = FastOutSlowInEasing))
                             } else {
-                                fadeIn(animationSpec = tween(210))
+                                scaleIn(
+                                    initialScale = 0.98f,
+                                    animationSpec = tween(230, easing = FastOutSlowInEasing)
+                                ) + fadeIn(animationSpec = tween(220))
                             }
                         },
                         exitTransition = {
@@ -775,16 +834,21 @@ private fun AuthenticatedMemberNavShell(
                             val toIdx = tabIndex(targetState.destination.route)
                             if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
                                 val dir = if (toIdx > fromIdx) -1 else 1
-                                slideOutHorizontally(tween(190)) { (it / 6) * dir } + fadeOut(tween(160))
+                                slideOutHorizontally(
+                                    tween(210, easing = FastOutSlowInEasing)
+                                ) { (it / 5) * dir } + fadeOut(tween(180))
                             } else {
-                                fadeOut(animationSpec = tween(170))
+                                fadeOut(animationSpec = tween(180))
                             }
                         },
                         popEnterTransition = {
-                            fadeIn(animationSpec = tween(200))
+                            scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(220, easing = FastOutSlowInEasing)
+                            ) + fadeIn(animationSpec = tween(200))
                         },
                         popExitTransition = {
-                            fadeOut(animationSpec = tween(170))
+                            fadeOut(animationSpec = tween(180))
                         }
                     ) {
                 composable(AppRoutes.ROUTE_MEMBER_HOME) {
@@ -1083,6 +1147,25 @@ private fun AuthenticatedMemberNavShell(
                 }
             }
 
+            composable(
+                route = AppRoutes.ROUTE_DEVELOPER_STUDIO,
+                enterTransition = { slideInVertically(tween(260)) { it / 4 } + fadeIn(tween(220)) },
+                popExitTransition = { slideOutVertically(tween(220)) { it / 4 } + fadeOut(tween(180)) }
+            ) {
+                DisposableEffect(Unit) {
+                    onDispose {
+                        DeveloperControlStore.lockStudioSession()
+                    }
+                }
+                DeveloperStudioScreen(
+                    studioState = studioState,
+                    updaterState = appUpdateState,
+                    isCloudPublishAuthorized = DeveloperControlStore.canPublishToGlobalCloud(context),
+                    signedInEmail = userEmail,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
             /* [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
             composable(AppRoutes.ROUTE_ADMIN_PORTAL) { ... }
             */
@@ -1143,7 +1226,7 @@ private fun AuthenticatedMemberNavShell(
         }
 
         // Priority Full-Screen Lock Overlay
-        if (isFullLockActive && !showDeveloperStudio) {
+        if (isFullLockActive && !isInDeveloperStudio) {
             FullScreenLockOverlay(
                 layer = effectiveConfig.fullLockConfig,
                 config = effectiveConfig,
@@ -1156,7 +1239,7 @@ private fun AuthenticatedMemberNavShell(
     if (activeTimedPopup != null &&
         !isFullLockActive &&
         !appUpdateState.shouldShowAutoUpdateDialog &&
-        !showDeveloperStudio &&
+        !isInDeveloperStudio &&
         !showPinGate &&
         pendingPaymentProofSource == null &&
         studioState.activeProUpgradeRequest == null
@@ -1179,27 +1262,16 @@ private fun AuthenticatedMemberNavShell(
         HiddenPinGateDialog(
             onUnlocked = {
                 showPinGate = false
-                showDeveloperStudio = true
+                navController.navigate(AppRoutes.ROUTE_DEVELOPER_STUDIO) {
+                    launchSingleTop = true
+                }
             },
             onDismiss = { showPinGate = false }
         )
     }
 
-    if (showDeveloperStudio) {
-        HiddenDeveloperStudioModal(
-            studioState = studioState,
-            updaterState = appUpdateState,
-            isCloudPublishAuthorized = DeveloperControlStore.canPublishToGlobalCloud(context),
-            signedInEmail = userEmail,
-            onDismiss = {
-                showDeveloperStudio = false
-                DeveloperControlStore.lockStudioSession()
-            }
-        )
-    }
-
     val activeProRequest = studioState.activeProUpgradeRequest
-    if (activeProRequest != null && (!isFullLockActive || activeProRequest.isPreviewFromStudio || showDeveloperStudio)) {
+    if (activeProRequest != null && (!isFullLockActive || activeProRequest.isPreviewFromStudio || isInDeveloperStudio)) {
         ProUpgradePopupDialog(
             request = activeProRequest,
             remoteConfig = effectiveConfig,

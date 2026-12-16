@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CreatorAiUiState(
-    val selectedProvider: AiProvider = AiProvider.GEMINI,
+    val selectedProvider: AiProvider = AiProvider.OPENROUTER,
     val messages: List<AiChatMessage> = emptyList(),
     val isGenerating: Boolean = false,
     val isOffline: Boolean = false,
@@ -31,7 +31,7 @@ data class CreatorAiUiState(
 class CreatorAiViewModel(
     context: Context,
     private val uid: String,
-    private val firebaseAiEngine: FirebaseAiEngine = FirebaseAiEngine(),
+    private val openRouterAiEngine: OpenRouterAiEngine = OpenRouterAiEngine(),
     private val groqAiEngine: GroqAiEngine = GroqAiEngine()
 ) : ViewModel() {
 
@@ -71,6 +71,21 @@ class CreatorAiViewModel(
                         starterPrompts = buildStarterPrompts(config),
                         isOffline = !NetworkConnectivityHelper.isConnectedToInternet(appContext),
                         isProActive = isProOrDev
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            NetworkConnectivityHelper.observeIsOnline(appContext).collect { online ->
+                _uiState.update { current ->
+                    val clearedNotice = if (online && current.quotaNotice?.startsWith("Offline") == true) {
+                        null
+                    } else {
+                        current.quotaNotice
+                    }
+                    current.copy(
+                        isOffline = !online,
+                        quotaNotice = clearedNotice
                     )
                 }
             }
@@ -198,7 +213,7 @@ class CreatorAiViewModel(
             _uiState.update {
                 it.copy(
                     isOffline = true,
-                    quotaNotice = "You are offline. Cached ${config.creatorName} & Club info is shown below — no daily AI quota used."
+                    quotaNotice = "Offline — Connect to the internet to ask live AI."
                 )
             }
             return
@@ -262,20 +277,22 @@ class CreatorAiViewModel(
             val systemPrompt = buildCreatorSystemPrompt(config)
             try {
                 when (provider) {
-                    AiProvider.GEMINI -> {
-                        val result = firebaseAiEngine.streamReply(
+                    AiProvider.OPENROUTER -> {
+                        val result = openRouterAiEngine.streamReply(
                             userPrompt = prompt,
                             priorTurns = priorHistory,
                             systemPrompt = systemPrompt,
+                            modelId = config.openRouterModel,
                             maxReplyTokens = config.aiMaxReplyTokens,
+                            remoteApiKeyOverride = config.openRouterApiKeyOverride,
                             onPartialText = { partial, modelName ->
-                                updateStreamingBubble(streamingId, partial, AiProvider.GEMINI, modelName, isDone = false)
+                                updateStreamingBubble(streamingId, partial, AiProvider.OPENROUTER, modelName, isDone = false)
                             }
                         )
                         updateStreamingBubble(
                             id = streamingId,
                             text = result.fullText,
-                            provider = AiProvider.GEMINI,
+                            provider = AiProvider.OPENROUTER,
                             modelLabel = result.modelUsed,
                             isDone = true
                         )
@@ -312,7 +329,7 @@ class CreatorAiViewModel(
                 throw e
             } catch (e: Exception) {
                 val friendly = when (provider) {
-                    AiProvider.GEMINI -> firebaseAiEngine.toFriendlyErrorMessage(e)
+                    AiProvider.OPENROUTER -> openRouterAiEngine.toFriendlyErrorMessage(e)
                     AiProvider.GROQ -> groqAiEngine.toFriendlyErrorMessage(e)
                 }
                 _uiState.update { state ->
