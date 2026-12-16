@@ -91,7 +91,6 @@ fun CyberTopBar(
                     onClick = onBackClick,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(44.dp)
                         .testTag("cyber_topbar_back")
                 ) {
                     Icon(

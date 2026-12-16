@@ -373,8 +373,7 @@ fun CreatorAiAssistantScreen(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
-                        onClick = { viewModel.dismissNotice() },
-                        modifier = Modifier.size(32.dp)
+                        onClick = { viewModel.dismissNotice() }
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
                     }

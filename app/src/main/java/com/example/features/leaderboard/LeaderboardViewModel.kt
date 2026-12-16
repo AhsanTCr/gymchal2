@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.config.AppConfig
 import com.example.database.AttendanceRecordDoc
+import com.example.database.ClubStoryDoc
 import com.example.database.CompetitionConfigDoc
 import com.example.database.DailyFoodLogDoc
 import com.example.database.LeaderboardHistoryDoc
@@ -47,7 +48,8 @@ private data class LeaderboardGamificationBundle(
     val attendance: List<AttendanceRecordDoc>,
     val foodLogs: List<DailyFoodLogDoc>,
     val settings: MemberSettingsDoc?,
-    val unlockedBadges: List<UnlockedBadgeDoc>
+    val unlockedBadges: List<UnlockedBadgeDoc>,
+    val activeStories: List<ClubStoryDoc>
 )
 
 class LeaderboardViewModel(
@@ -80,9 +82,10 @@ class LeaderboardViewModel(
         repository.observeAttendanceRecords(currentUserId).catch { emit(emptyList()) },
         repository.observeFoodLogs(currentUserId).catch { emit(emptyList()) },
         repository.observeMemberSettings(currentUserId).catch { emit(null) },
-        repository.observeUnlockedBadges(currentUserId).catch { emit(emptyList()) }
-    ) { attendance, foodLogs, settings, unlockedBadges ->
-        LeaderboardGamificationBundle(attendance, foodLogs, settings, unlockedBadges)
+        repository.observeUnlockedBadges(currentUserId).catch { emit(emptyList()) },
+        repository.observeActiveClubStories().catch { emit(emptyList()) }
+    ) { attendance, foodLogs, settings, unlockedBadges, activeStories ->
+        LeaderboardGamificationBundle(attendance, foodLogs, settings, unlockedBadges, activeStories)
     }
 
     val uiState: StateFlow<LeaderboardUiState> = combine(
@@ -127,7 +130,8 @@ class LeaderboardViewModel(
             proteinGoalMetToday = (todayLog?.totalProteinGrams ?: 0L) >= proteinGoal,
             proteinHitDaysThisWeek = bundle.foodLogs.count { it.dateKey in weekKeys && it.totalProteinGrams >= proteinGoal },
             waterGoalMetToday = (todayLog?.waterGlasses ?: 0L) >= waterGoal,
-            hydrationHitDaysThisWeek = bundle.foodLogs.count { it.dateKey in weekKeys && it.waterGlasses >= waterGoal }
+            hydrationHitDaysThisWeek = bundle.foodLogs.count { it.dateKey in weekKeys && it.waterGlasses >= waterGoal },
+            activeStoriesPostedCount = bundle.activeStories.count { it.authorUid == currentUserId }
         )
         val persistedMap = bundle.unlockedBadges.associate { it.badgeKey to it.unlockedDateLabel }
         val badges = GamificationEngine.evaluateBadges(badgeInput, persistedMap)

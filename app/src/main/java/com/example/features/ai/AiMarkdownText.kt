@@ -398,8 +398,7 @@ fun AiRichMarkdownText(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 IconButton(
-                                    onClick = { copyTextToClipboard(context, "AI Snippet", block.code) },
-                                    modifier = Modifier.size(32.dp)
+                                    onClick = { copyTextToClipboard(context, "AI Snippet", block.code) }
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ContentCopy,

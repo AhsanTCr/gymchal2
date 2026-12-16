@@ -166,33 +166,33 @@ fun MemberHomeScreen(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Surface(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(40.dp)
-                                .testTag("home_announcements_bell"),
-                            shape = CircleShape,
-                            color = if (isDark) Color(0xFF142038) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isDark) Color(0xFF253759) else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            onClick = onNavigateToAnnouncements
+                        IconButton(
+                            onClick = onNavigateToAnnouncements,
+                            modifier = Modifier.testTag("home_announcements_bell")
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Notifications,
-                                    contentDescription = stringResource(R.string.cd_notifications),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = CircleShape,
+                                color = if (isDark) Color(0xFF142038) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isDark) Color(0xFF253759) else MaterialTheme.colorScheme.outlineVariant
                                 )
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Notifications,
+                                        contentDescription = stringResource(R.string.cd_notifications),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
 
-                        Surface(
-                            shape = CircleShape,
+                        IconButton(
                             onClick = onNavigateToProfile,
                             modifier = Modifier.testTag("home_avatar_button")
                         ) {

@@ -1398,7 +1398,6 @@ private fun ChatComposerBar(
                             onClick = { showEmojiBar = !showEmojiBar },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(38.dp)
                                 .testTag("chat_emoji_toggle_button")
                         ) {
                             Icon(
@@ -1427,32 +1426,39 @@ private fun ChatComposerBar(
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(sendBrush)
                         .clickable(enabled = canSend) {
                             showEmojiBar = false
                             onSubmit()
                         }
+                        .padding(2.dp)
                         .testTag("chat_send_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isSending) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (isEditing) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = stringResource(
-                                if (isEditing) R.string.cd_chat_save_edit else R.string.cd_chat_send
-                            ),
-                            tint = if (canSend) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(sendBrush),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSending) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isEditing) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = stringResource(
+                                    if (isEditing) R.string.cd_chat_save_edit else R.string.cd_chat_send
+                                ),
+                                tint = if (canSend) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
             }
