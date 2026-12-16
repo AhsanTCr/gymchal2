@@ -175,11 +175,15 @@ fun ApexPulseAppNavHost(
 
     // Attempt Credential Manager silent auto-sign-in and check GitHub Releases metadata on launch
     LaunchedEffect(appContext) {
-        AppUpdateManager.checkForUpdatesOnLaunch(appContext)
         try {
+            AppUpdateManager.checkForUpdatesOnLaunch(appContext)
             if (safeFirebaseAuth(appContext)?.currentUser == null) {
                 GymAuthManager.attemptSilentSignIn(context)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Startup silent tasks must never crash cold launch
         } finally {
             silentAuthSettled = true
         }

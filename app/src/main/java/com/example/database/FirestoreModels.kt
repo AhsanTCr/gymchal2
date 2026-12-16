@@ -65,6 +65,7 @@ data class UserProfileDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class MembershipRecordDoc(
     @DocumentId val id: String = "",
@@ -93,6 +94,7 @@ data class MembershipRecordDoc(
     )
 }
 
+@Keep
 @IgnoreExtraProperties
 data class PaymentRequestDoc(
     @DocumentId val id: String = "",
@@ -134,6 +136,7 @@ data class PaymentRequestDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class PaymentRecordDoc(
     @DocumentId val id: String = "",
@@ -158,6 +161,7 @@ data class PaymentRecordDoc(
     )
 }
 
+@Keep
 @IgnoreExtraProperties
 data class AttendanceRecordDoc(
     @DocumentId val id: String = "",
@@ -316,6 +320,7 @@ data class LeaderboardStatDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class LeaderboardHistoryDoc(
     @DocumentId val id: String = "",
@@ -332,6 +337,7 @@ data class LeaderboardHistoryDoc(
     )
 }
 
+@Keep
 @IgnoreExtraProperties
 data class AnnouncementDoc(
     @DocumentId val id: String = "",
@@ -362,6 +368,7 @@ data class AnnouncementDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class GymConfigDoc(
     @DocumentId val id: String = "",
@@ -392,6 +399,7 @@ data class GymConfigDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class ReferralRecordDoc(
     @DocumentId val id: String = "",
@@ -425,6 +433,7 @@ data class ReferralRecordDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class AppConfigDoc(
     @DocumentId val id: String = "",
@@ -443,6 +452,7 @@ data class AppConfigDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class CompetitionConfigDoc(
     @DocumentId val id: String = "",
@@ -469,6 +479,7 @@ data class CompetitionConfigDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class PromotionalOfferDoc(
     @DocumentId val id: String = "",
@@ -493,6 +504,7 @@ data class PromotionalOfferDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class BroadcastNotificationDoc(
     @DocumentId val id: String = "",
@@ -515,6 +527,7 @@ data class BroadcastNotificationDoc(
     )
 }
 
+@Keep
 @IgnoreExtraProperties
 data class QrSecurityEventDoc(
     @DocumentId val id: String = "",
@@ -553,6 +566,7 @@ data class QrSecurityEventDoc(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class AdminAuditLogDoc(
     @DocumentId val id: String = "",

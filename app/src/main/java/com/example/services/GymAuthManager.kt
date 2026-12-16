@@ -133,22 +133,22 @@ object GymAuthManager {
         context: Context,
         auth: FirebaseAuth? = null
     ): Boolean {
-        val resolvedAuth = auth ?: safeFirebaseAuth(context) ?: return false
-        if (resolvedAuth.currentUser != null) return true
-        val clientId = resolveDefaultWebClientId(context) ?: return false
-        val activityOrContext = context.findActivity() ?: context
-
-        val googleIdOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(true)
-            .setServerClientId(clientId)
-            .setAutoSelectEnabled(true)
-            .build()
-
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
-
         return try {
+            val resolvedAuth = auth ?: safeFirebaseAuth(context) ?: return false
+            if (resolvedAuth.currentUser != null) return true
+            val clientId = resolveDefaultWebClientId(context) ?: return false
+            val activityOrContext = context.findActivity() ?: context
+
+            val googleIdOption = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(true)
+                .setServerClientId(clientId)
+                .setAutoSelectEnabled(true)
+                .build()
+
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(googleIdOption)
+                .build()
+
             val credentialManager = CredentialManager.create(activityOrContext)
             val result = credentialManager.getCredential(activityOrContext, request)
             val credential = result.credential
@@ -162,8 +162,8 @@ object GymAuthManager {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.d(TAG, "Silent Google Sign-In unavailable: ${e.message}")
+        } catch (t: Throwable) {
+            Log.d(TAG, "Silent Google Sign-In unavailable: ${t.message}")
             false
         }
     }

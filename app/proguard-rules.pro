@@ -1,6 +1,26 @@
 # ProGuard rules for GymChal (ApexPulse) release builds
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 
+# Preserve @androidx.annotation.Keep classes & members
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep <fields>;
+    @androidx.annotation.Keep <methods>;
+    @androidx.annotation.Keep <init>(...);
+}
+
+# Keep MainActivity & WorkManager / App Startup Entrypoints
+-keep public class com.example.MainActivity { *; }
+-keep public class com.example.services.SmartReminderWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.CoroutineWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * implements androidx.startup.Initializer {
+    public <init>();
+}
+
 # Keep all app models, databases, remote control configs, and services
 -keep class com.example.database.** { *; }
 -keepclassmembers class com.example.database.** { *; }
@@ -27,9 +47,16 @@
     public <init>();
 }
 
-# Credential Manager & Google Identity
+# Credential Manager & Google Identity & Play Services Auth
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class com.google.android.gms.auth.** { *; }
+-keep class com.google.android.gms.common.** { *; }
+
+# Coroutines ServiceLoader safety
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keepclassmembers class kotlinx.coroutines.** { *; }
 
 # OkHttp & Networking
 -keep class okhttp3.** { *; }

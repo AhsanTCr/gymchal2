@@ -346,8 +346,8 @@ fun ClearLoadingScreen(
                             useCenter = false,
                             topLeft = Offset(inset, inset),
                             size = androidx.compose.ui.geometry.Size(
-                                size.width - inset * 2f,
-                                size.height - inset * 2f
+                                (size.width - inset * 2f).coerceAtLeast(1f),
+                                (size.height - inset * 2f).coerceAtLeast(1f)
                             ),
                             style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                         )

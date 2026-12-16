@@ -11,6 +11,8 @@ import com.example.config.AppConfig
 import com.example.utils.GitHubReleaseChecker
 import com.example.utils.GitHubReleaseFetchResult
 import com.example.utils.GitHubReleaseResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -89,7 +91,8 @@ data class AppUpdateManagerState(
  */
 object AppUpdateManager {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     private val _state = MutableStateFlow(AppUpdateManagerState())
     val state: StateFlow<AppUpdateManagerState> = _state.asStateFlow()
@@ -162,69 +165,82 @@ object AppUpdateManager {
         val installedCode = readInstalledVersionCode(appContext)
 
         checkJob = scope.launch {
-            _state.update {
-                it.copy(
-                    stage = AppUpdateStage.CHECKING,
-                    installedVersion = installedVer,
-                    installedVersionCode = installedCode,
-                    githubRepo = AppConfig.DEFAULT_GITHUB_REPO,
-                    storefrontUrl = AppConfig.PLAYSTORE_UPDATE_URL,
-                    errorMessage = null,
-                    statusMessage = if (force) "Checking ${AppConfig.DEFAULT_GITHUB_REPO} releases..." else null,
-                    hasCheckedLaunch = true,
-                    lastCheckWasManual = force,
-                    showManualFeedback = force
-                )
-            }
-
-            when (val result = GitHubReleaseChecker.fetchLatestReleaseDetailed(AppConfig.DEFAULT_GITHUB_REPO)) {
-                is GitHubReleaseFetchResult.Failure -> {
-                    _state.update {
-                        val fallbackStage = if (it.hasNewerRelease) {
-                            AppUpdateStage.UPDATE_AVAILABLE
-                        } else {
-                            AppUpdateStage.FAILED
-                        }
-                        it.copy(
-                            stage = fallbackStage,
-                            statusMessage = null,
-                            errorMessage = if (force) result.message else null,
-                            showManualFeedback = force
-                        )
-                    }
+            try {
+                _state.update {
+                    it.copy(
+                        stage = AppUpdateStage.CHECKING,
+                        installedVersion = installedVer,
+                        installedVersionCode = installedCode,
+                        githubRepo = AppConfig.DEFAULT_GITHUB_REPO,
+                        storefrontUrl = AppConfig.PLAYSTORE_UPDATE_URL,
+                        errorMessage = null,
+                        statusMessage = if (force) "Checking ${AppConfig.DEFAULT_GITHUB_REPO} releases..." else null,
+                        hasCheckedLaunch = true,
+                        lastCheckWasManual = force,
+                        showManualFeedback = force
+                    )
                 }
 
-                is GitHubReleaseFetchResult.Success -> {
-                    val release = result.release
-                    val isNewerRelease = GitHubReleaseChecker.isNewerVersion(release.version, installedVer)
-                    val belowMin = _state.value.minRequiredVersion.isNotBlank() &&
-                        GitHubReleaseChecker.isNewerVersion(_state.value.minRequiredVersion, installedVer)
-
-                    if (!isNewerRelease && !belowMin) {
+                when (val result = GitHubReleaseChecker.fetchLatestReleaseDetailed(AppConfig.DEFAULT_GITHUB_REPO)) {
+                    is GitHubReleaseFetchResult.Failure -> {
                         _state.update {
+                            val fallbackStage = if (it.hasNewerRelease) {
+                                AppUpdateStage.UPDATE_AVAILABLE
+                            } else {
+                                AppUpdateStage.FAILED
+                            }
                             it.copy(
-                                stage = AppUpdateStage.UP_TO_DATE,
-                                release = release,
-                                isSimulatedUpdate = false,
-                                statusMessage = if (force) "You are on the latest GymChal release (v$installedVer)." else null,
-                                errorMessage = null,
-                                showManualFeedback = force
-                            )
-                        }
-                    } else {
-                        _state.update {
-                            it.copy(
-                                stage = AppUpdateStage.UPDATE_AVAILABLE,
-                                release = release,
-                                isSimulatedUpdate = false,
-                                bannerDismissed = false,
-                                dialogDismissedForTag = if (force || it.forceUpdateEnabled) null else it.dialogDismissedForTag,
-                                statusMessage = "GymChal v${release.version} is available.",
-                                errorMessage = null,
+                                stage = fallbackStage,
+                                statusMessage = null,
+                                errorMessage = if (force) result.message else null,
                                 showManualFeedback = force
                             )
                         }
                     }
+
+                    is GitHubReleaseFetchResult.Success -> {
+                        val release = result.release
+                        val isNewerRelease = GitHubReleaseChecker.isNewerVersion(release.version, installedVer)
+                        val belowMin = _state.value.minRequiredVersion.isNotBlank() &&
+                            GitHubReleaseChecker.isNewerVersion(_state.value.minRequiredVersion, installedVer)
+
+                        if (!isNewerRelease && !belowMin) {
+                            _state.update {
+                                it.copy(
+                                    stage = AppUpdateStage.UP_TO_DATE,
+                                    release = release,
+                                    isSimulatedUpdate = false,
+                                    statusMessage = if (force) "You are on the latest GymChal release (v$installedVer)." else null,
+                                    errorMessage = null,
+                                    showManualFeedback = force
+                                )
+                            }
+                        } else {
+                            _state.update {
+                                it.copy(
+                                    stage = AppUpdateStage.UPDATE_AVAILABLE,
+                                    release = release,
+                                    isSimulatedUpdate = false,
+                                    bannerDismissed = false,
+                                    dialogDismissedForTag = if (force || it.forceUpdateEnabled) null else it.dialogDismissedForTag,
+                                    statusMessage = "GymChal v${release.version} is available.",
+                                    errorMessage = null,
+                                    showManualFeedback = force
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        stage = if (it.hasNewerRelease) AppUpdateStage.UPDATE_AVAILABLE else AppUpdateStage.FAILED,
+                        statusMessage = null,
+                        errorMessage = if (force) (t.localizedMessage ?: "Unable to check updates.") else null,
+                        showManualFeedback = force
+                    )
                 }
             }
         }

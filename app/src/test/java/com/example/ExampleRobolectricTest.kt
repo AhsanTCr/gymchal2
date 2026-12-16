@@ -1,18 +1,31 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.example.features.ai.AiQuotaCheckResult
 import com.example.features.ai.AiQuotaPrefs
 import com.example.features.ai.CreatorQuickInfoSnapshot
 import com.example.remote.PaymentFollowUpSource
 import com.example.remote.PaymentProofFollowUpPrefs
+import com.example.ui.theme.ApexPulseTheme
+import com.example.ui.theme.AppThemeMode
+import com.example.updater.AppUpdateManagerState
+import com.example.updater.AppUpdateStage
+import com.example.updater.AutoUpdateDialog
+import com.example.utils.GitHubReleaseResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -20,11 +33,53 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class ExampleRobolectricTest {
 
+    @get:Rule
+    val composeRule = createComposeRule()
+
     @Test
     fun `read app name string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("GymChal", appName)
+    }
+
+    @Test
+    fun `main activity cold launch completes without exception`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        assertNotNull(activity)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `auto update dialog renders single Download Update button and no Later button`() {
+        val state = AppUpdateManagerState(
+            stage = AppUpdateStage.UPDATE_AVAILABLE,
+            installedVersion = "1.0.10",
+            forceUpdateEnabled = false,
+            updatesFeatureEnabled = true,
+            release = GitHubReleaseResult(
+                tagName = "v1.0.11",
+                version = "1.0.11",
+                releaseName = "GymChal v1.0.11",
+                releaseDate = "2026-12-16",
+                downloadUrl = "https://playstore.bolt.host",
+                releasePageUrl = "https://playstore.bolt.host",
+                highlights = listOf("Startup stability improvements")
+            )
+        )
+
+        composeRule.setContent {
+            ApexPulseTheme(themeMode = AppThemeMode.DARK) {
+                AutoUpdateDialog(state = state, onDismiss = {})
+            }
+        }
+
+        composeRule.onNodeWithTag("auto_update_launch_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("auto_update_open_browser_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Download Update").assertIsDisplayed()
+        composeRule.onNodeWithTag("auto_update_later_button").assertDoesNotExist()
+        composeRule.onNodeWithText("Later").assertDoesNotExist()
     }
 
     @Test
@@ -95,4 +150,5 @@ class ExampleRobolectricTest {
         assertNull(PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid))
     }
 }
+
 

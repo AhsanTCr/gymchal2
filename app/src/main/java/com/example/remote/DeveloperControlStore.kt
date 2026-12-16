@@ -16,6 +16,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +46,8 @@ object DeveloperControlStore {
     private const val KEY_POPUP_COUNT_PREFIX = "popup_count_"
     private const val KEY_LAST_BROADCAST_ID = "last_delivered_broadcast_id"
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     private val _state = MutableStateFlow(DeveloperStudioState())
     val state: StateFlow<DeveloperStudioState> = _state.asStateFlow()
