@@ -64,6 +64,11 @@
 
 # Credential Manager & Google Identity & Play Services Auth
 -keep class androidx.credentials.** { *; }
+-keep class androidx.credentials.playservices.** { *; }
+-keep public class androidx.credentials.playservices.CredentialProviderPlayServicesImpl { *; }
+-keep public class androidx.credentials.playservices.CredentialProviderMetadataHolder { *; }
+-keep public class androidx.credentials.playservices.HiddenActivity { *; }
+-keep public class androidx.credentials.playservices.IdentityCredentialApiHiddenActivity { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
 -keep class com.google.android.gms.auth.** { *; }
 -keep class com.google.android.gms.common.** { *; }
