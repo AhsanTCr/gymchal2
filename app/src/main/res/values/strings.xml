@@ -78,7 +78,7 @@
     <string name="cd_updater_icon">App update status</string>
     <string name="updater_required_title">Update Required</string>
     <string name="updater_optional_title">Update Available</string>
-    <string name="updater_open_update">Update in Browser</string>
+    <string name="updater_open_update">Download Update</string>
     <string name="updater_browser_hint">Tap below to view the latest release in your browser.</string>
     <string name="creator_support_donate">Support / Donate</string>
     <string name="creator_tell_us_cta">Chat on WhatsApp</string>

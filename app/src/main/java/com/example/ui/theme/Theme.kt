@@ -86,7 +86,9 @@ data class GymSemanticColors(
     val modalBorder: Color = MidnightOutline,
     val heroBannerStart: Color = Color(0xFF1B3A7A),
     val heroBannerEnd: Color = Color(0xFF0E1D40),
-    val heroContourColor: Color = Color(0xFF60A5FA)
+    val heroContourColor: Color = Color(0xFF60A5FA),
+    val updateActionBlue: Color = RoyalSkyBlue,
+    val onUpdateActionBlue: Color = PureIceWhite
 )
 
 val LocalGymSemanticColors = staticCompositionLocalOf {
@@ -284,7 +286,9 @@ fun ApexPulseTheme(
             modalBorder = OutlinePastelBlue,
             heroBannerStart = Color(0xFF2251D1),
             heroBannerEnd = Color(0xFF0EA5E9),
-            heroContourColor = Color(0xFFFFFFFF)
+            heroContourColor = Color(0xFFFFFFFF),
+            updateActionBlue = RoyalSkyBlue,
+            onUpdateActionBlue = PureIceWhite
         )
         AppThemeMode.EMERALD -> GymSemanticColors(
             activeGreen = EmeraldStudioPrimary,
@@ -302,7 +306,9 @@ fun ApexPulseTheme(
             modalBorder = EmeraldStudioOutline,
             heroBannerStart = Color(0xFF0F3D2E),
             heroBannerEnd = Color(0xFF0A221B),
-            heroContourColor = EmeraldStudioPrimary
+            heroContourColor = EmeraldStudioPrimary,
+            updateActionBlue = RoyalSkyBlue,
+            onUpdateActionBlue = PureIceWhite
         )
         AppThemeMode.SUNSET -> GymSemanticColors(
             activeGreen = EmeraldActiveDark,
@@ -320,7 +326,9 @@ fun ApexPulseTheme(
             modalBorder = SunsetArenaOutline,
             heroBannerStart = Color(0xFF5C1B28),
             heroBannerEnd = Color(0xFF231118),
-            heroContourColor = SunsetArenaSecondary
+            heroContourColor = SunsetArenaSecondary,
+            updateActionBlue = RoyalSkyBlue,
+            onUpdateActionBlue = PureIceWhite
         )
         AppThemeMode.DARK, AppThemeMode.SYSTEM -> GymSemanticColors(
             activeGreen = EmeraldActiveDark,
@@ -338,7 +346,9 @@ fun ApexPulseTheme(
             modalBorder = MidnightOutline,
             heroBannerStart = Color(0xFF1C3873),
             heroBannerEnd = Color(0xFF0E1933),
-            heroContourColor = DarkCyanAzure
+            heroContourColor = DarkCyanAzure,
+            updateActionBlue = RoyalSkyBlue,
+            onUpdateActionBlue = PureIceWhite
         )
     }
 

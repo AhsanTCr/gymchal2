@@ -268,6 +268,7 @@ fun ClearLoadingScreen(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val splashRadius = (size.minDimension * 0.46f * haloBreath).coerceAtLeast(1f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -276,10 +277,10 @@ fun ClearLoadingScreen(
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.5f, size.height * 0.5f),
-                    radius = size.minDimension * 0.46f * haloBreath
+                    radius = splashRadius
                 ),
                 center = Offset(size.width * 0.5f, size.height * 0.5f),
-                radius = size.minDimension * 0.46f * haloBreath
+                radius = splashRadius
             )
 
             if (interactiveSplashMode) {

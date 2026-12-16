@@ -234,6 +234,7 @@ internal fun StudioHeroStreakAndRankCard(
             ) {
                 val w = size.width
                 val h = size.height
+                val homeRadius = (w * 0.44f).coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -241,10 +242,10 @@ internal fun StudioHeroStreakAndRankCard(
                             Color.Transparent
                         ),
                         center = Offset(w * 0.5f, h * 0.46f),
-                        radius = w * 0.44f
+                        radius = homeRadius
                     ),
                     center = Offset(w * 0.5f, h * 0.46f),
-                    radius = w * 0.44f
+                    radius = homeRadius
                 )
 
                 for (layer in 0..2) {

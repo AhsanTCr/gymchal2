@@ -244,7 +244,11 @@ fun AutoUpdateDialog(
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("auto_update_open_browser_button"),
-                        shape = MaterialTheme.shapes.medium
+                        shape = MaterialTheme.shapes.medium,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = semantic.updateActionBlue,
+                            contentColor = semantic.onUpdateActionBlue
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -258,18 +262,6 @@ fun AutoUpdateDialog(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-
-                    if (!isForced) {
-                        TextButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("auto_update_later_button")
-                        ) {
-                            Text("Later")
-                        }
                     }
                 }
             }

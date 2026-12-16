@@ -1,44 +1,43 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ProGuard rules for GymChal (ApexPulse) release builds
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep all app models, databases, remote control configs, and services
+-keep class com.example.database.** { *; }
+-keepclassmembers class com.example.database.** { *; }
 
-# Keep Kotlin metadata and annotations used by Firestore & Compose
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.example.remote.** { *; }
+-keepclassmembers class com.example.remote.** { *; }
 
-# Keep Firestore document models serialized/deserialized via reflection
--keepclassmembers class com.example.database.** {
-    *;
-}
--keep class com.example.database.** {
-    *;
-}
--keep @com.google.firebase.firestore.IgnoreExtraProperties class * {
-    *;
-}
+-keep class com.example.updater.** { *; }
+-keepclassmembers class com.example.updater.** { *; }
 
-# Firebase Core Component Registrars
+-keep class com.example.services.** { *; }
+-keepclassmembers class com.example.services.** { *; }
+
+-keep class com.example.models.** { *; }
+-keepclassmembers class com.example.models.** { *; }
+
+# Firebase Core & Firestore
+-keep class com.google.firebase.firestore.** { *; }
+-keep class com.google.firebase.auth.** { *; }
+-keep @com.google.firebase.firestore.IgnoreExtraProperties class * { *; }
+
 -keep class com.google.firebase.components.ComponentRegistrar { *; }
 -keep class * implements com.google.firebase.components.ComponentRegistrar {
     public <init>();
 }
 
-# Firebase AI Logic, Ktor & Kotlinx Serialization (Gemini / Sonnet 5.5 engine)
--keep class com.google.firebase.ai.** { *; }
--dontwarn com.google.firebase.ai.**
+# Credential Manager & Google Identity
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
 
--keep class io.ktor.** { *; }
--dontwarn io.ktor.**
+# OkHttp & Networking
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-dontwarn okhttp3.internal.platform.**
+-dontwarn okhttp3.internal.tls.**
 
+# Kotlinx Serialization & Companions
 -keepclassmembers class * {
     @kotlinx.serialization.Serializable <init>(...);
 }

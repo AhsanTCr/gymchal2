@@ -325,6 +325,7 @@ fun LoginScreen(
 
             // Clean sapphire/cyan depth glow centered behind the hero
             val auraAlpha = (0.24f + focusPull * 0.16f) * glowPulse
+            val auraRadius = (size.minDimension * (0.50f + focusPull * 0.18f)).coerceAtLeast(1f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -333,10 +334,10 @@ fun LoginScreen(
                         Color.Transparent
                     ),
                     center = Offset(w * 0.5f, focalY),
-                    radius = size.minDimension * (0.50f + focusPull * 0.18f)
+                    radius = auraRadius
                 ),
                 center = Offset(w * 0.5f, focalY),
-                radius = size.minDimension * (0.50f + focusPull * 0.18f)
+                radius = auraRadius
             )
 
             // Phase 3+: Fast Rain + Drifting Snow
@@ -399,13 +400,14 @@ fun LoginScreen(
 
             // Phase 5: Peripheral optical focus vignette (center stays completely clear & bright!)
             if (focusPull > 0.01f) {
+                val vigRadius = (size.maxDimension * 0.68f).coerceAtLeast(1f)
                 drawRect(
                     brush = Brush.radialGradient(
                         0.0f to Color.Transparent,
                         0.58f to Color.Transparent,
                         1.0f to Color(0xFF02040A).copy(alpha = 0.62f * focusPull),
                         center = Offset(w * 0.5f, h * 0.48f),
-                        radius = size.maxDimension * 0.68f
+                        radius = vigRadius
                     )
                 )
             }
