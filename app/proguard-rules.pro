@@ -9,7 +9,7 @@
     @androidx.annotation.Keep <init>(...);
 }
 
-# Keep MainActivity & WorkManager / App Startup Entrypoints
+# Keep MainActivity & WorkManager / Room / App Startup Entrypoints
 -keep public class com.example.MainActivity { *; }
 -keep public class com.example.services.SmartReminderWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
@@ -17,9 +17,24 @@
 -keep class * extends androidx.work.CoroutineWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 -keep class * implements androidx.startup.Initializer {
     public <init>();
+    *;
 }
+-keep class androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+    <methods>;
+}
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl$* { *; }
+-keep class androidx.camera.camera2.Camera2Config$DefaultProvider { *; }
 
 # Keep all app models, databases, remote control configs, and services
 -keep class com.example.database.** { *; }

@@ -52,6 +52,20 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `work manager initializer and WorkDatabase_Impl reflective constructor work on startup`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbImplClass = Class.forName("androidx.work.impl.WorkDatabase_Impl")
+        val ctor = dbImplClass.getDeclaredConstructor()
+        assertNotNull(ctor)
+        assertNotNull(ctor.newInstance())
+
+        val workManager = androidx.startup.AppInitializer.getInstance(context)
+            .initializeComponent(androidx.work.WorkManagerInitializer::class.java)
+        assertNotNull(workManager)
+        assertNotNull(androidx.work.WorkManager.getInstance(context))
+    }
+
+    @Test
     fun `auto update dialog renders single Download Update button and no Later button`() {
         val state = AppUpdateManagerState(
             stage = AppUpdateStage.UPDATE_AVAILABLE,
