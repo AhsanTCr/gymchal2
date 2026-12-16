@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.services.GymAuthManager
 import com.example.ui.components.OfflineStatusBanner
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManagerState
@@ -218,6 +220,10 @@ fun DeveloperStudioScreen(
     var showQuickRailOnCompact by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var analyticsState by remember { mutableStateOf(DeveloperStudioAnalytics(isLoading = true)) }
+    var isOwnerEmailVerified by remember(signedInEmail) {
+        mutableStateOf(GymAuthManager.isCurrentUserEmailVerified(context))
+    }
+    var isVerificationActionBusy by remember { mutableStateOf(false) }
 
     val refreshAnalytics: () -> Unit = {
         scope.launch {
@@ -226,7 +232,10 @@ fun DeveloperStudioScreen(
         }
     }
 
-    LaunchedEffect(context) {
+    LaunchedEffect(context, signedInEmail) {
+        if (isCloudPublishAuthorized) {
+            isOwnerEmailVerified = GymAuthManager.refreshCurrentUserToken(context)
+        }
         analyticsState = DeveloperAnalyticsRepository.fetchDeepClubAnalytics(context)
     }
 
@@ -277,12 +286,24 @@ fun DeveloperStudioScreen(
                         showCompactRail = showQuickRailOnCompact,
                         onRequestResetAll = { showResetConfirmDialog = true },
                         onRefreshStatus = {
+                            NetworkConnectivityHelper.requestRecheck()
                             DeveloperControlStore.startFirestoreListener(context)
                             refreshAnalytics()
-                            localActionFeedback = if (NetworkConnectivityHelper.isConnectedToInternet(context)) {
-                                "Connection & analytics refreshed."
-                            } else {
-                                "Offline — Connect to the internet to publish live."
+                            scope.launch {
+                                val verifiedNow = if (isCloudPublishAuthorized) {
+                                    GymAuthManager.refreshCurrentUserToken(context).also {
+                                        isOwnerEmailVerified = it
+                                    }
+                                } else {
+                                    true
+                                }
+                                localActionFeedback = when {
+                                    !NetworkConnectivityHelper.isConnectedToInternet(context) ->
+                                        "Offline — Connect to the internet to publish live."
+                                    isCloudPublishAuthorized && !verifiedNow ->
+                                        "Connected, but $signedInEmail is still unverified in Firebase Auth. Open the verification email link or verify in Console, then tap Refresh."
+                                    else -> "Connection, session & analytics refreshed."
+                                }
                             }
                         },
                         onNavigateBack = onNavigateBack
@@ -291,8 +312,102 @@ fun DeveloperStudioScreen(
                     AnimatedVisibility(visible = !isInternetOnline) {
                         OfflineStatusBanner(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            onRetryCheck = { NetworkConnectivityHelper.requestRecheck() },
                             testTag = "dev_studio_offline_banner"
                         )
+                    }
+
+                    AnimatedVisibility(visible = isCloudPublishAuthorized && !isOwnerEmailVerified) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .testTag("dev_studio_email_verification_banner"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = semantic.warningAmberContainer,
+                            border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.45f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MarkEmailUnread,
+                                        contentDescription = null,
+                                        tint = semantic.warningAmber,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Email verification required for Publish Live",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Text(
+                                    text = "$signedInEmail signed in via Email/Password with email_verified = false. Firestore rules require a verified owner email to publish globally.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            if (isVerificationActionBusy) return@Button
+                                            isVerificationActionBusy = true
+                                            scope.launch {
+                                                val result = GymAuthManager.sendVerificationEmailToCurrentUser(context)
+                                                isOwnerEmailVerified = GymAuthManager.isCurrentUserEmailVerified(context)
+                                                localActionFeedback = result.fold(
+                                                    onSuccess = { it },
+                                                    onFailure = { it.localizedMessage ?: "Failed to send verification email." }
+                                                )
+                                                isVerificationActionBusy = false
+                                            }
+                                        },
+                                        enabled = !isVerificationActionBusy,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("dev_studio_send_verification_button")
+                                    ) {
+                                        Text(
+                                            text = if (isVerificationActionBusy) "Sending..." else "Send Verification Email",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isVerificationActionBusy) return@OutlinedButton
+                                            isVerificationActionBusy = true
+                                            scope.launch {
+                                                val verifiedNow = GymAuthManager.refreshCurrentUserToken(context)
+                                                isOwnerEmailVerified = verifiedNow
+                                                if (verifiedNow) {
+                                                    DeveloperControlStore.startFirestoreListener(context)
+                                                    localActionFeedback = "Email verified! Session refreshed — you can Publish Live now."
+                                                } else {
+                                                    localActionFeedback = "Still unverified. Open the link in your inbox first, then tap Refresh Session."
+                                                }
+                                                isVerificationActionBusy = false
+                                            }
+                                        },
+                                        enabled = !isVerificationActionBusy,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("dev_studio_refresh_session_button")
+                                    ) {
+                                        Text("Refresh Session", maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

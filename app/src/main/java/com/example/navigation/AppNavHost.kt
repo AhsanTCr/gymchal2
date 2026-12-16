@@ -5,8 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -207,142 +207,171 @@ fun ApexPulseAppNavHost(
         }
     }.collectAsStateWithLifecycle(initialValue = ProfileGateState.Loading)
 
-    if (!splashFinished) {
-        val readyToAdvance = if (currentUid == null) {
-            silentAuthSettled
-        } else {
-            gateState !is ProfileGateState.Loading
-        }
-        SplashScreen(
-            isReadyToAdvance = readyToAdvance,
-            onSplashFinished = { splashFinished = true },
-            modifier = modifier
-        )
-        return
-    }
-
-    val authViewModel: AuthViewModel = viewModel(
-        factory = viewModelFactory {
-            initializer { AuthViewModel(repository) }
-        }
-    )
-
-    if (firebaseUser == null) {
-        // Keep remote overlays/tickers/popups isolated during unauthenticated / onboarding flows
-        LaunchedEffect(Unit) {
-            DeveloperControlStore.stopFirestoreListener()
-            SmartReminderScheduler.cancelAll(appContext)
-        }
-        // Unauthenticated Root: strictly no authenticated ViewModels or Firestore listeners exist here
-        val authNavController = rememberNavController()
-        NavHost(
-            navController = authNavController,
-            startDestination = AppRoutes.ROUTE_LOGIN,
-            modifier = modifier.fillMaxSize(),
-            enterTransition = { fadeIn(animationSpec = tween(220)) },
-            exitTransition = { fadeOut(animationSpec = tween(180)) }
-        ) {
-            composable(AppRoutes.ROUTE_LOGIN) {
-                LoginScreen(
-                    viewModel = authViewModel,
-                    onNavigateToRegister = {
-                        authNavController.navigate(AppRoutes.ROUTE_REGISTER)
-                    }
-                )
+    AnimatedContent(
+        targetState = splashFinished,
+        transitionSpec = { AppMotionSpecs.rootStageTransform(forward = targetState) },
+        label = "splash_root_stage",
+        modifier = modifier.fillMaxSize()
+    ) { isSplashDone ->
+        if (!isSplashDone) {
+            val readyToAdvance = if (currentUid == null) {
+                silentAuthSettled
+            } else {
+                gateState !is ProfileGateState.Loading
             }
-            composable(AppRoutes.ROUTE_REGISTER) {
-                RegisterScreen(
-                    viewModel = authViewModel,
-                    isAuthenticatedOnboarding = false,
-                    onRegistrationSuccess = { /* Root auth state + profile gate handle transition */ },
-                    onNavigateBack = { authNavController.popBackStack() }
-                )
-            }
-        }
-        val unauthenticatedUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
-        if (unauthenticatedUpdateState.shouldShowAutoUpdateDialog) {
-            AutoUpdateDialog(
-                state = unauthenticatedUpdateState,
-                onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() }
+            SplashScreen(
+                isReadyToAdvance = readyToAdvance,
+                onSplashFinished = { splashFinished = true },
+                modifier = Modifier.fillMaxSize()
             )
+            return@AnimatedContent
         }
-        return
-    }
 
-    val activeUser = firebaseUser!!
-    val uid = activeUser.uid
-
-    // Key the entire authenticated tree by uid so switching Google accounts resets all scoped ViewModels
-    key(uid) {
-        when (val currentGate = gateState) {
-            ProfileGateState.Loading -> {
-                ClearLoadingScreen(
-                    statusLabel = "Signing in",
-                    modifier = modifier
-                )
+        val authViewModel: AuthViewModel = viewModel(
+            factory = viewModelFactory {
+                initializer { AuthViewModel(repository) }
             }
+        )
 
-            is ProfileGateState.Error -> {
-                Box(
-                    modifier = modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
+        AnimatedContent(
+            targetState = firebaseUser?.uid,
+            transitionSpec = { AppMotionSpecs.rootStageTransform(forward = targetState != null) },
+            label = "auth_root_stage",
+            modifier = Modifier.fillMaxSize()
+        ) { activeUid ->
+            if (activeUid == null) {
+                // Keep remote overlays/tickers/popups isolated during unauthenticated / onboarding flows
+                LaunchedEffect(Unit) {
+                    DeveloperControlStore.stopFirestoreListener()
+                    SmartReminderScheduler.cancelAll(appContext)
+                }
+                // Unauthenticated Root: strictly no authenticated ViewModels or Firestore listeners exist here
+                val authNavController = rememberNavController()
+                NavHost(
+                    navController = authNavController,
+                    startDestination = AppRoutes.ROUTE_LOGIN,
+                    modifier = Modifier.fillMaxSize(),
+                    enterTransition = { AppMotionSpecs.pushEnter() },
+                    exitTransition = { AppMotionSpecs.pushExit() },
+                    popEnterTransition = { AppMotionSpecs.popEnter() },
+                    popExitTransition = { AppMotionSpecs.popExit() }
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Account Sync Issue",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onBackground
+                    composable(AppRoutes.ROUTE_LOGIN) {
+                        LoginScreen(
+                            viewModel = authViewModel,
+                            onNavigateToRegister = {
+                                authNavController.navigate(AppRoutes.ROUTE_REGISTER)
+                            }
                         )
-                        Text(
-                            text = currentGate.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    composable(AppRoutes.ROUTE_REGISTER) {
+                        RegisterScreen(
+                            viewModel = authViewModel,
+                            isAuthenticatedOnboarding = false,
+                            onRegistrationSuccess = { /* Root auth state + profile gate handle transition */ },
+                            onNavigateBack = { authNavController.popBackStack() }
                         )
-                        Button(onClick = { retryNonce++ }) {
-                            Text("Retry Connection")
-                        }
-                        OutlinedButton(onClick = { authViewModel.signOut(context) }) {
-                            Text("Sign Out")
-                        }
                     }
                 }
-            }
+                val unauthenticatedUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+                if (unauthenticatedUpdateState.shouldShowAutoUpdateDialog) {
+                    AutoUpdateDialog(
+                        state = unauthenticatedUpdateState,
+                        onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() }
+                    )
+                }
+            } else {
+                val activeUser = firebaseUser ?: safeFirebaseAuth(appContext)?.currentUser
+                val userEmail = activeUser?.email.orEmpty()
+                val userDisplayName = activeUser?.displayName.orEmpty()
 
-            is ProfileGateState.Resolved -> {
-                val profileDoc = currentGate.profile
-                if (profileDoc == null) {
-                    LaunchedEffect(uid) {
-                        authViewModel.prefillRegistrationFromUser(
-                            displayName = activeUser.displayName.orEmpty(),
-                            email = activeUser.email.orEmpty()
-                        )
+                // Key the entire authenticated tree by uid so switching Google accounts resets all scoped ViewModels
+                key(activeUid) {
+                    val stageKey = when (val currentGate = gateState) {
+                        ProfileGateState.Loading -> "loading"
+                        is ProfileGateState.Error -> "error"
+                        is ProfileGateState.Resolved -> if (currentGate.profile == null) "register" else "home"
                     }
-                    RegisterScreen(
-                        viewModel = authViewModel,
-                        isAuthenticatedOnboarding = true,
-                        onRegistrationSuccess = { /* Snapshot listener advances automatically */ },
-                        onNavigateBack = { authViewModel.signOut(context) },
-                        modifier = modifier
-                    )
-                } else {
-                    AuthenticatedMemberNavShell(
-                        uid = uid,
-                        userEmail = activeUser.email.orEmpty(),
-                        // [ARCHIVED: Admin Portal] isBackendAdminAuthorized = resolvedAdmin
-                        repository = repository,
-                        authViewModel = authViewModel,
-                        currentThemeMode = currentThemeMode,
-                        onChangeThemeMode = onChangeThemeMode,
-                        pendingChatDeepLink = pendingChatDeepLink,
-                        onConsumeChatDeepLink = onConsumeChatDeepLink,
-                        modifier = modifier
-                    )
+                    AnimatedContent(
+                        targetState = stageKey,
+                        transitionSpec = { AppMotionSpecs.rootStageTransform(forward = true) },
+                        label = "profile_gate_stage",
+                        modifier = Modifier.fillMaxSize()
+                    ) { stage ->
+                        when (stage) {
+                            "loading" -> {
+                                ClearLoadingScreen(
+                                    statusLabel = "Signing in",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
+                            "error" -> {
+                                val errMsg = (gateState as? ProfileGateState.Error)?.message
+                                    ?: "Unable to verify your member profile."
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.background)
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = "Account Sync Issue",
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                        Text(
+                                            text = errMsg,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Button(onClick = { retryNonce++ }) {
+                                            Text("Retry Connection")
+                                        }
+                                        OutlinedButton(onClick = { authViewModel.signOut(context) }) {
+                                            Text("Sign Out")
+                                        }
+                                    }
+                                }
+                            }
+
+                            "register" -> {
+                                LaunchedEffect(activeUid) {
+                                    authViewModel.prefillRegistrationFromUser(
+                                        displayName = userDisplayName,
+                                        email = userEmail
+                                    )
+                                }
+                                RegisterScreen(
+                                    viewModel = authViewModel,
+                                    isAuthenticatedOnboarding = true,
+                                    onRegistrationSuccess = { /* Snapshot listener advances automatically */ },
+                                    onNavigateBack = { authViewModel.signOut(context) },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
+                            else -> {
+                                AuthenticatedMemberNavShell(
+                                    uid = activeUid,
+                                    userEmail = userEmail,
+                                    // [ARCHIVED: Admin Portal] isBackendAdminAuthorized = resolvedAdmin
+                                    repository = repository,
+                                    authViewModel = authViewModel,
+                                    currentThemeMode = currentThemeMode,
+                                    onChangeThemeMode = onChangeThemeMode,
+                                    pendingChatDeepLink = pendingChatDeepLink,
+                                    onConsumeChatDeepLink = onConsumeChatDeepLink,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -465,9 +494,13 @@ private fun AuthenticatedMemberNavShell(
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     chatViewModel.setForegroundActive(true)
+                    NetworkConnectivityHelper.requestRecheck()
                     tryConsumePaymentProof()
                 }
-                Lifecycle.Event.ON_RESUME -> chatViewModel.setForegroundActive(true)
+                Lifecycle.Event.ON_RESUME -> {
+                    chatViewModel.setForegroundActive(true)
+                    NetworkConnectivityHelper.requestRecheck()
+                }
                 Lifecycle.Event.ON_STOP -> {
                     chatViewModel.setForegroundActive(false)
                     PaymentProofFollowUpPrefs.onAppBackgrounded()
@@ -793,6 +826,7 @@ private fun AuthenticatedMemberNavShell(
                     ) {
                         OfflineStatusBanner(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            onRetryCheck = { NetworkConnectivityHelper.requestRecheck() },
                             testTag = "global_offline_status_banner"
                         )
                     }
@@ -823,36 +857,40 @@ private fun AuthenticatedMemberNavShell(
                             val toIdx = tabIndex(targetState.destination.route)
                             if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
                                 val dir = if (toIdx > fromIdx) 1 else -1
-                                slideInHorizontally(
-                                    tween(250, easing = FastOutSlowInEasing)
-                                ) { (it / 5) * dir } + fadeIn(tween(220, easing = FastOutSlowInEasing))
+                                AppMotionSpecs.tabEnter(dir)
                             } else {
-                                scaleIn(
-                                    initialScale = 0.98f,
-                                    animationSpec = tween(230, easing = FastOutSlowInEasing)
-                                ) + fadeIn(animationSpec = tween(220))
+                                AppMotionSpecs.pushEnter()
                             }
                         },
                         exitTransition = {
                             val fromIdx = tabIndex(initialState.destination.route)
                             val toIdx = tabIndex(targetState.destination.route)
                             if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
-                                val dir = if (toIdx > fromIdx) -1 else 1
-                                slideOutHorizontally(
-                                    tween(210, easing = FastOutSlowInEasing)
-                                ) { (it / 5) * dir } + fadeOut(tween(180))
+                                val dir = if (toIdx > fromIdx) 1 else -1
+                                AppMotionSpecs.tabExit(dir)
                             } else {
-                                fadeOut(animationSpec = tween(180))
+                                AppMotionSpecs.pushExit()
                             }
                         },
                         popEnterTransition = {
-                            scaleIn(
-                                initialScale = 0.985f,
-                                animationSpec = tween(220, easing = FastOutSlowInEasing)
-                            ) + fadeIn(animationSpec = tween(200))
+                            val fromIdx = tabIndex(initialState.destination.route)
+                            val toIdx = tabIndex(targetState.destination.route)
+                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                val dir = if (toIdx > fromIdx) 1 else -1
+                                AppMotionSpecs.tabEnter(dir)
+                            } else {
+                                AppMotionSpecs.popEnter()
+                            }
                         },
                         popExitTransition = {
-                            fadeOut(animationSpec = tween(180))
+                            val fromIdx = tabIndex(initialState.destination.route)
+                            val toIdx = tabIndex(targetState.destination.route)
+                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                val dir = if (toIdx > fromIdx) 1 else -1
+                                AppMotionSpecs.tabExit(dir)
+                            } else {
+                                AppMotionSpecs.popExit()
+                            }
                         }
                     ) {
                 composable(AppRoutes.ROUTE_MEMBER_HOME) {
@@ -888,46 +926,7 @@ private fun AuthenticatedMemberNavShell(
                     }
                 }
 
-                composable(
-                    route = AppRoutes.ROUTE_MEMBER_CHAT,
-                    exitTransition = {
-                        val targetRoute = targetState.destination.route
-                        if (targetRoute == AppRoutes.ROUTE_CLUB_LOUNGE_ROOM ||
-                            targetRoute == AppRoutes.ROUTE_DIRECT_CHAT_ROOM
-                        ) {
-                            slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -(it / 5) } +
-                                scaleOut(
-                                    targetScale = 0.96f,
-                                    animationSpec = tween(280, easing = FastOutSlowInEasing)
-                                ) +
-                                fadeOut(tween(220))
-                        } else {
-                            val fromIdx = tabIndex(initialState.destination.route)
-                            val toIdx = tabIndex(targetRoute)
-                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
-                                val dir = if (toIdx > fromIdx) -1 else 1
-                                slideOutHorizontally(tween(190)) { (it / 6) * dir } + fadeOut(tween(160))
-                            } else {
-                                fadeOut(animationSpec = tween(170))
-                            }
-                        }
-                    },
-                    popEnterTransition = {
-                        val fromRoute = initialState.destination.route
-                        if (fromRoute == AppRoutes.ROUTE_CLUB_LOUNGE_ROOM ||
-                            fromRoute == AppRoutes.ROUTE_DIRECT_CHAT_ROOM
-                        ) {
-                            slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { -(it / 5) } +
-                                scaleIn(
-                                    initialScale = 0.96f,
-                                    animationSpec = tween(280, easing = FastOutSlowInEasing)
-                                ) +
-                                fadeIn(tween(240))
-                        } else {
-                            fadeIn(animationSpec = tween(200))
-                        }
-                    }
-                    ) {
+                composable(route = AppRoutes.ROUTE_MEMBER_CHAT) {
                         ChatsHubScreen(
                             viewModel = chatViewModel,
                             onOpenClubLounge = {
@@ -957,25 +956,7 @@ private fun AuthenticatedMemberNavShell(
                         )
                 }
 
-                composable(
-                    route = AppRoutes.ROUTE_CLUB_LOUNGE_ROOM,
-                    enterTransition = {
-                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
-                            scaleIn(
-                                initialScale = 0.96f,
-                                animationSpec = tween(280, easing = FastOutSlowInEasing)
-                            ) +
-                            fadeIn(tween(220))
-                    },
-                    popExitTransition = {
-                        slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
-                            scaleOut(
-                                targetScale = 0.96f,
-                                animationSpec = tween(280, easing = FastOutSlowInEasing)
-                            ) +
-                            fadeOut(tween(200))
-                    }
-                ) {
+                composable(route = AppRoutes.ROUTE_CLUB_LOUNGE_ROOM) {
                         ChatRoomScreen(
                             viewModel = chatViewModel,
                             isClubLounge = true,
@@ -986,25 +967,7 @@ private fun AuthenticatedMemberNavShell(
                         )
                 }
 
-                composable(
-                    route = AppRoutes.ROUTE_DIRECT_CHAT_ROOM,
-                    enterTransition = {
-                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
-                            scaleIn(
-                                initialScale = 0.96f,
-                                animationSpec = tween(280, easing = FastOutSlowInEasing)
-                            ) +
-                            fadeIn(tween(220))
-                    },
-                    popExitTransition = {
-                        slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
-                            scaleOut(
-                                targetScale = 0.96f,
-                                animationSpec = tween(280, easing = FastOutSlowInEasing)
-                            ) +
-                            fadeOut(tween(200))
-                    }
-                ) {
+                composable(route = AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
                         ChatRoomScreen(
                             viewModel = chatViewModel,
                             isClubLounge = false,
@@ -1015,11 +978,7 @@ private fun AuthenticatedMemberNavShell(
                         )
                 }
 
-                composable(
-                    route = AppRoutes.ROUTE_QR_ATTENDANCE,
-                    enterTransition = { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)) },
-                    popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(170)) }
-                ) {
+                composable(route = AppRoutes.ROUTE_QR_ATTENDANCE) {
                     if (effectiveConfig.featureQrCheckInEnabled) {
                         QrAttendanceScreen(
                             viewModel = qrAttendanceViewModel,
@@ -1077,11 +1036,7 @@ private fun AuthenticatedMemberNavShell(
                 )
             }
 
-            composable(
-                route = AppRoutes.ROUTE_MY_MEMBERSHIP,
-                enterTransition = { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)) },
-                popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(170)) }
-            ) {
+            composable(route = AppRoutes.ROUTE_MY_MEMBERSHIP) {
                 MyMembershipScreen(
                     viewModel = membershipViewModel,
                     onNavigateBack = { navController.popBackStack() },
@@ -1089,22 +1044,14 @@ private fun AuthenticatedMemberNavShell(
                 )
             }
 
-            composable(
-                route = AppRoutes.ROUTE_ANNOUNCEMENTS,
-                enterTransition = { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)) },
-                popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(170)) }
-            ) {
+            composable(route = AppRoutes.ROUTE_ANNOUNCEMENTS) {
                 AnnouncementsScreen(
                     viewModel = announcementsViewModel,
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
 
-            composable(
-                route = AppRoutes.ROUTE_CREATOR_AI,
-                enterTransition = { slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(220)) },
-                popExitTransition = { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)) }
-            ) {
+            composable(route = AppRoutes.ROUTE_CREATOR_AI) {
                 if (effectiveConfig.aiAssistantEnabled || isProMember) {
                     CreatorAiAssistantScreen(
                         viewModel = creatorAiViewModel,
@@ -1129,8 +1076,8 @@ private fun AuthenticatedMemberNavShell(
 
             composable(
                 route = AppRoutes.ROUTE_DEVELOPER_STUDIO,
-                enterTransition = { slideInVertically(tween(260)) { it / 4 } + fadeIn(tween(220)) },
-                popExitTransition = { slideOutVertically(tween(220)) { it / 4 } + fadeOut(tween(180)) }
+                enterTransition = { AppMotionSpecs.modalSheetEnter() },
+                popExitTransition = { AppMotionSpecs.modalSheetExit() }
             ) {
                 DisposableEffect(Unit) {
                     onDispose {

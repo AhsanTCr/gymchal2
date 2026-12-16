@@ -1327,6 +1327,62 @@ class GymArchitectureTest {
             )
         )
     }
+
+    @Test
+    fun `network capability evaluator distinguishes validated unvalidated usable captive portal and disconnected`() {
+        assertEquals(
+            com.example.utils.NetworkAssessment.VALIDATED_ONLINE,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(
+                com.example.utils.CapabilitySnapshot(
+                    hasInternet = true,
+                    isValidated = true,
+                    isNotSuspended = true,
+                    isCaptivePortal = false,
+                    hasUsableTransport = true
+                )
+            )
+        )
+        assertEquals(
+            com.example.utils.NetworkAssessment.UNVALIDATED_USABLE,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(
+                com.example.utils.CapabilitySnapshot(
+                    hasInternet = true,
+                    isValidated = false,
+                    isNotSuspended = true,
+                    isCaptivePortal = false,
+                    hasUsableTransport = true
+                )
+            )
+        )
+        assertEquals(
+            com.example.utils.NetworkAssessment.DISCONNECTED,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(
+                com.example.utils.CapabilitySnapshot(
+                    hasInternet = true,
+                    isValidated = false,
+                    isNotSuspended = true,
+                    isCaptivePortal = true,
+                    hasUsableTransport = true
+                )
+            )
+        )
+        assertEquals(
+            com.example.utils.NetworkAssessment.DISCONNECTED,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(
+                com.example.utils.CapabilitySnapshot(
+                    hasInternet = true,
+                    isValidated = true,
+                    isNotSuspended = false,
+                    isCaptivePortal = false,
+                    hasUsableTransport = true
+                )
+            )
+        )
+        assertEquals(
+            com.example.utils.NetworkAssessment.DISCONNECTED,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(null)
+        )
+    }
 }
 
 

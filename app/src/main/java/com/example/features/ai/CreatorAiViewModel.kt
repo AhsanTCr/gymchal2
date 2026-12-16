@@ -69,7 +69,6 @@ class CreatorAiViewModel(
                         usage = usage,
                         quickInfo = quick,
                         starterPrompts = buildStarterPrompts(config),
-                        isOffline = !NetworkConnectivityHelper.isConnectedToInternet(appContext),
                         isProActive = isProOrDev
                     )
                 }
@@ -113,6 +112,10 @@ class CreatorAiViewModel(
         )
     }
 
+    fun recheckConnectivity() {
+        NetworkConnectivityHelper.requestRecheck()
+    }
+
     fun selectProvider(provider: AiProvider) {
         val studioState = DeveloperControlStore.state.value
         val config = studioState.effectiveConfig
@@ -127,8 +130,27 @@ class CreatorAiViewModel(
         _uiState.update { it.copy(selectedProvider = provider, quotaNotice = null) }
     }
 
+    fun stopGeneration() {
+        activeJob?.cancel()
+        activeJob = null
+        _uiState.update { state ->
+            val settledMessages = state.messages.mapNotNull { msg ->
+                when {
+                    !msg.isStreaming -> msg
+                    msg.text.isBlank() -> null
+                    else -> msg.copy(isStreaming = false)
+                }
+            }
+            state.copy(
+                messages = settledMessages,
+                isGenerating = false
+            )
+        }
+    }
+
     fun clearConversation() {
         activeJob?.cancel()
+        activeJob = null
         _uiState.update {
             it.copy(
                 messages = emptyList(),
@@ -208,17 +230,6 @@ class CreatorAiViewModel(
         val config: RemoteControlConfig = studioState.effectiveConfig
         val isDevUnlimited = studioState.isProActiveForUser(uid)
 
-        val isOnline = NetworkConnectivityHelper.isConnectedToInternet(appContext)
-        if (!isOnline) {
-            _uiState.update {
-                it.copy(
-                    isOffline = true,
-                    quotaNotice = "Offline — Connect to the internet to ask live AI."
-                )
-            }
-            return
-        }
-
         when (
             val check = quotaPrefs.checkCanSend(
                 dailyLimit = config.dailyAiMessageLimit,
@@ -235,12 +246,6 @@ class CreatorAiViewModel(
             }
             AiQuotaCheckResult.Allowed -> Unit
         }
-
-        quotaPrefs.recordSend(isUnlimitedDevMode = isDevUnlimited)
-        val refreshedUsage = quotaPrefs.getUsageSnapshot(
-            dailyLimit = config.dailyAiMessageLimit,
-            isUnlimitedDevMode = isDevUnlimited
-        )
 
         val priorHistory = _uiState.value.messages
             .filter { !it.isStreaming && it.id.startsWith("welcome_greeting").not() }
@@ -266,14 +271,35 @@ class CreatorAiViewModel(
             state.copy(
                 messages = nextList,
                 isGenerating = true,
-                isOffline = false,
                 failoverError = null,
-                quotaNotice = null,
-                usage = refreshedUsage
+                quotaNotice = null
             )
         }
 
         activeJob = viewModelScope.launch {
+            val isOnline = NetworkConnectivityHelper.verifyOnlineNow(appContext)
+            if (!isOnline) {
+                NetworkConnectivityHelper.requestRecheck()
+                _uiState.update { state ->
+                    state.copy(
+                        messages = state.messages.filterNot {
+                            it.id == streamingId || (userBubble != null && it.id == userBubble.id)
+                        },
+                        isGenerating = false,
+                        isOffline = true,
+                        quotaNotice = "Offline — Connect to the internet to ask live AI."
+                    )
+                }
+                return@launch
+            }
+
+            quotaPrefs.recordSend(isUnlimitedDevMode = isDevUnlimited)
+            val refreshedUsage = quotaPrefs.getUsageSnapshot(
+                dailyLimit = config.dailyAiMessageLimit,
+                isUnlimitedDevMode = isDevUnlimited
+            )
+            _uiState.update { it.copy(isOffline = false, usage = refreshedUsage) }
+
             val systemPrompt = buildCreatorSystemPrompt(config)
             try {
                 when (provider) {

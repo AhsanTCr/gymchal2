@@ -6,12 +6,14 @@ import com.example.config.AppConfig
 import com.example.database.ClubChatMessageDoc
 import com.example.database.DatabaseConfig
 import com.example.database.LeaderboardStatDoc
+import com.example.database.findFirestoreException
 import com.example.database.safeFirebaseAuth
 import com.example.database.safeFirebaseFirestore
 import com.example.database.toFriendlyFirestoreMessage
 import com.example.updater.AppUpdateManager
 import com.example.utils.NetworkConnectivityHelper
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
@@ -179,6 +181,12 @@ object DeveloperControlStore {
         scope.launch {
             _state.update { it.copy(isPublishing = true, publishFeedback = null) }
             try {
+                if (user != null && !user.isEmailVerified) {
+                    runCatching {
+                        user.reload().await()
+                        user.getIdToken(true).await()
+                    }
+                }
                 firestore.document(AppConfig.REMOTE_CONTROL_DOC_PATH)
                     .set(draft.toFirestoreMap(email))
                     .await()
@@ -201,7 +209,11 @@ object DeveloperControlStore {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = e.toFriendlyFirestoreMessage("Failed to publish live configuration.")
+                val msg = toStudioWriteErrorMessage(
+                    appContext,
+                    e,
+                    "Failed to publish live configuration."
+                )
                 _state.update {
                     it.copy(isPublishing = false, publishFeedback = msg)
                 }
@@ -264,9 +276,16 @@ object DeveloperControlStore {
             return
         }
 
+        val user = auth?.currentUser
         scope.launch {
             _state.update { it.copy(isPublishing = true, publishFeedback = null) }
             try {
+                if (user != null && !user.isEmailVerified) {
+                    runCatching {
+                        user.reload().await()
+                        user.getIdToken(true).await()
+                    }
+                }
                 firestore.document(AppConfig.REMOTE_CONTROL_DOC_PATH)
                     .set(cleanDefaults.toFirestoreMap(email))
                     .await()
@@ -289,7 +308,11 @@ object DeveloperControlStore {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = e.toFriendlyFirestoreMessage("Local settings reset, but failed to sync cloud reset.")
+                val msg = toStudioWriteErrorMessage(
+                    appContext,
+                    e,
+                    "Local settings reset, but failed to sync cloud reset."
+                )
                 _state.update { it.copy(isPublishing = false, publishFeedback = msg) }
                 onComplete(false, msg, cleanDefaults)
             }
@@ -352,7 +375,7 @@ object DeveloperControlStore {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onComplete(false, e.toFriendlyFirestoreMessage("Failed to delete Club Lounge message."))
+                onComplete(false, toStudioWriteErrorMessage(appContext, e, "Failed to delete Club Lounge message."))
             }
         }
     }
@@ -400,9 +423,28 @@ object DeveloperControlStore {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onComplete(false, e.toFriendlyFirestoreMessage("Failed to clear Club Lounge history."))
+                onComplete(false, toStudioWriteErrorMessage(appContext, e, "Failed to clear Club Lounge history."))
             }
         }
+    }
+
+    private fun toStudioWriteErrorMessage(
+        context: Context,
+        e: Throwable,
+        fallback: String
+    ): String {
+        val fs = e.findFirestoreException()
+        if (fs?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+            val user = safeFirebaseAuth(context)?.currentUser
+            val email = user?.email.orEmpty()
+            val verified = user?.isEmailVerified == true
+            return if (email.equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true) && !verified) {
+                "Publish blocked: $email is not email-verified in Firebase Auth (email_verified=false). Tap 'Send Verification Email' in Developer Studio, open the link, then tap 'Refresh Session'."
+            } else {
+                "Firestore denied write on ${AppConfig.REMOTE_CONTROL_DOC_PATH}. Verify your Firebase Console Firestore Rules allow isDeveloperStudioOwner() ($email, email_verified=$verified)."
+            }
+        }
+        return e.toFriendlyFirestoreMessage(fallback)
     }
 
     fun triggerTestPopup(popupId: String) {
