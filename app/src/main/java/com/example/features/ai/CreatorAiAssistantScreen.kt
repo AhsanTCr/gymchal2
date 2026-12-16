@@ -21,6 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,13 +44,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -61,7 +62,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -72,8 +72,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -118,6 +116,11 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
+private fun AiProvider.cleanUiTitle(): String = when (this) {
+    AiProvider.GROQ -> "GPT 6.3"
+    AiProvider.OPENROUTER -> "OpenRouter"
+}
+
 @Composable
 fun CreatorAiAssistantScreen(
     viewModel: CreatorAiViewModel,
@@ -138,7 +141,7 @@ fun CreatorAiAssistantScreen(
         }
     }
 
-    val assistantName = remoteConfig.sanitizedAiName()
+    val activeTitle = state.selectedProvider.cleanUiTitle()
     val openRouterSlug = remoteConfig.openRouterModel.substringAfterLast('/')
     val groqSlug = remoteConfig.groqModel.substringAfterLast('/')
     val activeModelSubtitle = if (state.selectedProvider == AiProvider.GROQ) groqSlug else openRouterSlug
@@ -146,6 +149,12 @@ fun CreatorAiAssistantScreen(
     val skyCobalt = MaterialTheme.colorScheme.primary
     val softIndigo = MaterialTheme.colorScheme.tertiary
     val skyCyan = semantic.infoCyan
+
+    val canSwitchModels = remoteConfig.allowMemberAiSwitch || state.isProActive
+    val canPromptLockedSwitch = remoteConfig.proConfig.isTriggerEnabled(
+        ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK
+    )
+    val canShowSwitchAction = canSwitchModels || canPromptLockedSwitch
 
     val canvasTopColor = if (semantic.isDark) {
         MaterialTheme.colorScheme.background
@@ -166,7 +175,7 @@ fun CreatorAiAssistantScreen(
             .imePadding()
             .testTag("creator_ai_screen")
     ) {
-        // Ultra-subtle ambient atmospheric glow behind top center
+        // Subtle ambient top atmospheric glow
         Canvas(modifier = Modifier.fillMaxSize()) {
             val glowAlpha = if (semantic.isDark) 0.09f else 0.06f
             val r = (size.minDimension * 0.65f).coerceAtLeast(1f)
@@ -186,20 +195,11 @@ fun CreatorAiAssistantScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Single-row clean top bar with compact interactive model dropdown pill
+            // Single-row clean editorial top bar (clean GPT 6.3 / OpenRouter title, no club-coach branding)
             SingleRowEditorialAiHeader(
-                assistantName = assistantName,
-                selectedProvider = state.selectedProvider,
-                openRouterSlug = openRouterSlug,
-                groqSlug = groqSlug,
+                activeTitle = activeTitle,
                 isGenerating = state.isGenerating,
                 hasConversation = state.messages.isNotEmpty() || state.failoverError != null,
-                canSwitchModels = remoteConfig.allowMemberAiSwitch || state.isProActive,
-                canPromptLockedSwitch = remoteConfig.proConfig.isTriggerEnabled(
-                    ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK
-                ),
-                skyCobalt = skyCobalt,
-                skyCyan = skyCyan,
                 onBack = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onNavigateBack()
@@ -207,14 +207,9 @@ fun CreatorAiAssistantScreen(
                 onNewChat = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     viewModel.clearConversation()
-                },
-                onSelectProvider = { provider ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.selectProvider(provider)
                 }
             )
 
-            // Offline status banner (tap Recheck re-evaluates connectivity immediately)
             AnimatedVisibility(visible = state.isOffline) {
                 OfflineStatusBanner(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -223,7 +218,6 @@ fun CreatorAiAssistantScreen(
                 )
             }
 
-            // Quota / Rate-limit notice pill
             AnimatedVisibility(visible = !state.quotaNotice.isNullOrBlank()) {
                 val notice = state.quotaNotice.orEmpty()
                 Surface(
@@ -259,7 +253,7 @@ fun CreatorAiAssistantScreen(
                 }
             }
 
-            // Main scrollable viewport + sleek pill message bar hovering at bottom
+            // Main stage + sleek bottom pill bar with integrated model toggle
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -277,12 +271,10 @@ fun CreatorAiAssistantScreen(
                 ) { empty ->
                     if (empty) {
                         AiCompactHeroEmptyWorkspace(
-                            assistantName = assistantName,
                             selectedProvider = state.selectedProvider,
                             activeModelSlug = activeModelSubtitle,
                             welcomeMessage = remoteConfig.aiWelcomeMessage,
                             usage = state.usage,
-                            quickInfo = state.quickInfo,
                             starterPrompts = state.starterPrompts,
                             onSelectStarter = { prompt ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -290,10 +282,6 @@ fun CreatorAiAssistantScreen(
                             }
                         )
                     } else {
-                        val canSwitchModels = remoteConfig.allowMemberAiSwitch || state.isProActive
-                        val canShowSwitchAction = canSwitchModels ||
-                            remoteConfig.proConfig.isTriggerEnabled(ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK)
-
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -302,8 +290,8 @@ fun CreatorAiAssistantScreen(
                             contentPadding = PaddingValues(
                                 start = 18.dp,
                                 end = 18.dp,
-                                top = 10.dp,
-                                bottom = 106.dp
+                                top = 12.dp,
+                                bottom = 146.dp
                             ),
                             verticalArrangement = Arrangement.spacedBy(22.dp)
                         ) {
@@ -358,7 +346,7 @@ fun CreatorAiAssistantScreen(
                     }
                 }
 
-                // Sleek Pill Input Bar hovering over a soft bottom fade scrim
+                // Floating sleek bottom composer pill with embedded OpenRouter / GPT 6.3 toggle
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -366,7 +354,7 @@ fun CreatorAiAssistantScreen(
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.35f to canvasBottomColor.copy(alpha = 0.88f),
+                                0.30f to canvasBottomColor.copy(alpha = 0.90f),
                                 1.0f to canvasBottomColor
                             )
                         )
@@ -377,10 +365,17 @@ fun CreatorAiAssistantScreen(
                     SleekPillMessageBar(
                         inputText = inputText,
                         onInputChange = { inputText = it },
-                        assistantName = assistantName,
+                        selectedProvider = state.selectedProvider,
                         isGenerating = state.isGenerating,
+                        canSwitchModels = canSwitchModels,
+                        canPromptLockedSwitch = canPromptLockedSwitch,
                         skyCobalt = skyCobalt,
                         softIndigo = softIndigo,
+                        skyCyan = skyCyan,
+                        onSelectProvider = { provider ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.selectProvider(provider)
+                        },
                         onSend = {
                             val toSend = inputText
                             if (toSend.isNotBlank() && !state.isGenerating) {
@@ -402,22 +397,13 @@ fun CreatorAiAssistantScreen(
 
 @Composable
 private fun SingleRowEditorialAiHeader(
-    assistantName: String,
-    selectedProvider: AiProvider,
-    openRouterSlug: String,
-    groqSlug: String,
+    activeTitle: String,
     isGenerating: Boolean,
     hasConversation: Boolean,
-    canSwitchModels: Boolean,
-    canPromptLockedSwitch: Boolean,
-    skyCobalt: Color,
-    skyCyan: Color,
     onBack: () -> Unit,
-    onNewChat: () -> Unit,
-    onSelectProvider: (AiProvider) -> Unit
+    onNewChat: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
-    var dropdownExpanded by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -440,143 +426,31 @@ private fun SingleRowEditorialAiHeader(
                 )
             }
 
-            // Compact centered Model Dropdown Pill in single-row header
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center
+            // Centered clean active model title (GPT 6.3 / OpenRouter)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                val activeLabel = if (selectedProvider == AiProvider.OPENROUTER) "OpenRouter" else "Astra 6.3"
-                Surface(
-                    onClick = { if (!isGenerating) dropdownExpanded = true },
-                    enabled = !isGenerating,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                Box(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("ai_model_dropdown_trigger")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isGenerating) semantic.infoCyan else semantic.activeGreen
-                                )
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isGenerating) semantic.infoCyan else semantic.activeGreen
                         )
-                        Text(
-                            text = assistantName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = activeLabel,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = skyCobalt,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        if (!canSwitchModels) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Pro required to switch models",
-                                tint = skyCyan,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Choose AI model",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-
-                DropdownMenu(
-                    expanded = dropdownExpanded,
-                    onDismissRequest = { dropdownExpanded = false },
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    listOf(AiProvider.OPENROUTER, AiProvider.GROQ).forEach { provider ->
-                        val isSelected = selectedProvider == provider
-                        val isLocked = !canSwitchModels && !isSelected
-                        val enabled = canSwitchModels || isSelected || canPromptLockedSwitch
-                        val title = if (provider == AiProvider.OPENROUTER) "OpenRouter" else "Astra 6.3"
-                        val slug = if (provider == AiProvider.OPENROUTER) openRouterSlug else groqSlug
-
-                        DropdownMenuItem(
-                            enabled = enabled,
-                            onClick = {
-                                dropdownExpanded = false
-                                onSelectProvider(provider)
-                            },
-                            modifier = Modifier.testTag("ai_provider_pill_${provider.name.lowercase()}"),
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (provider == AiProvider.OPENROUTER) {
-                                        Icons.Rounded.Hub
-                                    } else {
-                                        Icons.Rounded.Bolt
-                                    },
-                                    contentDescription = null,
-                                    tint = if (isSelected) skyCobalt else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            text = {
-                                Column {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (isSelected) skyCobalt else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = slug,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            },
-                            trailingIcon = {
-                                when {
-                                    isSelected -> Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Active",
-                                        tint = skyCobalt,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    isLocked -> Icon(
-                                        imageVector = Icons.Rounded.Lock,
-                                        contentDescription = "Pro feature",
-                                        tint = skyCyan,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = activeTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             IconButton(
@@ -595,24 +469,23 @@ private fun SingleRowEditorialAiHeader(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     }
 }
 
 @Composable
 private fun AiCompactHeroEmptyWorkspace(
-    assistantName: String,
     selectedProvider: AiProvider,
     activeModelSlug: String,
     welcomeMessage: String,
     usage: AiUsageSnapshot,
-    quickInfo: CreatorQuickInfoSnapshot,
     starterPrompts: List<String>,
     onSelectStarter: (String) -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
+    val cleanTitle = selectedProvider.cleanUiTitle()
 
     val transition = rememberInfiniteTransition(label = "ai_orb_pulse")
     val orbScale by transition.animateFloat(
@@ -628,17 +501,14 @@ private fun AiCompactHeroEmptyWorkspace(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = 86.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 148.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Spacer(modifier = Modifier.weight(1f))
-
-        // Smaller, airy centered hero
+        // Centered ambient orb + GPT 6.3 / OpenRouter title
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 28.dp),
+            modifier = Modifier.widthIn(max = 360.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -669,8 +539,12 @@ private fun AiCompactHeroEmptyWorkspace(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = assistantName,
+                        imageVector = if (selectedProvider == AiProvider.GROQ) {
+                            Icons.Rounded.Bolt
+                        } else {
+                            Icons.Rounded.AutoAwesome
+                        },
+                        contentDescription = cleanTitle,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -678,22 +552,20 @@ private fun AiCompactHeroEmptyWorkspace(
             }
 
             Text(
-                text = "${quickInfo.clubName} Coach",
+                text = cleanTitle,
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.3).sp
+                    letterSpacing = (-0.4).sp
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
 
             Text(
-                text = welcomeMessage.ifBlank {
-                    "Training splits, protein targets, and gym info."
-                },
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    lineHeight = 20.sp
-                ),
+                text = welcomeMessage
+                    .takeIf { it.isNotBlank() && !it.contains("Wali", ignoreCase = true) }
+                    ?: "Workouts, nutrition targets & instant club guidance.",
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -701,38 +573,45 @@ private fun AiCompactHeroEmptyWorkspace(
                 modifier = Modifier.widthIn(max = 320.dp)
             )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             ) {
-                val quotaText = if (usage.isUnlimitedDevMode) {
-                    "${selectedProvider.displayName} • Unlimited Pro"
-                } else {
-                    "${usage.remainingToday}/${usage.dailyLimit} replies left today"
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    val quotaText = if (usage.isUnlimitedDevMode) {
+                        "$cleanTitle • Unlimited Pro"
+                    } else {
+                        "${usage.remainingToday}/${usage.dailyLimit} replies left today"
+                    }
+                    Text(
+                        text = quotaText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (usage.isUnlimitedDevMode) tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    InfoHintButton(
+                        title = cleanTitle,
+                        details = buildString {
+                            append("Active Model: $activeModelSlug\n")
+                            if (usage.isUnlimitedDevMode) {
+                                append("Unlimited Pro quota active.")
+                            } else {
+                                append("${usage.remainingToday} of ${usage.dailyLimit} daily messages remaining.")
+                            }
+                        },
+                        testTag = "ai_quota_info_button"
+                    )
                 }
-                Text(
-                    text = quotaText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (usage.isUnlimitedDevMode) tertiary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                InfoHintButton(
-                    title = selectedProvider.displayName,
-                    details = buildString {
-                        append("Active Model: $activeModelSlug\n")
-                        if (usage.isUnlimitedDevMode) {
-                            append("Unlimited Pro quota active.")
-                        } else {
-                            append("${usage.remainingToday} of ${usage.dailyLimit} daily messages remaining.")
-                        }
-                    },
-                    testTag = "ai_quota_info_button"
-                )
             }
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        // Quick horizontal scrollable prompt chips docked cleanly above the floating bar
+        // Inside Highlights: centered on canvas, each with a left icon anchor + centered highlight label
         if (starterPrompts.isNotEmpty()) {
             val badgeSpecs = listOf(
                 Icons.Rounded.Verified to primary,
@@ -740,16 +619,18 @@ private fun AiCompactHeroEmptyWorkspace(
                 Icons.Rounded.QrCodeScanner to tertiary,
                 Icons.Rounded.Restaurant to semantic.warningAmber
             )
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 380.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                itemsIndexed(starterPrompts) { idx, prompt ->
+                starterPrompts.take(4).forEachIndexed { idx, prompt ->
                     val (icon, tint) = badgeSpecs.getOrElse(idx) {
                         Icons.Rounded.AutoAwesome to primary
                     }
-                    QuickHorizontalPromptChip(
+                    CenteredPromptHighlightPill(
                         prompt = prompt,
                         icon = icon,
                         accentColor = tint,
@@ -762,7 +643,7 @@ private fun AiCompactHeroEmptyWorkspace(
 }
 
 @Composable
-private fun QuickHorizontalPromptChip(
+private fun CenteredPromptHighlightPill(
     prompt: String,
     icon: ImageVector,
     accentColor: Color,
@@ -774,17 +655,19 @@ private fun QuickHorizontalPromptChip(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         modifier = Modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 148.dp, max = 230.dp)
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            // Left icon anchor
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(accentColor.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
@@ -793,20 +676,28 @@ private fun QuickHorizontalPromptChip(
                     imageVector = icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
+
+            // Centered inside highlight text
             Text(
                 text = prompt,
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontWeight = FontWeight.Medium,
-                    lineHeight = 16.sp
+                    lineHeight = 17.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp)
             )
+
+            // Balancing spacer so highlight text stays visually centered
+            Spacer(modifier = Modifier.size(30.dp))
         }
     }
 }
@@ -865,7 +756,8 @@ private fun BorderlessAssistantReplyStream(
     onSwitchAndRetry: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
-    val provider = message.provider ?: AiProvider.OPENROUTER
+    val provider = message.provider ?: AiProvider.GROQ
+    val cleanSenderTitle = provider.cleanUiTitle()
     var justCopied by remember(message.id) { mutableStateOf(false) }
 
     LaunchedEffect(justCopied) {
@@ -875,7 +767,6 @@ private fun BorderlessAssistantReplyStream(
         }
     }
 
-    // Open borderless layout directly on the canvas — no boxed card wrapper
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -884,13 +775,20 @@ private fun BorderlessAssistantReplyStream(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
-                    .background(skyCobalt.copy(alpha = 0.12f)),
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                skyCobalt.copy(alpha = 0.16f),
+                                softIndigo.copy(alpha = 0.16f)
+                            )
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -901,23 +799,14 @@ private fun BorderlessAssistantReplyStream(
                     },
                     contentDescription = null,
                     tint = skyCobalt,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
             Text(
-                text = provider.displayName,
+                text = cleanSenderTitle,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
-            message.modelLabel?.takeIf { it.isNotBlank() }?.let { slug ->
-                Text(
-                    text = "• ${slug.substringAfterLast('/')}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
 
         AnimatedContent(
@@ -929,7 +818,7 @@ private fun BorderlessAssistantReplyStream(
         ) { waitingForFirstToken ->
             if (waitingForFirstToken) {
                 AiMinimalThinkingLine(
-                    providerName = provider.displayName,
+                    providerName = cleanSenderTitle,
                     skyCobalt = skyCobalt,
                     softIndigo = softIndigo
                 )
@@ -941,7 +830,6 @@ private fun BorderlessAssistantReplyStream(
             }
         }
 
-        // Subtle inline icon action row flush beneath the borderless response
         AnimatedVisibility(
             visible = !message.isStreaming && message.text.isNotBlank(),
             enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 4 }
@@ -969,7 +857,7 @@ private fun BorderlessAssistantReplyStream(
                 )
 
                 if (canSwitchModel) {
-                    val altName = if (provider == AiProvider.OPENROUTER) "Astra 6.3" else "OpenRouter"
+                    val altName = provider.opposite().cleanUiTitle()
                     SubtleInlineActionItem(
                         icon = if (isSwitchLockedToPro) Icons.Rounded.Lock else Icons.Rounded.SwapHoriz,
                         label = if (isSwitchLockedToPro) "Try $altName • Pro" else "Try $altName",
@@ -1066,14 +954,19 @@ private fun AiMinimalThinkingLine(
 private fun SleekPillMessageBar(
     inputText: String,
     onInputChange: (String) -> Unit,
-    assistantName: String,
+    selectedProvider: AiProvider,
     isGenerating: Boolean,
+    canSwitchModels: Boolean,
+    canPromptLockedSwitch: Boolean,
     skyCobalt: Color,
     softIndigo: Color,
+    skyCyan: Color,
+    onSelectProvider: (AiProvider) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit
 ) {
     val hasText = inputText.isNotBlank()
+    val cleanTitle = selectedProvider.cleanUiTitle()
     val buttonScale by animateFloatAsState(
         targetValue = if (hasText || isGenerating) 1f else 0.94f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
@@ -1081,109 +974,216 @@ private fun SleekPillMessageBar(
     )
     val borderColor by animateColorAsState(
         targetValue = if (hasText || isGenerating) {
-            skyCobalt.copy(alpha = 0.48f)
+            skyCobalt.copy(alpha = 0.50f)
         } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
         },
         animationSpec = tween(200),
         label = "composer_border"
     )
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
         border = BorderStroke(1.dp, borderColor),
-        shadowElevation = if (hasText) 6.dp else 3.dp,
+        shadowElevation = if (hasText) 8.dp else 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 740.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 38.dp, max = 132.dp)
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (inputText.isEmpty()) {
-                    Text(
-                        text = "Message $assistantName...",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                BasicTextField(
-                    value = inputText,
-                    onValueChange = onInputChange,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 14.5.sp,
-                        lineHeight = 20.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(skyCobalt),
-                    maxLines = 5,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("creator_ai_prompt_input")
-                )
-            }
-
-            Surface(
-                onClick = {
-                    if (isGenerating) onStop() else onSend()
-                },
-                enabled = isGenerating || hasText,
-                shape = CircleShape,
-                color = when {
-                    isGenerating -> MaterialTheme.colorScheme.errorContainer
-                    hasText -> skyCobalt
-                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                modifier = Modifier
-                    .size(48.dp)
-                    .graphicsLayer {
-                        scaleX = buttonScale
-                        scaleY = buttonScale
-                    }
-                    .testTag("creator_ai_send_button")
+            // Top input row: subtle sparkle icon on left + clean text input
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (hasText && !isGenerating) {
-                                Modifier.background(Brush.linearGradient(listOf(skyCobalt, softIndigo)))
-                            } else Modifier
-                        ),
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(skyCobalt.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isGenerating) {
-                        Icon(
-                            imageVector = Icons.Rounded.Stop,
-                            contentDescription = "Stop generating",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = skyCobalt,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 32.dp, max = 120.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (inputText.isEmpty()) {
+                        Text(
+                            text = "Ask $cleanTitle anything...",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "Send AI message",
-                            tint = if (hasText) {
+                    }
+                    BasicTextField(
+                        value = inputText,
+                        onValueChange = onInputChange,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 14.5.sp,
+                            lineHeight = 20.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(skyCobalt),
+                        maxLines = 5,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("creator_ai_prompt_input")
+                    )
+                }
+            }
+
+            // Bottom utility bar inside the pill: segmented model toggle on left + Send/Stop button on right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("ai_model_dropdown_trigger")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        listOf(AiProvider.GROQ, AiProvider.OPENROUTER).forEach { provider ->
+                            val isSelected = selectedProvider == provider
+                            val isLocked = !canSwitchModels && !isSelected
+                            val enabled = !isGenerating && (canSwitchModels || isSelected || canPromptLockedSwitch)
+                            val pillColor by animateColorAsState(
+                                targetValue = if (isSelected) skyCobalt else Color.Transparent,
+                                animationSpec = tween(180),
+                                label = "toggle_pill_bg_${provider.name}"
+                            )
+                            val labelColor = if (isSelected) {
                                 MaterialTheme.colorScheme.onPrimary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
+                            }
+
+                            Surface(
+                                onClick = { if (enabled) onSelectProvider(provider) },
+                                enabled = enabled,
+                                shape = CircleShape,
+                                color = pillColor,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ai_provider_pill_${provider.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (provider == AiProvider.GROQ) {
+                                            Icons.Rounded.Bolt
+                                        } else {
+                                            Icons.Rounded.Hub
+                                        },
+                                        contentDescription = null,
+                                        tint = labelColor,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = provider.cleanUiTitle(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = labelColor,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    if (isLocked) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = "Pro feature",
+                                            tint = skyCyan,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    onClick = {
+                        if (isGenerating) onStop() else onSend()
+                    },
+                    enabled = isGenerating || hasText,
+                    shape = CircleShape,
+                    color = when {
+                        isGenerating -> MaterialTheme.colorScheme.errorContainer
+                        hasText -> skyCobalt
+                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(44.dp)
+                        .graphicsLayer {
+                            scaleX = buttonScale
+                            scaleY = buttonScale
+                        }
+                        .testTag("creator_ai_send_button")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (hasText && !isGenerating) {
+                                    Modifier.background(Brush.linearGradient(listOf(skyCobalt, softIndigo)))
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isGenerating) {
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = "Stop generating",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = "Send AI message",
+                                tint = if (hasText) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1281,6 +1281,9 @@ private fun AiFailoverRecoveryCard(
     onRetrySame: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val failedName = error.failedProvider.cleanUiTitle()
+    val altName = error.alternateProvider.cleanUiTitle()
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = semantic.alertCoralContainer.copy(alpha = 0.88f),
@@ -1294,7 +1297,7 @@ private fun AiFailoverRecoveryCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "${error.failedProvider.displayName} unavailable",
+                text = "$failedName unavailable",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = semantic.alertCoral
             )
@@ -1327,9 +1330,9 @@ private fun AiFailoverRecoveryCard(
                         Spacer(Modifier.size(6.dp))
                         Text(
                             if (isSwitchLockedToPro) {
-                                "Switch to ${error.alternateProvider.displayName} • Pro"
+                                "Switch to $altName • Pro"
                             } else {
-                                "Switch to ${error.alternateProvider.displayName}"
+                                "Switch to $altName"
                             }
                         )
                     }
@@ -1343,7 +1346,7 @@ private fun AiFailoverRecoveryCard(
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Retry ${error.failedProvider.displayName}")
+                    Text("Retry $failedName")
                 }
             }
         }
