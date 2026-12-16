@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
@@ -181,6 +182,7 @@ private enum class StudioSectionTab(
     ANALYTICS("Stats", "Live Analytics", Icons.Rounded.Analytics),
     OVERLAYS("Overlays", "Overlays & Ticker", Icons.Rounded.Layers),
     SCREEN_STUDIO("Screens", "Screen & Banner Studio", Icons.Rounded.AutoAwesome),
+    WHATS_NEW("What's New", "What's New Spotlight", Icons.Rounded.NewReleases),
     POPUPS("Popups", "Popups & Timers", Icons.Rounded.Campaign),
     PRO("Pro", "Pro & Perks", Icons.Rounded.WorkspacePremium),
     CHAT_MOD("Chat Mod", "Chat Moderation", Icons.Rounded.Forum),
@@ -452,11 +454,24 @@ fun DeveloperStudioScreen(
                                     draft = draft,
                                     onUpdateDraft = { draft = it }
                                 )
+                                StudioSectionTab.WHATS_NEW -> StudioFeatureIntroPane(
+                                    context = context,
+                                    draft = draft,
+                                    isCloudPublishAuthorized = isCloudPublishAuthorized,
+                                    onUpdateDraft = { draft = it },
+                                    onPublishImmediate = { updated ->
+                                        DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
+                                            localActionFeedback = msg
+                                        }
+                                    },
+                                    onFeedback = { localActionFeedback = it }
+                                )
                                 StudioSectionTab.POPUPS -> StudioPopupsPane(
                                     context = context,
                                     draft = draft,
                                     onUpdateDraft = { draft = it },
-                                    onDismissStudio = onNavigateBack
+                                    onOpenProStudio = { activeTab = StudioSectionTab.PRO },
+                                    onOpenWhatsNewStudio = { activeTab = StudioSectionTab.WHATS_NEW }
                                 )
                                 StudioSectionTab.PRO -> StudioProWorkspacePane(
                                     draft = draft,

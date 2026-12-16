@@ -1,0 +1,474 @@
+Here are the exact configurations and implementation details inspected from this repository so you can replicate both behaviors in another Android app.
+1. Release Signing & App Updates (Why Updates Never Conflict)
+A. app/build.gradle.kts (defaultConfig, signingConfigs, buildTypes)
+Kotlin
+defaultConfig {
+    applicationId = "com.ahsan.tcr.sheildlenz"
+    minSdk = 24
+    targetSdk = 36
+    versionCode = 39
+    versionName = "29.57"
+
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  // Do not remove or modify these signingConfigs. They are necessary for building, installing,
+  // and updating Android apps in AI Studio.
+  signingConfigs {
+    create("release") {
+      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      storeFile = file(keystorePath)
+      storePassword = System.getenv("STORE_PASSWORD")
+      keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: System.getenv("SIGNING_KEY_ALIAS") ?: "upload"
+      keyPassword = System.getenv("KEY_PASSWORD")
+    }
+    create("debugConfig") {
+      storeFile = file("${rootDir}/debug.keystore")
+      storePassword = "android"
+      keyAlias = "androiddebugkey"
+      keyPassword = "android"
+    }
+  }
+
+  buildTypes {
+    release {
+      isCrunchPngs = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
+      // AI Studio.
+      signingConfig = signingConfigs.getByName("release")
+    }
+    debug {
+      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
+      // AI Studio.
+      signingConfig = signingConfigs.getByName("debugConfig")
+    }
+  }
+(Note: app/build.gradle.kts also sets googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }.)
+B. .github/workflows/auto_release.yml (Google Services, Keystore Prep, Release Build)
+The workflow file in this project is .github/workflows/auto_release.yml (not build.yml). Here are its exact google-services.json, signing keystore, and build steps:
+Yaml
+- name: Restore Google Services Config
+        env:
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_BASE64_SECRET: ${{ secrets.GOOGLE_SERVICES_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
+            echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON secret..."
+            echo "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json
+          elif [ -n "$GOOGLE_SERVICES_BASE64_SECRET" ]; then
+            echo "Restoring app/google-services.json from GOOGLE_SERVICES_BASE64 secret..."
+            echo "$GOOGLE_SERVICES_BASE64_SECRET" | tr -d '[:space:]' | base64 -d > app/google-services.json
+          elif [ -f "app/google-services.json" ]; then
+            echo "app/google-services.json already present in repository."
+          else
+            echo "WARNING: app/google-services.json not found in repository or secrets!"
+          fi
+          if [ -f "app/google-services.json" ]; then
+            echo "Verified app/google-services.json is ready (size: $(wc -c < app/google-services.json) bytes)."
+          fi
+
+      - name: Bump Version & Prepare Signing Keystore
+        run: |
+          CURRENT_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
+          NEW_CODE=$((CURRENT_CODE + 1))
+
+          CURRENT_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          MAJOR_PART=$(echo "$CURRENT_NAME" | cut -d. -f1)
+          MINOR_RAW=$(echo "$CURRENT_NAME" | cut -d. -f2)
+
+          if [ "$MINOR_RAW" = "$CURRENT_NAME" ] || [ -z "$MINOR_RAW" ]; then
+            MINOR_PART=0
+          elif [ "${#MINOR_RAW}" -eq 1 ]; then
+            MINOR_PART=$((10#$MINOR_RAW * 10))
+          else
+            MINOR_PART=$((10#${MINOR_RAW:0:2}))
+          fi
+
+          TOTAL_HUNDREDTHS=$((10#$MAJOR_PART * 100 + MINOR_PART))
+          INCREMENT=$(shuf -i 55-85 -n 1)
+          NEW_TOTAL=$((TOTAL_HUNDREDTHS + INCREMENT))
+
+          NEW_MAJOR=$((NEW_TOTAL / 100))
+          NEW_MINOR=$((NEW_TOTAL % 100))
+          NEW_NAME=$(printf "%d.%02d" "$NEW_MAJOR" "$NEW_MINOR")
+
+          echo "Bumping version (+0.${INCREMENT}): v$CURRENT_NAME ($CURRENT_CODE) -> v$NEW_NAME ($NEW_CODE)"
+
+          sed -i -E "s/(versionCode\s*=\s*)$CURRENT_CODE/\1$NEW_CODE/" app/build.gradle.kts
+          sed -i -E "s/(versionName\s*=\s*\")$CURRENT_NAME(\")/\1$NEW_NAME\2/" app/build.gradle.kts
+
+          echo "NEW_NAME=$NEW_NAME" >> "$GITHUB_ENV"
+          echo "NEW_CODE=$NEW_CODE" >> "$GITHUB_ENV"
+          echo "INCREMENT_LABEL=0.${INCREMENT}" >> "$GITHUB_ENV"
+
+          # Prepare release signing keystore (supports secrets.RELEASE_KEYSTORE_BASE64 or canonical keystore fallback)
+          EXPECTED_SHA256="99:E4:CB:C4:F6:04:31:90:F1:66:D6:C7:8B:71:AD:CE:6F:7E:CB:2F:B3:2F:EB:3E:95:7C:25:20:3A:A9:BE:AF"
+          rm -f app/release.jks /tmp/release.jks /tmp/debug_restored.jks
+
+          if [ -n "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ]; then
+            echo "Decoding RELEASE_KEYSTORE_BASE64 into app/release.jks..."
+            echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > app/release.jks
+            SIGNING_KEYSTORE_PATH="${{ github.workspace }}/app/release.jks"
+            SIGNING_STORE_PASS="${{ secrets.RELEASE_KEYSTORE_PASSWORD }}"
+            SIGNING_KEY_PASS="${{ secrets.RELEASE_KEY_PASSWORD }}"
+
+            DETECTED_ALIAS=$(keytool -list -keystore app/release.jks -storepass "$SIGNING_STORE_PASS" 2>/dev/null | grep -oP 'Alias name:\s*\K.+' | head -n 1 | tr -d '\r' || true)
+            if [ -n "${{ secrets.RELEASE_KEY_ALIAS }}" ]; then
+              SIGNING_KEY_ALIAS="${{ secrets.RELEASE_KEY_ALIAS }}"
+            elif [ -n "$DETECTED_ALIAS" ]; then
+              SIGNING_KEY_ALIAS="$DETECTED_ALIAS"
+              echo "Auto-detected key alias from custom keystore: $SIGNING_KEY_ALIAS"
+            else
+              SIGNING_KEY_ALIAS="upload"
+            fi
+          else
+            if [ -f "my-upload-key.jks" ]; then
+              KEY_SHA=$(keytool -list -v -keystore "my-upload-key.jks" -storepass android -alias upload 2>/dev/null | grep -oP 'SHA256:\s*\K[0-9A-Fa-f:]+' | tr '[:lower:]' '[:upper:]' || true)
+              if [ "$KEY_SHA" = "$EXPECTED_SHA256" ]; then
+                cp my-upload-key.jks app/release.jks
+              fi
+            fi
+
+            if [ ! -f "app/release.jks" ] && [ -f "debug.keystore" ]; then
+              KEY_SHA=$(keytool -list -v -keystore "debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -oP 'SHA256:\s*\K[0-9A-Fa-f:]+' | tr '[:lower:]' '[:upper:]' || true)
+              if [ "$KEY_SHA" = "$EXPECTED_SHA256" ]; then
+                keytool -importkeystore \
+                  -srckeystore debug.keystore -srcstorepass android -srcalias androiddebugkey \
+                  -destkeystore app/release.jks -deststorepass android -destkeypass android \
+                  -destalias upload -deststoretype PKCS12 -noprompt
+              fi
+            fi
+
+            if [ ! -f "app/release.jks" ] && [ -f "debug.keystore.base64" ]; then
+              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > /tmp/debug_restored.jks
+              keytool -importkeystore \
+                -srckeystore /tmp/debug_restored.jks -srcstorepass android -srcalias androiddebugkey \
+                -destkeystore app/release.jks -deststorepass android -destkeypass android \
+                -destalias upload -deststoretype PKCS12 -noprompt
+            fi
+
+            if [ ! -f "app/release.jks" ]; then
+              echo "ERROR: Could not prepare release keystore!"
+              exit 1
+            fi
+
+            ACTUAL_SHA256=$(keytool -list -v -keystore "app/release.jks" -storepass android -alias upload | grep -oP 'SHA256:\s*\K[0-9A-Fa-f:]+' | tr '[:lower:]' '[:upper:]')
+            echo "Verified Release Signing Cert SHA-256: $ACTUAL_SHA256"
+            if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+              echo "ERROR: Keystore SHA-256 mismatch! Expected $EXPECTED_SHA256, got $ACTUAL_SHA256"
+              exit 1
+            fi
+
+            SIGNING_KEYSTORE_PATH="${{ github.workspace }}/app/release.jks"
+            SIGNING_STORE_PASS="android"
+            SIGNING_KEY_ALIAS="upload"
+            SIGNING_KEY_PASS="android"
+          fi
+
+          echo "KEYSTORE_PATH=$SIGNING_KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "RELEASE_KEYSTORE_PATH=$SIGNING_KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        run: |
+          if [ -x "./gradlew" ]; then
+            ./gradlew assembleRelease --build-cache --parallel --no-daemon -x lint -x test
+          else
+            gradle assembleRelease --build-cache --parallel --no-daemon -x lint -x test
+          fi
+
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_APK" ]; then
+            echo "ERROR: Release APK not found at $RELEASE_APK"
+            exit 1
+          fi
+
+          mkdir -p dist
+          APK_FILENAME="Sheildlenz-v${{ env.NEW_NAME }}.apk"
+          cp "$RELEASE_APK" "dist/${APK_FILENAME}"
+
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            CERT_INFO=$("$APKSIGNER" verify --print-certs "dist/${APK_FILENAME}")
+            echo "$CERT_INFO"
+            if [ -z "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ] && ! echo "$CERT_INFO" | grep -qi "99e4cbc4f6043190f166d6c78b71adce6f7ecb2fb32feb3e957c25203aa9beaf"; then
+              echo "ERROR: Built APK certificate does not match canonical signing cert!"
+              exit 1
+            fi
+          fi
+...
+        env:
+          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD || 'android' }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || 'android' }}
+          RELEASE_KEYSTORE_PATH: ${{ env.RELEASE_KEYSTORE_PATH }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD || 'android' }}
+          RELEASE_KEY_ALIAS: ${{ env.SIGNING_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || 'android' }}
+C. Which Keystore Signs Release APKs & Why Updates Never Conflict
+Keystore used:
+If secrets.RELEASE_KEYSTORE_BASE64 is set in GitHub Actions, it uses that secret keystore.
+Otherwise (the default here), it uses the committed my-upload-key.jks (at the repo root, alias upload, password android), falling back to debug.keystore / debug.keystore.base64.
+Why debug and release APKs never conflict:
+Inspecting both keystores in this repo with keytool shows that my-upload-key.jks (upload) and debug.keystore.base64 (androiddebugkey) contain the exact same certificate and key:
+SHA-1: B1:EA:49:EB:6F:13:A4:25:1C:CA:2D:D3:A6:56:5D:25:2B:A3:C9:FD
+SHA-256: 99:E4:CB:C4:F6:04:31:90:F1:66:D6:C7:8B:71:AD:CE:6F:7E:CB:2F:B3:2F:EB:3E:95:7C:25:20:3A:A9:BE:AF
+Why updates install cleanly:
+applicationId (com.ahsan.tcr.sheildlenz) stays constant.
+versionCode is strictly incremented by +1 on every workflow run (CURRENT_CODE + 1) and pushed back to app/build.gradle.kts ([skip ci]).
+Every build (AI Studio debug APK, local debug APK, and GitHub Actions release APK) is signed with the identical certificate (enforced by the workflow's EXPECTED_SHA256 and apksigner checks). Android PackageInstaller therefore treats every new APK as a valid upgrade over the previous install with zero INSTALL_FAILED_UPDATE_INCOMPATIBLE errors.
+(Note: For Play Store distribution you should NOT commit a production .jks in a public repo; store your own upload keystore in RELEASE_KEYSTORE_BASE64 + password secrets instead. Here it works across sideloaded releases + AI Studio debug builds because they share one canonical certificate.)
+2. Google Sign-In Implementation (Why It Works Without Manually Adding SHA-1)
+A. Exact Kotlin Implementation (app/src/main/java/com/example/ui/auth/GoogleSignInManager.kt)
+This app does not use the legacy GoogleSignIn (play-services-auth) API. It uses Jetpack Credential Manager (CredentialManager) with:
+GetSignInWithGoogleOption for explicit interactive sign-in (signInWithGoogle)
+GetGoogleIdOption for silent auto sign-in (attemptAutoSignIn)
+Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null))
+Kotlin
+object GoogleSignInManager {
+    private const val TAG = "Auth"
+
+    const val FIREBASE_APPLICATION_ID = "1:206265135684:android:884d0ff4f5cbc8d2970211"
+    const val FIREBASE_API_KEY = "AIzaSyDvE6h_mQF6-58S88Hx18AnEHz5XP5XGAM"
+    const val FIREBASE_PROJECT_ID = "gen-lang-client-0700550101"
+    const val FIREBASE_GCM_SENDER_ID = "206265135684"
+    const val FIREBASE_STORAGE_BUCKET = "gen-lang-client-0700550101.firebasestorage.app"
+
+    const val DEFAULT_WEB_CLIENT_ID = "206265135684-sh14t7ig3uimgrp5guqttdi18rbdj8hk.apps.googleusercontent.com"
+
+    fun ensureFirebaseInitialized(context: Context): Boolean {
+        val appContext = context.applicationContext
+        if (FirebaseApp.getApps(appContext).isNotEmpty()) return true
+
+        val defaultInitSuccess = runCatching {
+            FirebaseApp.initializeApp(appContext) != null
+        }.getOrDefault(false)
+
+        if (defaultInitSuccess && FirebaseApp.getApps(appContext).isNotEmpty()) {
+            return true
+        }
+
+        return runCatching {
+            val options = FirebaseOptions.Builder()
+                .setApplicationId(FIREBASE_APPLICATION_ID)
+                .setApiKey(FIREBASE_API_KEY)
+                .setProjectId(FIREBASE_PROJECT_ID)
+                .setGcmSenderId(FIREBASE_GCM_SENDER_ID)
+                .setStorageBucket(FIREBASE_STORAGE_BUCKET)
+                .build()
+            FirebaseApp.initializeApp(appContext, options)
+            true
+        }.onFailure {
+            Log.e(TAG, "Fallback programmatic Firebase initialization failed: ${it.message}", it)
+        }.getOrDefault(false)
+    }
+
+    fun resolveWebClientId(context: Context): String {
+        val resId = runCatching {
+            context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        }.getOrDefault(0)
+
+        if (resId != 0) {
+            val resolved = runCatching { context.getString(resId).trim() }.getOrDefault("")
+            if (resolved.isNotBlank()) return resolved
+        }
+
+        val appResId = runCatching {
+            context.applicationContext.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                context.applicationContext.packageName
+            )
+        }.getOrDefault(0)
+
+        if (appResId != 0) {
+            val resolved = runCatching { context.applicationContext.getString(appResId).trim() }.getOrDefault("")
+            if (resolved.isNotBlank()) return resolved
+        }
+
+        return DEFAULT_WEB_CLIENT_ID
+    }
+
+    suspend fun attemptAutoSignIn(
+        context: Context,
+        credentialManager: CredentialManager,
+        onAuthSuccess: () -> Unit = {}
+    ) {
+        if (!ensureFirebaseInitialized(context)) return
+        if (runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)) {
+            onAuthSuccess()
+            return
+        }
+        val clientId = resolveWebClientId(context)
+        if (clientId.isBlank()) return
+
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(true)
+            .setServerClientId(clientId)
+            .setAutoSelectEnabled(true)
+            .build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        try {
+            val activity = context.findActivity() ?: return
+            val response = credentialManager.getCredential(activity, request)
+            val credential = response.credential
+            if (credential is CustomCredential &&
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                Firebase.auth.signInWithCredential(
+                    GoogleAuthProvider.getCredential(idToken, null)
+                ).await()
+                onAuthSuccess()
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.d(TAG, "Silent Google auto sign-in skipped: ${e.message}")
+        }
+    }
+
+    fun signInWithGoogle(
+        context: Context,
+        credentialManager: CredentialManager? = null,
+        scope: CoroutineScope,
+        onAuthSuccess: () -> Unit,
+        onAuthCancelled: () -> Unit,
+        onAuthError: (String) -> Unit
+    ) {
+        val activity = context.findActivity()
+        if (activity == null) {
+            onAuthError("Open Sheildlenz inside the main app window to sign in.")
+            return
+        }
+
+        if (!ensureFirebaseInitialized(activity)) {
+            onAuthError("Firebase could not be initialized on device. Please check network connection and retry.")
+            return
+        }
+
+        val clientId = resolveWebClientId(activity)
+        if (clientId.isBlank()) {
+            onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
+            return
+        }
+
+        val activeCredentialManager = credentialManager ?: CredentialManager.create(activity)
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+
+        scope.launch {
+            try {
+                val result = activeCredentialManager.getCredential(activity, request)
+                val credential = result.credential
+                if (credential is CustomCredential &&
+                    credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                ) {
+                    val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                    val authCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
+                    Firebase.auth.signInWithCredential(authCredential).await()
+                    onAuthSuccess()
+                } else {
+                    onAuthError("Unexpected credential type returned by Google Sign-In.")
+                }
+            } catch (e: GetCredentialCancellationException) {
+                Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+                onAuthCancelled()
+            } catch (e: NoCredentialException) {
+                Log.w(TAG, "No Google credentials available on device: ${e.message}", e)
+                onAuthError("No Google account found on this device. Add a Google account in device Settings and retry.")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Google Sign-In failed", e)
+                onAuthError(e.localizedMessage ?: "Google Sign-In failed.")
+            }
+        }
+    }
+}
+And in MainActivity.kt, credentialManager is created with an Activity context (CredentialManager.create(this)), which is passed into GoogleSignInManager.signInWithGoogle(...), attemptAutoSignIn(...), and signOut(...) (via ClearCredentialStateRequest()).
+R.string.default_web_client_id is auto-generated at build time by the com.google.gms.google-services plugin (app/build/generated/res/processReleaseGoogleServices/values/values.xml) from the client_type: 3 entry in app/google-services.json, with DEFAULT_WEB_CLIENT_ID as a hardcoded fallback if resources weren't generated.
+B. Dependencies (gradle/libs.versions.toml & app/build.gradle.kts)
+gradle/libs.versions.toml:
+Toml
+[versions]
+firebaseBom = "34.17.0"
+googleServices = "4.5.0"
+credentials = "1.5.0"
+googleid = "1.1.1"
+
+[libraries]
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-credentials-play-services = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
+googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
+
+[plugins]
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
+app/build.gradle.kts:
+Kotlin
+plugins {
+  alias(libs.plugins.google.services)
+}
+
+dependencies {
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.auth)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services)
+  implementation(libs.googleid)
+}
+C. app/google-services.json & Why You Never Had to Add a SHA-1 Manually
+In app/google-services.json:
+Yes, it has both client_type: 1 (Android) and client_type: 3 (Web):
+JSON
+"oauth_client": [
+      {
+        "client_id": "206265135684-5362t1hkksemm4dref2o9f7j51abl5ep.apps.googleusercontent.com",
+        "client_type": 1,
+        "android_info": {
+          "package_name": "com.ahsan.tcr.sheildlenz",
+          "certificate_hash": "b1ea49eb6f13a4251cca2dd3a6565d252ba3c9fd"
+        }
+      },
+      {
+        "client_id": "206265135684-d2np058nlg00k0phtupi7c4vr1m9g1te.apps.googleusercontent.com",
+        "client_type": 1,
+        "android_info": {
+          "package_name": "com.ahsan.tcr.sheildlenz",
+          "certificate_hash": "5e8f16062ea3cd2c4a0d547876ba6f3ef8612f3d"
+        }
+      },
+      {
+        "client_id": "206265135684-sh14t7ig3uimgrp5guqttdi18rbdj8hk.apps.googleusercontent.com",
+        "client_type": 3
+      }
+    ],
+SHA-1 match:
+The first client_type: 1 entry has certificate_hash: b1ea49eb6f13a4251cca2dd3a6565d252ba3c9fd.
+Running keytool -list -v on my-upload-key.jks (used for GitHub Actions release APKs) and debug.keystore.base64 gives SHA1: B1:EA:49:EB:6F:13:A4:25:1C:CA:2D:D3:A6:56:5D:25:2B:A3:C9:FD — an exact match.
+(The second client_type: 1 entry 5e8f16062ea3cd2c4a0d547876ba6f3ef8612f3d is the standard stock Android debug keystore SHA-1.)
+Why no manual SHA-1 step was needed:
+When Firebase was provisioned here, the platform registered the project's debug.keystore SHA-1 (b1ea49eb...) in Google Cloud/Firebase automatically and wrote it into google-services.json.
+Because your release APK in GitHub Actions signs with my-upload-key.jks—which holds that same certificate (b1ea49eb...)—the release APK's signature already matches the registered client_type: 1 Android OAuth client in Firebase/GCP.
+Important if replicating with a new keystore: Credential Manager (GetSignInWithGoogleOption / GetGoogleIdOption) requests a Google ID Token for client_type: 3, but Google Play Services still verifies the calling app's package_name + signing SHA-1 against a client_type: 1 OAuth client in the GCP/Firebase project. If your new app generates a different release .jks (or uses Google Play App Signing), you must add that release/Play signing SHA-1 to the Firebase Android app settings (or reuse the same keystore whose SHA-1 is already registered).
+D. AndroidManifest.xml, proguard-rules.pro, and Workflow Notes for Release Builds
+AndroidManifest.xml: Only standard network permissions are needed:
+Xml
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+No special <activity> or <meta-data> tags are required for Credential Manager or Firebase Auth.
+proguard-rules.pro: No custom ProGuard/R8 keep rules are required for androidx.credentials, googleid, or firebase-auth (their AARs bundle consumer ProGuard rules, so isMinifyEnabled = true and isShrinkResources = true work out of the box).
+gradle.properties & .github/workflows/auto_release.yml:
+Ensure app/google-services.json is restored/present before assembleRelease runs so the Google Services Gradle plugin generates R.string.default_web_client_id and Firebase strings into the APK (and googleServices.missing.passthrough=true in gradle.properties prevents CI breakage if it's missing during non-release checks).
+Always launch credentialManager.getCredential(activity, request) with an Activity context (context.findActivity()), not an Application context, so the Credential Manager system bottom sheet can attach to the window.

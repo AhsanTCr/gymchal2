@@ -267,14 +267,38 @@ fun ChatsHubScreen(
                     }
                 }
 
-                // 4. Direct Messages Bar + Conditional List (only + button when empty; threads appear below once added)
-                item(key = "pillar_dm_section") {
-                    DirectMessagesPillarCard(
-                        threads = state.directThreads,
-                        isLoading = state.isLoading,
-                        onNewChatClick = { showMemberPicker = true },
-                        onOpenDirectThread = onOpenDirectThread
+                // 4. Direct Messages Header Bar with clean '+' add button + dynamic thread list below
+                item(key = "pillar_dm_header") {
+                    DirectMessagesHeaderBar(
+                        threadCount = state.directThreads.size,
+                        onNewChatClick = { showMemberPicker = true }
                     )
+                }
+
+                if (state.isLoading && state.directThreads.isEmpty()) {
+                    item(key = "pillar_dm_loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                } else if (state.directThreads.isNotEmpty()) {
+                    items(
+                        items = state.directThreads,
+                        key = { "dm_thread_${it.partnerUid}" }
+                    ) { thread ->
+                        DirectThreadCardItem(
+                            thread = thread,
+                            onClick = { onOpenDirectThread(thread) }
+                        )
+                    }
                 }
             }
         }
@@ -897,233 +921,193 @@ private fun AskAiCompanionBar(
 }
 
 @Composable
-private fun DirectMessagesPillarCard(
-    threads: List<DirectThreadUi>,
-    isLoading: Boolean,
-    onNewChatClick: () -> Unit,
-    onOpenDirectThread: (DirectThreadUi) -> Unit
+private fun DirectMessagesHeaderBar(
+    threadCount: Int,
+    onNewChatClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Direct Messages bar: only the title + compact + button when empty
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.chat_dm_tab),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (threadCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Text(
-                        text = stringResource(R.string.chat_dm_tab),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = "$threadCount",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
-                    if (threads.isNotEmpty()) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Text(
-                                text = "${threads.size}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Clean + button (48dp touch target)
-                Surface(
-                    onClick = onNewChatClick,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(40.dp)
-                        .testTag("chat_new_dm_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.cd_chat_new_dm),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             }
+        }
 
-            if (isLoading && threads.isEmpty()) {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        // Clean + button (48dp touch target)
+        Surface(
+            onClick = onNewChatClick,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .size(40.dp)
+                .testTag("chat_new_dm_button")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.cd_chat_new_dm),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            } else if (threads.isNotEmpty()) {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                )
-                threads.forEachIndexed { index, thread ->
-                    DirectThreadRowItem(
-                        thread = thread,
-                        onClick = { onOpenDirectThread(thread) }
-                    )
-                    if (index < threads.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 74.dp, end = 14.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                        )
-                    }
-                }
             }
         }
     }
 }
 
 @Composable
-private fun DirectThreadRowItem(
+private fun DirectThreadCardItem(
     thread: DirectThreadUi,
     onClick: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("chat_dm_thread_${thread.partnerUid}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
     ) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            MemberAvatar(
-                fullName = thread.partnerName,
-                avatarUri = thread.partnerAvatarData,
-                size = 48.dp
-            )
-            OnlinePulseDot(
-                isOnline = thread.partnerIsOnline,
-                size = 10.dp,
-                borderColor = MaterialTheme.colorScheme.surface
-            )
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = thread.partnerName,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+            Box(contentAlignment = Alignment.BottomEnd) {
+                MemberAvatar(
+                    fullName = thread.partnerName,
+                    avatarUri = thread.partnerAvatarData,
+                    size = 46.dp
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (thread.isMuted) {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsOff,
-                            contentDescription = "Muted",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    if (thread.updatedTimeLabel.isNotBlank()) {
-                        Text(
-                            text = thread.updatedTimeLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                }
+                OnlinePulseDot(
+                    isOnline = thread.partnerIsOnline,
+                    size = 10.dp,
+                    borderColor = MaterialTheme.colorScheme.surface
+                )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (thread.partnerIsTyping) {
-                    TypingDotsIndicator(modifier = Modifier.weight(1f))
-                } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = thread.partnerName,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     Row(
-                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        if (thread.lastMessageFromMe) {
+                        if (thread.isMuted) {
                             Icon(
-                                imageVector = if (thread.lastMessageReadByPartner) Icons.Rounded.DoneAll else Icons.Rounded.Done,
-                                contentDescription = if (thread.lastMessageReadByPartner) "Read" else "Sent",
-                                tint = if (thread.lastMessageReadByPartner) semantic.infoCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                        if (thread.lastMessageIsPhoto) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhotoCamera,
-                                contentDescription = null,
+                                imageVector = Icons.Rounded.NotificationsOff,
+                                contentDescription = "Muted",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
-                        Text(
-                            text = thread.lastMessageText.ifBlank { "Tap to chat" },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (thread.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (thread.updatedTimeLabel.isNotBlank()) {
+                            Text(
+                                text = thread.updatedTimeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
                     }
                 }
 
-                if (thread.unreadCount > 0) {
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary
-                    ) {
-                        Text(
-                            text = thread.unreadCount.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (thread.partnerIsTyping) {
+                        TypingDotsIndicator(modifier = Modifier.weight(1f))
+                    } else {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (thread.lastMessageFromMe) {
+                                Icon(
+                                    imageVector = if (thread.lastMessageReadByPartner) Icons.Rounded.DoneAll else Icons.Rounded.Done,
+                                    contentDescription = if (thread.lastMessageReadByPartner) "Read" else "Sent",
+                                    tint = if (thread.lastMessageReadByPartner) semantic.infoCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            if (thread.lastMessageIsPhoto) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoCamera,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = thread.lastMessageText.ifBlank { "Tap to chat" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (thread.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (thread.unreadCount > 0) {
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Text(
+                                text = thread.unreadCount.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }

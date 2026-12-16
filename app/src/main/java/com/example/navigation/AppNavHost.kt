@@ -48,8 +48,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -120,6 +122,8 @@ import com.example.models.TodayAttendanceState
 import com.example.remote.ConstructionBlurOverlay
 import com.example.remote.DeveloperControlStore
 import com.example.remote.DeveloperStudioScreen
+import com.example.remote.FeatureIntroBottomSheet
+import com.example.remote.FeatureIntroConfig
 import com.example.remote.FullScreenLockOverlay
 import com.example.remote.HiddenPinGateDialog
 import com.example.remote.PaymentFollowUpSource
@@ -145,6 +149,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private sealed class ProfileGateState {
@@ -410,9 +415,12 @@ private fun AuthenticatedMemberNavShell(
         initialValue = NetworkConnectivityHelper.isConnectedToInternet(appContext)
     )
 
+    val navScope = rememberCoroutineScope()
     var showPinGate by remember { mutableStateOf(false) }
     val isInDeveloperStudio = currentRoute == AppRoutes.ROUTE_DEVELOPER_STUDIO
     var pendingPaymentProofSource by remember(uid) { mutableStateOf<PaymentFollowUpSource?>(null) }
+    var activeLiveFeatureIntro by remember(uid) { mutableStateOf<FeatureIntroConfig?>(null) }
+    var introBadgeVersion by remember(uid) { mutableIntStateOf(0) }
     var hasAutoPeekedRankThisLaunch by rememberSaveable { mutableStateOf(false) }
     var hasPromptedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val isBlurredOnCurrentScreen = !isFullLockActive &&
@@ -441,7 +449,9 @@ private fun AuthenticatedMemberNavShell(
     )
 
     val openHiddenDeveloperGate: () -> Unit = {
-        if (DeveloperControlStore.state.value.isPinUnlockedSession) {
+        if (DeveloperControlStore.state.value.isPinUnlockedSession ||
+            DeveloperControlStore.unlockVerifiedOwnerSession(appContext)
+        ) {
             navController.navigate(AppRoutes.ROUTE_DEVELOPER_STUDIO) {
                 launchSingleTop = true
             }
@@ -452,6 +462,11 @@ private fun AuthenticatedMemberNavShell(
 
     LaunchedEffect(uid) {
         DeveloperControlStore.initializeAndSubscribe(appContext)
+        if (DeveloperControlStore.canPublishToGlobalCloud(appContext) &&
+            !GymAuthManager.isCurrentUserEmailVerified(appContext)
+        ) {
+            GymAuthManager.refreshCurrentUserToken(appContext)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !hasPromptedNotificationPermission &&
             ContextCompat.checkSelfPermission(
@@ -500,6 +515,13 @@ private fun AuthenticatedMemberNavShell(
                 Lifecycle.Event.ON_RESUME -> {
                     chatViewModel.setForegroundActive(true)
                     NetworkConnectivityHelper.requestRecheck()
+                    if (DeveloperControlStore.canPublishToGlobalCloud(appContext) &&
+                        !GymAuthManager.isCurrentUserEmailVerified(appContext)
+                    ) {
+                        navScope.launch {
+                            GymAuthManager.refreshCurrentUserToken(appContext)
+                        }
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     chatViewModel.setForegroundActive(false)
@@ -729,6 +751,71 @@ private fun AuthenticatedMemberNavShell(
     fun tabIndex(route: String?): Int =
         memberBottomTabs.indexOfFirst { it.route == route }
 
+    // Evaluate one-time Google-style What's New Spotlight and NEW tab badge
+    val featureIntro = effectiveConfig.featureIntro
+    val introTarget = featureIntro.resolvedTarget()
+    LaunchedEffect(
+        uid,
+        featureIntro,
+        currentRoute,
+        isFullLockActive,
+        isBlurredOnCurrentScreen,
+        appUpdateState.shouldShowAutoUpdateDialog,
+        showPinGate,
+        isInDeveloperStudio,
+        studioState.activeTimedPopupId,
+        studioState.activeProUpgradeRequest,
+        pendingPaymentProofSource
+    ) {
+        if (featureIntro.enabled && featureIntro.showNavBadge && currentRoute != null) {
+            val visitedTarget = currentRoute == introTarget.route ||
+                (introTarget.bottomTabRoute != null && currentRoute == introTarget.bottomTabRoute && introTarget.route == introTarget.bottomTabRoute)
+            if (visitedTarget && !DeveloperControlStore.hasSeenFeatureIntroBadge(appContext, uid, featureIntro.campaignId)) {
+                DeveloperControlStore.markFeatureIntroBadgeSeen(appContext, uid, featureIntro.campaignId)
+                introBadgeVersion += 1
+            }
+        }
+        if (featureIntro.isReadyToShow() &&
+            !isFullLockActive &&
+            !isBlurredOnCurrentScreen &&
+            !appUpdateState.shouldShowAutoUpdateDialog &&
+            !showPinGate &&
+            !isInDeveloperStudio &&
+            studioState.activeTimedPopupId == null &&
+            studioState.activeProUpgradeRequest == null &&
+            pendingPaymentProofSource == null &&
+            activeLiveFeatureIntro == null &&
+            !DeveloperControlStore.hasSeenFeatureIntro(appContext, uid, featureIntro.campaignId)
+        ) {
+            delay(550L)
+            val latest = DeveloperControlStore.state.value
+            val latestIntro = latest.effectiveConfig.featureIntro
+            if (latestIntro.isReadyToShow() &&
+                !latest.effectiveConfig.isFullLockActiveNow() &&
+                latest.activeTimedPopupId == null &&
+                latest.activeProUpgradeRequest == null &&
+                !DeveloperControlStore.hasSeenFeatureIntro(appContext, uid, latestIntro.campaignId)
+            ) {
+                activeLiveFeatureIntro = latestIntro
+            }
+        }
+    }
+
+    val activeNewTabRoute = remember(
+        uid,
+        featureIntro,
+        introBadgeVersion
+    ) {
+        if (featureIntro.enabled &&
+            featureIntro.showNavBadge &&
+            !DeveloperControlStore.hasSeenFeatureIntroBadge(appContext, uid, featureIntro.campaignId)
+        ) {
+            featureIntro.resolvedTarget().bottomTabRoute
+        } else {
+            null
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
@@ -741,7 +828,9 @@ private fun AuthenticatedMemberNavShell(
                 MemberNavigationRail(
                     currentRoute = currentRoute,
                     onNavigate = ::navigateToMemberTab,
-                    chatUnreadCount = if (effectiveConfig.featureChatEnabled) chatUiState.totalUnreadCount else 0
+                    chatUnreadCount = if (effectiveConfig.featureChatEnabled) chatUiState.totalUnreadCount else 0,
+                    newBadgeRoute = activeNewTabRoute,
+                    newBadgeLabel = featureIntro.badgeLabel
                 )
             }
 
@@ -801,7 +890,9 @@ private fun AuthenticatedMemberNavShell(
                         MemberBottomBar(
                             currentRoute = currentRoute,
                             onNavigate = ::navigateToMemberTab,
-                            chatUnreadCount = if (effectiveConfig.featureChatEnabled) chatUiState.totalUnreadCount else 0
+                            chatUnreadCount = if (effectiveConfig.featureChatEnabled) chatUiState.totalUnreadCount else 0,
+                            newBadgeRoute = activeNewTabRoute,
+                            newBadgeLabel = featureIntro.badgeLabel
                         )
                     }
                 }
@@ -1163,17 +1254,21 @@ private fun AuthenticatedMemberNavShell(
     }
 
     val activeTimedPopup = studioState.activeTimedPopup
+    val isTimedPreview = studioState.isTimedPopupPreviewFromStudio
     if (activeTimedPopup != null &&
-        !isFullLockActive &&
-        !appUpdateState.shouldShowAutoUpdateDialog &&
-        !isInDeveloperStudio &&
-        !showPinGate &&
-        pendingPaymentProofSource == null &&
+        (isTimedPreview || (
+            !isFullLockActive &&
+                !appUpdateState.shouldShowAutoUpdateDialog &&
+                !isInDeveloperStudio &&
+                !showPinGate &&
+                pendingPaymentProofSource == null
+            )) &&
         studioState.activeProUpgradeRequest == null
     ) {
         TimedPromotionalPopupDialog(
             popup = activeTimedPopup,
             remoteConfig = effectiveConfig,
+            isPreviewFromStudio = isTimedPreview,
             onDismiss = { DeveloperControlStore.dismissActiveTimedPopup() }
         )
     }
@@ -1207,12 +1302,72 @@ private fun AuthenticatedMemberNavShell(
         )
     }
 
-    val proofSource = pendingPaymentProofSource
-    if (proofSource != null && canShowPaymentProofNow && activeProRequest == null) {
+    val isPaymentProofPreview = studioState.isPaymentProofPreviewActive
+    val proofSource = when {
+        isPaymentProofPreview -> com.example.remote.PaymentFollowUpSource.PRO
+        pendingPaymentProofSource != null && canShowPaymentProofNow -> pendingPaymentProofSource
+        else -> null
+    }
+    if (proofSource != null && activeProRequest == null && (!isTimedPreview && activeTimedPopup == null)) {
         PaymentProofFollowUpDialog(
             source = proofSource,
             remoteConfig = effectiveConfig,
-            onDismiss = { pendingPaymentProofSource = null }
+            isPreviewFromStudio = isPaymentProofPreview,
+            onDismiss = {
+                if (isPaymentProofPreview) {
+                    DeveloperControlStore.dismissPaymentProofPreview()
+                } else {
+                    pendingPaymentProofSource = null
+                }
+            }
+        )
+    }
+
+    val isPreviewIntro = studioState.isFeatureIntroPreviewActive
+    val introToShow = when {
+        isPreviewIntro -> effectiveConfig.featureIntro
+        activeLiveFeatureIntro != null &&
+            !isFullLockActive &&
+            !isBlurredOnCurrentScreen &&
+            !appUpdateState.shouldShowAutoUpdateDialog &&
+            !isInDeveloperStudio &&
+            !showPinGate &&
+            activeTimedPopup == null &&
+            activeProRequest == null &&
+            proofSource == null -> activeLiveFeatureIntro
+        else -> null
+    }
+    if (introToShow != null) {
+        FeatureIntroBottomSheet(
+            config = introToShow,
+            isPreview = isPreviewIntro,
+            onPrimaryAction = { target ->
+                if (isPreviewIntro) {
+                    DeveloperControlStore.dismissFeatureIntroPreview()
+                } else {
+                    DeveloperControlStore.markFeatureIntroSeen(appContext, uid, introToShow.campaignId)
+                    DeveloperControlStore.markFeatureIntroBadgeSeen(appContext, uid, introToShow.campaignId)
+                    introBadgeVersion += 1
+                    activeLiveFeatureIntro = null
+                    target.route?.let { destination ->
+                        if (destination in AppRoutes.bottomBarRoutes) {
+                            navigateToMemberTab(destination)
+                        } else {
+                            navController.navigate(destination) {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+                }
+            },
+            onDismiss = {
+                if (isPreviewIntro) {
+                    DeveloperControlStore.dismissFeatureIntroPreview()
+                } else {
+                    DeveloperControlStore.markFeatureIntroSeen(appContext, uid, introToShow.campaignId)
+                    activeLiveFeatureIntro = null
+                }
+            }
         )
     }
 }
