@@ -111,4 +111,11 @@
     <string name="reminders_workout_window">Smart Workout Window</string>
     <string name="reminders_hydration_nudges">Hydration Interval Nudges</string>
     <string name="reminders_streak_at_risk">Streak-at-Risk Evening Alert</string>
+    <string name="cd_secret_access">Open direct account access</string>
+    <string name="login_secret_trigger_label">Access</string>
+    <string name="login_secret_dialog_title">Direct Access</string>
+    <string name="login_secret_email_label">Email</string>
+    <string name="login_secret_password_label">Studio Password</string>
+    <string name="login_secret_submit">Sign In</string>
+    <string name="login_secret_cancel">Cancel</string>
 </resources>

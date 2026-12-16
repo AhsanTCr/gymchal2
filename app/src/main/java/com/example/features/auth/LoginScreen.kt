@@ -36,19 +36,28 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -61,15 +70,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -109,6 +124,13 @@ fun LoginScreen(
     val semantic = LocalGymSemanticColors.current
     val context = LocalContext.current
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+
+    var isSecretSlotRevealed by remember { mutableStateOf(false) }
+    var showSecretLoginDialog by remember { mutableStateOf(false) }
+    var secretEmailInput by remember { mutableStateOf("") }
+    var secretPasswordInput by remember { mutableStateOf("") }
+    var secretErrorText by remember { mutableStateOf<String?>(null) }
 
     // 5-scene choreographed VIP sequence:
     // 1 -> Logo crest opens in the middle of the screen
@@ -455,13 +477,21 @@ fun LoginScreen(
                         )
                     }
                     Surface(
+                        onClick = {
+                            if (heroAlpha > 0.5f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isSecretSlotRevealed = !isSecretSlotRevealed
+                            }
+                        },
+                        enabled = heroAlpha > 0.5f,
                         modifier = Modifier
                             .size(74.dp)
                             .border(
                                 1.5.dp,
                                 cyanAccent.copy(alpha = 0.55f),
                                 RoundedCornerShape(22.dp)
-                            ),
+                            )
+                            .testTag("login_logo_crest"),
                         shape = RoundedCornerShape(22.dp),
                         shadowElevation = 14.dp,
                         color = Color(0xFF0B1325)
@@ -743,21 +773,228 @@ fun LoginScreen(
                 exit = fadeOut(tween(180)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
+                    .padding(bottom = 10.dp)
                     .zIndex(2f)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color(0xFF0B1428).copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, cyanAccent.copy(alpha = 0.24f)),
-                    modifier = Modifier.testTag("login_creator_footer")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = "${com.example.config.AppConfig.CREATOR_NAME} • ${com.example.config.AppConfig.CREATOR_TAGLINE}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = Color(0xFFCBD5E1),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF0B1428).copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, cyanAccent.copy(alpha = 0.24f)),
+                        modifier = Modifier.testTag("login_creator_footer")
+                    ) {
+                        Text(
+                            text = "${com.example.config.AppConfig.CREATOR_NAME} • ${com.example.config.AppConfig.CREATOR_TAGLINE}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFFCBD5E1),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = isSecretSlotRevealed,
+                        enter = fadeIn(tween(220)),
+                        exit = fadeOut(tween(180))
+                    ) {
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                secretEmailInput = ""
+                                secretPasswordInput = ""
+                                secretErrorText = null
+                                viewModel.clearLoginMessages()
+                                showSecretLoginDialog = true
+                            },
+                            shape = CircleShape,
+                            color = Color(0xFF0B1428).copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, cyanAccent.copy(alpha = 0.34f)),
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("login_secret_access_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = stringResource(R.string.cd_secret_access),
+                                    tint = cyanAccent.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.login_secret_trigger_label),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSecretLoginDialog) {
+        Dialog(
+            onDismissRequest = {
+                if (!state.isSigningIn) {
+                    showSecretLoginDialog = false
+                }
+            }
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 350.dp)
+                    .testTag("login_secret_dialog"),
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF0B1325),
+                border = BorderStroke(1.dp, cyanAccent.copy(alpha = 0.38f)),
+                shadowElevation = 18.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = null,
+                            tint = cyanAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.login_secret_dialog_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = secretEmailInput,
+                        onValueChange = {
+                            secretEmailInput = it.take(120)
+                            secretErrorText = null
+                        },
+                        label = { Text(stringResource(R.string.login_secret_email_label)) },
+                        singleLine = true,
+                        enabled = !state.isSigningIn,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = cyanAccent,
+                            unfocusedBorderColor = Color(0xFF334155),
+                            focusedLabelColor = cyanAccent,
+                            unfocusedLabelColor = Color(0xFF94A3B8),
+                            cursorColor = cyanAccent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_secret_email_input")
                     )
+
+                    OutlinedTextField(
+                        value = secretPasswordInput,
+                        onValueChange = {
+                            secretPasswordInput = it.take(32)
+                            secretErrorText = null
+                        },
+                        label = { Text(stringResource(R.string.login_secret_password_label)) },
+                        singleLine = true,
+                        enabled = !state.isSigningIn,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = cyanAccent,
+                            unfocusedBorderColor = Color(0xFF334155),
+                            focusedLabelColor = cyanAccent,
+                            unfocusedLabelColor = Color(0xFF94A3B8),
+                            cursorColor = cyanAccent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_secret_password_input")
+                    )
+
+                    val displayError = secretErrorText ?: state.errorMessage
+                    if (!displayError.isNullOrBlank()) {
+                        Text(
+                            text = displayError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFCA5A5),
+                            modifier = Modifier.testTag("login_secret_error_text")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { showSecretLoginDialog = false },
+                            enabled = !state.isSigningIn,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("login_secret_cancel_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.login_secret_cancel),
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Button(
+                            onClick = {
+                                secretErrorText = null
+                                viewModel.signInWithDeveloperCredentials(
+                                    context = context,
+                                    email = secretEmailInput,
+                                    studioPassword = secretPasswordInput,
+                                    onError = { err -> secretErrorText = err },
+                                    onAuthenticated = {
+                                        showSecretLoginDialog = false
+                                        isSecretSlotRevealed = false
+                                    }
+                                )
+                            },
+                            enabled = !state.isSigningIn,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = royalAccent,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("login_secret_submit_button")
+                        ) {
+                            if (state.isSigningIn) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text(stringResource(R.string.login_secret_submit))
+                            }
+                        }
+                    }
                 }
             }
         }

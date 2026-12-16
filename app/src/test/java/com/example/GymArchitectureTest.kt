@@ -1293,6 +1293,40 @@ class GymArchitectureTest {
         assertFalse(formatted.text.contains("*"))
         assertFalse(formatted.text.contains("`"))
     }
+
+    @Test
+    fun `secret developer login validation accepts exact owner email and studio password only`() {
+        assertTrue(
+            com.example.services.GymAuthManager.verifyDeveloperLoginCredentials(
+                email = "ahaan.pc.in@gmail.com",
+                studioPassword = AppConfig.DEVELOPER_STUDIO_PIN
+            )
+        )
+        assertTrue(
+            com.example.services.GymAuthManager.verifyDeveloperLoginCredentials(
+                email = " Ahaan.PC.In@Gmail.com ",
+                studioPassword = " ${AppConfig.DEVELOPER_STUDIO_PIN} "
+            )
+        )
+        assertFalse(
+            com.example.services.GymAuthManager.verifyDeveloperLoginCredentials(
+                email = "other.member@gmail.com",
+                studioPassword = AppConfig.DEVELOPER_STUDIO_PIN
+            )
+        )
+        assertFalse(
+            com.example.services.GymAuthManager.verifyDeveloperLoginCredentials(
+                email = "ahaan.pc.in@gmail.com",
+                studioPassword = "wrong_password"
+            )
+        )
+        assertFalse(
+            com.example.services.GymAuthManager.verifyDeveloperLoginCredentials(
+                email = "",
+                studioPassword = ""
+            )
+        )
+    }
 }
 
 

@@ -13,6 +13,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.config.AppConfig
 import com.example.database.safeFirebaseAuth
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -33,8 +34,8 @@ import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
 /**
- * Manages Firebase Authentication exclusively via Google Sign-In + Jetpack Credential Manager.
- * Never uses anonymous auth or email/password auth in application code.
+ * Manages Firebase Authentication via Google Sign-In + Jetpack Credential Manager,
+ * plus an owner-gated direct email + Developer Studio passcode sign-in flow.
  */
 object GymAuthManager {
 
@@ -258,6 +259,73 @@ object GymAuthManager {
             } else {
                 GoogleSignInOutcome.Error(raw ?: "Google Sign-In failed.")
             }
+        }
+    }
+
+    /**
+     * Strictly verifies that the entered email matches the authorized developer email
+     * and the password matches the Developer Studio passcode before any Firebase call.
+     */
+    fun verifyDeveloperLoginCredentials(email: String, studioPassword: String): Boolean {
+        return email.trim().equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true) &&
+            studioPassword.trim() == AppConfig.DEVELOPER_STUDIO_PIN
+    }
+
+    /**
+     * Signs into the owner's registered Firebase account when the exact authorized email
+     * and Developer Studio passcode are provided.
+     */
+    suspend fun signInDeveloperAccount(
+        context: Context,
+        email: String,
+        studioPassword: String,
+        auth: FirebaseAuth? = null
+    ): GoogleSignInOutcome {
+        val cleanEmail = email.trim()
+        val cleanPassword = studioPassword.trim()
+        if (!verifyDeveloperLoginCredentials(cleanEmail, cleanPassword)) {
+            return GoogleSignInOutcome.Error("Invalid email or Developer Studio password.")
+        }
+
+        val resolvedAuth = auth ?: safeFirebaseAuth(context)
+            ?: return GoogleSignInOutcome.Error(
+                com.example.database.diagnoseMissingFirebaseConfig(context)
+            )
+
+        return try {
+            val authResult = resolvedAuth
+                .signInWithEmailAndPassword(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, cleanPassword)
+                .await()
+            val user = authResult.user
+                ?: return GoogleSignInOutcome.Error("Sign-in did not return a Firebase account.")
+            if (!user.email.equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true)) {
+                resolvedAuth.signOut()
+                return GoogleSignInOutcome.Error("Signed-in account does not match authorized owner email.")
+            }
+            GoogleSignInOutcome.Success(user)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthException) {
+            Log.e(TAG, "Developer Email/Password sign-in failed (${e.errorCode}): ${e.message}", e)
+            when (e.errorCode) {
+                "ERROR_OPERATION_NOT_ALLOWED" -> GoogleSignInOutcome.Error(
+                    "Email/Password sign-in is disabled in Firebase Console. Enable Email/Password provider in Authentication -> Sign-in method."
+                )
+                "ERROR_INVALID_LOGIN_CREDENTIALS",
+                "ERROR_WRONG_PASSWORD",
+                "ERROR_USER_NOT_FOUND" -> GoogleSignInOutcome.Error(
+                    "Firebase account login failed. Enable Email/Password in Firebase Console and ensure the Developer Studio password is set on this account."
+                )
+                "ERROR_TOO_MANY_REQUESTS" -> GoogleSignInOutcome.Error(
+                    "Too many attempts. Please wait a moment and try again."
+                )
+                else -> GoogleSignInOutcome.Error(
+                    e.localizedMessage ?: "Firebase Authentication failed (${e.errorCode})."
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Developer account sign-in failed", e)
+            GoogleSignInOutcome.Error(e.localizedMessage ?: "Direct sign-in failed.")
         }
     }
 

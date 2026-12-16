@@ -96,6 +96,54 @@ class AuthViewModel(
         }
     }
 
+    fun clearLoginMessages() {
+        _loginState.update { it.copy(errorMessage = null, infoMessage = null) }
+    }
+
+    fun signInWithDeveloperCredentials(
+        context: Context,
+        email: String,
+        studioPassword: String,
+        onError: (String) -> Unit = {},
+        onAuthenticated: () -> Unit = {}
+    ) {
+        if (_loginState.value.isSigningIn) return
+        if (!GymAuthManager.verifyDeveloperLoginCredentials(email, studioPassword)) {
+            val msg = "Invalid email or Developer Studio password."
+            _loginState.update { it.copy(errorMessage = msg, infoMessage = null) }
+            onError(msg)
+            return
+        }
+        _loginState.update { it.copy(isSigningIn = true, errorMessage = null, infoMessage = null) }
+        viewModelScope.launch {
+            when (
+                val outcome = GymAuthManager.signInDeveloperAccount(
+                    context = context,
+                    email = email,
+                    studioPassword = studioPassword
+                )
+            ) {
+                is GoogleSignInOutcome.Success -> {
+                    prefillRegistrationFromUser(
+                        displayName = outcome.user.displayName.orEmpty(),
+                        email = outcome.user.email.orEmpty()
+                    )
+                    _loginState.update { it.copy(isSigningIn = false, errorMessage = null, infoMessage = null) }
+                    onAuthenticated()
+                }
+                is GoogleSignInOutcome.Cancelled -> {
+                    _loginState.update { it.copy(isSigningIn = false) }
+                }
+                is GoogleSignInOutcome.Error -> {
+                    _loginState.update {
+                        it.copy(isSigningIn = false, errorMessage = outcome.message)
+                    }
+                    onError(outcome.message)
+                }
+            }
+        }
+    }
+
     fun prefillRegistrationFromUser(displayName: String, email: String) {
         _registerState.update { current ->
             current.copy(
