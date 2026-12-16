@@ -557,50 +557,7 @@ fun ChatRoomScreen(
             }
 
             // Single-Owner IME + NavigationBars Composer (or Blocked/Read-Only Bar)
-            if (state.isGloballyChatBlocked) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .testTag("chat_global_blocked_banner"),
-                    color = semantic.alertCoralContainer,
-                    border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.4f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Block,
-                            contentDescription = "Chat access paused",
-                            tint = semantic.alertCoral,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Chat paused by moderator.",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = semantic.alertCoral,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (state.canPromptChatBlockedPro) {
-                            Button(
-                                onClick = {
-                                    DeveloperControlStore.openProUpgradePopup(ProRestrictionTrigger.CHAT_BLOCKED)
-                                },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("chat_blocked_upgrade_pro_button"),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(state.proUpgradeCtaLabel)
-                            }
-                        }
-                    }
-                }
-            } else if (isClubLounge && state.clubLoungeReadOnly && !state.isDeveloperOwner && !state.isProMember) {
+            if (isClubLounge && state.clubLoungeReadOnly && !state.isDeveloperOwner && !state.isProMember) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()

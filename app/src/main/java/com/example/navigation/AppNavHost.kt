@@ -927,8 +927,7 @@ private fun AuthenticatedMemberNavShell(
                             fadeIn(animationSpec = tween(200))
                         }
                     }
-                ) {
-                    if (effectiveConfig.featureChatEnabled) {
+                    ) {
                         ChatsHubScreen(
                             viewModel = chatViewModel,
                             onOpenClubLounge = {
@@ -956,13 +955,6 @@ private fun AuthenticatedMemberNavShell(
                                 }
                             }
                         )
-                    } else {
-                        FeaturePausedPlaceholder(
-                            title = "Member Chat Paused",
-                            subtitle = "Chat Lounge and Direct Messages are temporarily paused.",
-                            onAction = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_HOME) }
-                        )
-                    }
                 }
 
                 composable(
@@ -984,7 +976,6 @@ private fun AuthenticatedMemberNavShell(
                             fadeOut(tween(200))
                     }
                 ) {
-                    if (effectiveConfig.featureChatEnabled) {
                         ChatRoomScreen(
                             viewModel = chatViewModel,
                             isClubLounge = true,
@@ -993,13 +984,6 @@ private fun AuthenticatedMemberNavShell(
                                 navController.popBackStack()
                             }
                         )
-                    } else {
-                        FeaturePausedPlaceholder(
-                            title = "Club Lounge Paused",
-                            subtitle = "Club Lounge is temporarily paused.",
-                            onAction = { navController.popBackStack() }
-                        )
-                    }
                 }
 
                 composable(
@@ -1021,7 +1005,6 @@ private fun AuthenticatedMemberNavShell(
                             fadeOut(tween(200))
                     }
                 ) {
-                    if (effectiveConfig.featureChatEnabled) {
                         ChatRoomScreen(
                             viewModel = chatViewModel,
                             isClubLounge = false,
@@ -1030,13 +1013,6 @@ private fun AuthenticatedMemberNavShell(
                                 navController.popBackStack()
                             }
                         )
-                    } else {
-                        FeaturePausedPlaceholder(
-                            title = "Direct Chat Paused",
-                            subtitle = "Direct messaging is temporarily paused.",
-                            onAction = { navController.popBackStack() }
-                        )
-                    }
                 }
 
                 composable(
