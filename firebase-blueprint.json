@@ -397,6 +397,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "isOnline", "lastActiveAt", "updatedAt"]
+    },
+    "ApiSecurityAlert": {
+      "title": "ApiSecurityAlert",
+      "description": "Tamper/decompilation or API key failure alert reported to Developer Studio without raw API keys.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "alertType": { "type": "string", "enum": ["TAMPER_SIGNATURE_MISMATCH", "KEY_REVOKED_OR_INVALID", "ABUSE_RATE_SPIKE"] },
+        "providerId": { "type": "string", "enum": ["GROQ", "GEMINI", "OPENROUTER", "APP_BINARY"] },
+        "keyHint": { "type": "string" },
+        "reason": { "type": "string" },
+        "packageName": { "type": "string" },
+        "certSha256Prefix": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "alertType", "providerId", "keyHint", "reason", "packageName", "certSha256Prefix", "appVersion", "resolved", "createdAt"]
     }
   },
   "firestore": {
@@ -491,6 +509,10 @@
     "/presence/{userId}": {
       "schema": { "$ref": "#/entities/MemberPresence" },
       "description": "Non-PII foreground online presence heartbeat"
+    },
+    "/api_security_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ApiSecurityAlert" },
+      "description": "API key misuse and APK tamper alerts readable and manageable only by Developer Studio owner/admin"
     }
   }
 }

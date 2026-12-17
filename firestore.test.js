@@ -1293,6 +1293,58 @@ test("Camera-only 15s Club Stories, likes, chunks, badges, and smart reminder se
   );
 });
 
+test("API Security Alerts: signed-in caller creates validated alert; only Developer Studio owner/admin reads, resolves, or deletes", async () => {
+  const unauthDb = getDb(testEnv.unauthenticatedContext());
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }));
+  const devOwnerDb = getDb(
+    testEnv.authenticatedContext("dev_owner_1", {
+      email: "ahaan.pc.in@gmail.com",
+      email_verified: true,
+    })
+  );
 
+  await assertFails(unauthDb.collection("api_security_alerts").get());
 
+  // Cannot pre-resolve or spoof another UID
+  await assertFails(
+    aliceDb.collection("api_security_alerts").doc("alert_spoof").set({
+      userId: BOB_UID,
+      alertType: "TAMPER_SIGNATURE_MISMATCH",
+      providerId: "APP_BINARY",
+      keyHint: "none",
+      reason: "Spoofed",
+      packageName: "com.gymchal.ahsantcr",
+      certSha256Prefix: "abcd1234",
+      appVersion: "1.0.0",
+      resolved: false,
+      createdAt: serverTimestamp(),
+    })
+  );
 
+  // Valid alert creation succeeds
+  await assertSucceeds(
+    aliceDb.collection("api_security_alerts").doc("alert_1").set({
+      userId: ALICE_UID,
+      alertType: "KEY_REVOKED_OR_INVALID",
+      providerId: "GROQ",
+      keyHint: "••••9f2a",
+      reason: "Groq returned HTTP 401 on default key.",
+      packageName: "com.gymchal.ahsantcr",
+      certSha256Prefix: "1234567890abcdef",
+      appVersion: "1.0.15",
+      resolved: false,
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // Regular member cannot list, read, resolve, or delete alerts
+  await assertFails(aliceDb.collection("api_security_alerts").get());
+  await assertFails(aliceDb.collection("api_security_alerts").doc("alert_1").get());
+  await assertFails(aliceDb.collection("api_security_alerts").doc("alert_1").update({ resolved: true }));
+  await assertFails(aliceDb.collection("api_security_alerts").doc("alert_1").delete());
+
+  // Verified Developer Studio owner can list, resolve, and delete alerts
+  await assertSucceeds(devOwnerDb.collection("api_security_alerts").orderBy("createdAt", "desc").get());
+  await assertSucceeds(devOwnerDb.collection("api_security_alerts").doc("alert_1").update({ resolved: true }));
+  await assertSucceeds(devOwnerDb.collection("api_security_alerts").doc("alert_1").delete());
+});

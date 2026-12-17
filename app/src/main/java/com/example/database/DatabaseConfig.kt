@@ -24,6 +24,7 @@ object DatabaseConfig {
         const val CHAT_THREADS = "chat_threads"
         const val CHAT_MESSAGES = "messages"
         const val PRESENCE = "presence"
+        const val API_SECURITY_ALERTS = "api_security_alerts"
     }
 }
 

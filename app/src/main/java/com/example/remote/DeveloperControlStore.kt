@@ -6,10 +6,13 @@ import com.example.config.AppConfig
 import com.example.database.ClubChatMessageDoc
 import com.example.database.DatabaseConfig
 import com.example.database.LeaderboardStatDoc
+import com.example.database.OperationType
 import com.example.database.findFirestoreException
+import com.example.database.handleFirestoreError
 import com.example.database.safeFirebaseAuth
 import com.example.database.safeFirebaseFirestore
 import com.example.database.toFriendlyFirestoreMessage
+import com.example.features.ai.ApiSecurityAlertDoc
 import com.example.updater.AppUpdateManager
 import com.example.utils.NetworkConnectivityHelper
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
@@ -467,6 +470,88 @@ object DeveloperControlStore {
         }
     }
 
+    fun observeApiSecurityAlertsForStudio(
+        context: Context,
+        limit: Long = 40L
+    ): Flow<List<ApiSecurityAlertDoc>> {
+        val appContext = context.applicationContext
+        val firestore = safeFirebaseFirestore(appContext) ?: return flowOf(emptyList())
+        if (!canPublishToGlobalCloud(appContext)) return flowOf(emptyList())
+        return firestore.collection(DatabaseConfig.Collections.API_SECURITY_ALERTS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(limit)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(ApiSecurityAlertDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                if (error is CancellationException && error.findFirestoreException() == null) throw error
+                handleFirestoreError(error, OperationType.LIST, DatabaseConfig.Collections.API_SECURITY_ALERTS)
+                emit(emptyList())
+            }
+    }
+
+    fun markSecurityAlertResolved(
+        context: Context,
+        alertId: String,
+        resolved: Boolean,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        if (!canPublishToGlobalCloud(appContext)) {
+            onComplete(false, "Only ${AppConfig.DEVELOPER_AUTHORIZED_EMAIL} can update security alerts.")
+            return
+        }
+        val firestore = safeFirebaseFirestore(appContext) ?: run {
+            onComplete(false, "Firestore is not initialized.")
+            return
+        }
+        scope.launch {
+            try {
+                firestore.collection(DatabaseConfig.Collections.API_SECURITY_ALERTS)
+                    .document(alertId)
+                    .update("resolved", resolved)
+                    .await()
+                onComplete(true, if (resolved) "Alert marked resolved." else "Alert reopened.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.UPDATE, "${DatabaseConfig.Collections.API_SECURITY_ALERTS}/$alertId")
+                onComplete(false, toStudioWriteErrorMessage(appContext, e, "Failed to update security alert."))
+            }
+        }
+    }
+
+    fun deleteSecurityAlert(
+        context: Context,
+        alertId: String,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        if (!canPublishToGlobalCloud(appContext)) {
+            onComplete(false, "Only ${AppConfig.DEVELOPER_AUTHORIZED_EMAIL} can delete security alerts.")
+            return
+        }
+        val firestore = safeFirebaseFirestore(appContext) ?: run {
+            onComplete(false, "Firestore is not initialized.")
+            return
+        }
+        scope.launch {
+            try {
+                firestore.collection(DatabaseConfig.Collections.API_SECURITY_ALERTS)
+                    .document(alertId)
+                    .delete()
+                    .await()
+                onComplete(true, "Security alert deleted.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.DELETE, "${DatabaseConfig.Collections.API_SECURITY_ALERTS}/$alertId")
+                onComplete(false, toStudioWriteErrorMessage(appContext, e, "Failed to delete security alert."))
+            }
+        }
+    }
+
     private fun toStudioWriteErrorMessage(
         context: Context,
         e: Throwable,
@@ -813,6 +898,11 @@ object DeveloperControlStore {
         put("aiMaxReplyTokens", config.aiMaxReplyTokens)
         put("aiMaxPromptChars", config.aiMaxPromptChars)
         put("aiHistoryMessagesLimit", config.aiHistoryMessagesLimit)
+        put("groqKeyDisabled", config.groqKeyDisabled)
+        put("geminiKeyDisabled", config.geminiKeyDisabled)
+        put("openRouterKeyDisabled", config.openRouterKeyDisabled)
+        put("trustedAppCertSha256", config.trustedAppCertSha256)
+        put("blockAiOnTamperedSignature", config.blockAiOnTamperedSignature)
         put("maxChatEditMinutes", config.maxChatEditMinutes)
         put("blockedChatUserIds", JSONArray(config.blockedChatUserIds))
         put("clubChatReadOnlyMode", config.clubChatReadOnlyMode)

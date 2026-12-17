@@ -95,12 +95,24 @@ data class AiProviderConfig(
             config: RemoteControlConfig,
             selectedProvider: AiProvider = AiProvider.GPT_6_3
         ): List<AiProviderConfig> {
-            val groqKey = sanitizeGroqKey(config.groqApiKeyOverride)
-                ?: sanitizeGroqKey(BuildConfig.GROQ_API_KEY)
-            val geminiKey = sanitizeApiKey(config.geminiApiKeyOverride)
-                ?: sanitizeApiKey(BuildConfig.GEMINI_API_KEY)
-            val openRouterKey = sanitizeApiKey(config.openRouterApiKeyOverride)
-                ?: sanitizeApiKey(BuildConfig.OPENROUTER_API_KEY)
+            val groqKey = if (config.groqKeyDisabled) {
+                null
+            } else {
+                sanitizeGroqKey(config.groqApiKeyOverride)
+                    ?: sanitizeGroqKey(BuildConfig.GROQ_API_KEY)
+            }
+            val geminiKey = if (config.geminiKeyDisabled) {
+                null
+            } else {
+                sanitizeApiKey(config.geminiApiKeyOverride)
+                    ?: sanitizeApiKey(BuildConfig.GEMINI_API_KEY)
+            }
+            val openRouterKey = if (config.openRouterKeyDisabled) {
+                null
+            } else {
+                sanitizeApiKey(config.openRouterApiKeyOverride)
+                    ?: sanitizeApiKey(BuildConfig.OPENROUTER_API_KEY)
+            }
 
             val primaryGroqModel = config.groqModel.trim().ifBlank { "openai/gpt-oss-20b" }
             val primaryGeminiModel = config.geminiModel.trim().ifBlank { "gemini-2.5-flash" }

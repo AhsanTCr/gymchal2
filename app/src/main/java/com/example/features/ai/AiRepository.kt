@@ -1,5 +1,6 @@
 package com.example.features.ai
 
+import android.content.Context
 import android.util.Log
 import com.example.BuildConfig
 import com.example.remote.RemoteControlConfig
@@ -60,6 +61,7 @@ class AiRepository(
         remoteConfig: RemoteControlConfig,
         selectedProvider: AiProvider,
         byokConfig: ByokKeyConfig?,
+        securityContext: Context? = null,
         onPartialText: (accumulatedText: String, modelLabel: String, group: AiProvider) -> Unit = { _, _, _ -> }
     ): AiRepositoryResult = withContext(Dispatchers.IO) {
         val cappedPrompt = truncatePrompt(
@@ -128,17 +130,41 @@ class AiRepository(
             }
         }
 
-        // Branch 2: No BYOK key -> run prioritized 7-step fallback chain silently catching 429/5xx/timeouts
+        // Branch 2: No BYOK key -> verify APK integrity before accessing shared default keys
+        val integrity = ApiSecurityGuard.evaluateIntegrity(securityContext, remoteConfig)
+        if (!integrity.isTrusted) {
+            ApiSecurityGuard.reportSecurityAlertAsync(
+                context = securityContext,
+                alertType = ApiSecurityAlertType.TAMPER_SIGNATURE_MISMATCH,
+                providerId = "APP_BINARY",
+                rawKey = null,
+                reason = integrity.reason ?: "APK integrity mismatch detected.",
+                certSha256 = integrity.certSha256,
+                bypassThrottle = true
+            )
+            if (remoteConfig.blockAiOnTamperedSignature) {
+                return@withContext AiRepositoryResult.AllProvidersExhausted(
+                    reason = "Official app signature verification failed. Install official GymChal or add your own free personal key."
+                )
+            }
+        }
+
+        // Branch 3: Run prioritized 7-step fallback chain silently catching 429/5xx/timeouts
         val chain = AiProviderConfig.buildSevenStepFallbackChain(
             config = remoteConfig,
             selectedProvider = selectedProvider
         )
         var lastErrorNote = "All 7 AI providers are currently busy or unconfigured."
+        var rateLimit429Count = 0
 
         for (step in chain) {
             val apiKey = step.apiKey
             if (apiKey.isNullOrBlank()) {
-                lastErrorNote = "No API key configured for ${step.label}; moving to next provider."
+                lastErrorNote = if (remoteConfig.isProviderKeyDisabled(ApiSecurityGuard.mapStepIdToProviderId(step.id))) {
+                    "${step.label} key temporarily disabled by Developer Studio."
+                } else {
+                    "No API key configured for ${step.label}; moving to next provider."
+                }
                 continue
             }
             try {
@@ -159,6 +185,19 @@ class AiRepository(
                 throw e
             } catch (e: HttpCompletionFailure) {
                 lastErrorNote = "${step.label} returned HTTP ${e.statusCode}"
+                if (e.statusCode == 401 || e.statusCode == 403) {
+                    val providerId = ApiSecurityGuard.mapStepIdToProviderId(step.id)
+                    ApiSecurityGuard.reportSecurityAlertAsync(
+                        context = securityContext,
+                        alertType = ApiSecurityAlertType.KEY_REVOKED_OR_INVALID,
+                        providerId = providerId,
+                        rawKey = apiKey,
+                        reason = "${step.label} (${step.model}) rejected default key with HTTP ${e.statusCode}.",
+                        certSha256 = integrity.certSha256
+                    )
+                } else if (e.statusCode == 429) {
+                    rateLimit429Count += 1
+                }
                 if (e.statusCode == 429 || e.statusCode in 500..599 || e.statusCode in listOf(400, 401, 402, 403, 404)) {
                     Log.w(TAG, "Step ${step.stepIndex} (${step.model}) failed with HTTP ${e.statusCode}; trying next fallback.")
                     continue
@@ -170,6 +209,17 @@ class AiRepository(
                 Log.w(TAG, "Step ${step.stepIndex} (${step.model}) failed/timed out; trying next fallback.", e)
                 continue
             }
+        }
+
+        if (rateLimit429Count >= 3) {
+            ApiSecurityGuard.reportSecurityAlertAsync(
+                context = securityContext,
+                alertType = ApiSecurityAlertType.ABUSE_RATE_SPIKE,
+                providerId = "GROQ",
+                rawKey = null,
+                reason = "$rateLimit429Count fallback providers hit HTTP 429 rate limits in a single turn.",
+                certSha256 = integrity.certSha256
+            )
         }
 
         AiRepositoryResult.AllProvidersExhausted(

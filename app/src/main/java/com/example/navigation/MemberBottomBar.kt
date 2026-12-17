@@ -32,20 +32,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Leaderboard
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.SpaceDashboard
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -89,37 +89,37 @@ val memberBottomTabs = listOf(
     BottomNavTab(
         route = AppRoutes.ROUTE_MEMBER_HOME,
         label = "Home",
-        selectedIcon = Icons.Rounded.Home,
-        unselectedIcon = Icons.Outlined.Home,
+        selectedIcon = Icons.Rounded.SpaceDashboard,
+        unselectedIcon = Icons.Outlined.SpaceDashboard,
         testTag = "nav_tab_home"
     ),
     BottomNavTab(
         route = AppRoutes.ROUTE_LEADERBOARD,
         label = "Ranks",
-        selectedIcon = Icons.Rounded.EmojiEvents,
-        unselectedIcon = Icons.Outlined.EmojiEvents,
+        selectedIcon = Icons.Rounded.Leaderboard,
+        unselectedIcon = Icons.Outlined.Leaderboard,
         testTag = "nav_tab_leaderboard"
     ),
     BottomNavTab(
         route = AppRoutes.ROUTE_MEMBER_CHAT,
         label = "Chat",
-        selectedIcon = Icons.Rounded.ChatBubble,
-        unselectedIcon = Icons.Outlined.ChatBubbleOutline,
+        selectedIcon = Icons.Rounded.Forum,
+        unselectedIcon = Icons.Outlined.Forum,
         testTag = "nav_tab_chat",
         isPrimaryQr = true
     ),
     BottomNavTab(
         route = AppRoutes.ROUTE_DAILY_GOALS,
         label = "Goals",
-        selectedIcon = Icons.Rounded.Restaurant,
-        unselectedIcon = Icons.Outlined.Restaurant,
+        selectedIcon = Icons.Rounded.LocalFireDepartment,
+        unselectedIcon = Icons.Outlined.LocalFireDepartment,
         testTag = "nav_tab_goals"
     ),
     BottomNavTab(
         route = AppRoutes.ROUTE_MEMBER_PROFILE,
         label = "Profile",
-        selectedIcon = Icons.Rounded.Person,
-        unselectedIcon = Icons.Outlined.Person,
+        selectedIcon = Icons.Rounded.AccountCircle,
+        unselectedIcon = Icons.Outlined.AccountCircle,
         testTag = "nav_tab_profile"
     )
 )
@@ -136,35 +136,45 @@ fun MemberBottomBar(
     val haptic = LocalHapticFeedback.current
     val semantic = LocalGymSemanticColors.current
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 3.dp,
-        shadowElevation = 10.dp
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Subtle luminous top border hairline
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                                semantic.infoCyan.copy(alpha = 0.35f),
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                semantic.infoCyan.copy(alpha = 0.35f),
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                            )
-                        )
-                    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.45f to MaterialTheme.colorScheme.background.copy(alpha = 0.78f),
+                    1.0f to MaterialTheme.colorScheme.background.copy(alpha = 0.96f)
+                )
             )
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 540.dp),
+            shape = RoundedCornerShape(30.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+            border = BorderStroke(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        semantic.infoCyan.copy(alpha = 0.45f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        semantic.infoCyan.copy(alpha = 0.45f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    )
+                )
+            ),
+            tonalElevation = 4.dp,
+            shadowElevation = 10.dp
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -254,8 +264,8 @@ private fun StudioBottomTabItem(
                 } else {
                     Brush.linearGradient(
                         listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.primaryContainer
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
                         )
                     )
                 }

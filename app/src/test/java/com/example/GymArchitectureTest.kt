@@ -13,11 +13,14 @@ import com.example.features.ai.AiMarkdownParser
 import com.example.features.ai.AiProvider
 import com.example.features.ai.AiProviderConfig
 import com.example.features.ai.AiRepository
+import com.example.features.ai.ApiSecurityGuard
 import com.example.features.ai.GroqAiEngine
 import com.example.features.ai.MarkdownBlock
 import com.example.features.ai.buildCreatorSystemPrompt
 import com.example.features.ai.sanitizeApiKey
 import com.example.features.ai.sanitizeGroqKey
+import com.example.features.ai.sanitizeMarkdownForSpeech
+import com.example.features.ai.splitIntoSpeechChunks
 import com.example.features.chat.ChatDomainUtils
 import com.example.features.chat.ChatMessageUi
 import com.example.features.chat.ChatTimelineRow
@@ -1615,6 +1618,72 @@ class GymArchitectureTest {
         val history = (1..6).map { AiChatMessage(isUser = it % 2 == 1, text = "msg $it") }
         val sliced = AiRepository.selectRecentHistory(history, 2)
         assertEquals(listOf("msg 5", "msg 6"), sliced.map { it.text })
+    }
+
+    @Test
+    fun `api security kill switches mask hints strip disabled keys and round trip cert lock`() {
+        val cfg = RemoteControlConfig(
+            groqApiKeyOverride = "gsk_secret_12345678",
+            geminiApiKeyOverride = "AIzaSecretKey9876",
+            openRouterApiKeyOverride = "sk_or_secret_abcd",
+            groqKeyDisabled = true,
+            geminiKeyDisabled = false,
+            openRouterKeyDisabled = true,
+            trustedAppCertSha256 = "AB:CD:EF:01",
+            blockAiOnTamperedSignature = true
+        )
+        val roundTripped = RemoteControlConfig.fromMap(cfg.toFirestoreMap("ahaan.pc.in@gmail.com"))
+        assertTrue(roundTripped.groqKeyDisabled)
+        assertFalse(roundTripped.geminiKeyDisabled)
+        assertTrue(roundTripped.openRouterKeyDisabled)
+        assertEquals("abcdef01", ApiSecurityGuard.normalizeSha256(roundTripped.trustedAppCertSha256))
+        assertTrue(roundTripped.blockAiOnTamperedSignature)
+
+        val chain = AiProviderConfig.buildSevenStepFallbackChain(cfg, AiProvider.GPT_6_3)
+        // Groq steps (0..2) and OpenRouter steps (5..6) are revoked/nulled; Gemini steps (3..4) retain override key
+        val groqSteps = chain.filter { it.id.startsWith("groq") }
+        val geminiSteps = chain.filter { it.id.startsWith("gemini") }
+        val openRouterSteps = chain.filter { it.id.startsWith("openrouter") }
+        assertTrue(groqSteps.all { it.apiKey == null })
+        assertTrue(geminiSteps.all { it.apiKey == "AIzaSecretKey9876" })
+        assertTrue(openRouterSteps.all { it.apiKey == null })
+
+        // Verify withProviderKeyRevoked clears compromised override & marks provider disabled
+        val revokedGemini = cfg.withProviderKeyRevoked("GEMINI", disabled = true)
+        assertTrue(revokedGemini.isProviderKeyDisabled("GEMINI"))
+        assertEquals("", revokedGemini.geminiApiKeyOverride)
+
+        // Verify raw keys never leak through obfuscateKeyHint
+        assertEquals("••••5678", ApiSecurityGuard.obfuscateKeyHint("gsk_secret_12345678"))
+        assertEquals("none", ApiSecurityGuard.obfuscateKeyHint("   "))
+        assertEquals("GROQ", ApiSecurityGuard.mapStepIdToProviderId("groq_primary_oss20b"))
+        assertEquals("GEMINI", ApiSecurityGuard.mapStepIdToProviderId("gemini_flash_lite"))
+        assertEquals("OPENROUTER", ApiSecurityGuard.mapStepIdToProviderId("openrouter_auto_free"))
+    }
+
+    @Test
+    fun `on-device speech sanitizer strips markdown and chunks long replies cleanly`() {
+        val raw = """
+            ### Today's Plan
+            - Do **3 sets** of *bench press* (`8-10` reps).
+            Check [Form Guide](https://example.com/guide) for posture!
+            ```kotlin
+            println("skip")
+            ```
+        """.trimIndent()
+        val sanitized = sanitizeMarkdownForSpeech(raw)
+        assertFalse(sanitized.contains("**"))
+        assertFalse(sanitized.contains("###"))
+        assertFalse(sanitized.contains("https://"))
+        assertTrue(sanitized.contains("3 sets"))
+        assertTrue(sanitized.contains("Form Guide"))
+        assertTrue(sanitized.contains("Code snippet."))
+
+        val longSpeech = "First warm up your shoulders cleanly. " +
+            "Then perform controlled incline presses with steady breathing. ".repeat(6)
+        val chunks = splitIntoSpeechChunks(longSpeech, maxChunkChars = 140)
+        assertTrue(chunks.size >= 2)
+        assertTrue(chunks.all { it.length <= 140 })
     }
 }
 

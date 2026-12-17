@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -95,6 +96,7 @@ fun ProfileHeroBannerCard(
     onChangePhotoTap: () -> Unit,
     onEditProfileTap: () -> Unit,
     onCopyReferral: () -> Unit,
+    onSignOutTap: () -> Unit = {},
     onDeleteAccountTap: () -> Unit = {},
     onDismissStatus: () -> Unit
 ) {
@@ -271,6 +273,26 @@ fun ProfileHeroBannerCard(
                             }
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.profile_sign_out),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = {
+                                    showProfileMenu = false
+                                    onSignOutTap()
+                                },
+                                modifier = Modifier.testTag("profile_logout_button")
                             )
                             DropdownMenuItem(
                                 text = {

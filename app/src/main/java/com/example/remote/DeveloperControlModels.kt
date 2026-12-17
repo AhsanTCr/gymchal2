@@ -149,6 +149,11 @@ data class RemoteControlConfig(
     val aiMaxReplyTokens: Int = 400,
     val aiMaxPromptChars: Int = 2000,
     val aiHistoryMessagesLimit: Int = 2,
+    val groqKeyDisabled: Boolean = false,
+    val geminiKeyDisabled: Boolean = false,
+    val openRouterKeyDisabled: Boolean = false,
+    val trustedAppCertSha256: String = "",
+    val blockAiOnTamperedSignature: Boolean = true,
 
     // Chat Moderation
     val maxChatEditMinutes: Int = 10,
@@ -243,6 +248,30 @@ data class RemoteControlConfig(
         }
     }
 
+    fun isProviderKeyDisabled(providerId: String): Boolean = when (providerId.trim().uppercase()) {
+        "GROQ" -> groqKeyDisabled
+        "GEMINI" -> geminiKeyDisabled
+        "OPENROUTER" -> openRouterKeyDisabled
+        else -> false
+    }
+
+    fun withProviderKeyRevoked(providerId: String, disabled: Boolean = true): RemoteControlConfig =
+        when (providerId.trim().uppercase()) {
+            "GROQ" -> copy(
+                groqKeyDisabled = disabled,
+                groqApiKeyOverride = if (disabled) "" else groqApiKeyOverride
+            )
+            "GEMINI" -> copy(
+                geminiKeyDisabled = disabled,
+                geminiApiKeyOverride = if (disabled) "" else geminiApiKeyOverride
+            )
+            "OPENROUTER" -> copy(
+                openRouterKeyDisabled = disabled,
+                openRouterApiKeyOverride = if (disabled) "" else openRouterApiKeyOverride
+            )
+            else -> this
+        }
+
     fun toFirestoreMap(publisherEmail: String): Map<String, Any> = buildMap {
         put("forceUpdateEnabled", forceUpdateEnabled)
         put("minRequiredVersion", minRequiredVersion.trim())
@@ -321,6 +350,11 @@ data class RemoteControlConfig(
         put("aiMaxReplyTokens", aiMaxReplyTokens.coerceIn(100, 4096))
         put("aiMaxPromptChars", aiMaxPromptChars.coerceIn(250, 8000))
         put("aiHistoryMessagesLimit", aiHistoryMessagesLimit.coerceIn(0, 12))
+        put("groqKeyDisabled", groqKeyDisabled)
+        put("geminiKeyDisabled", geminiKeyDisabled)
+        put("openRouterKeyDisabled", openRouterKeyDisabled)
+        put("trustedAppCertSha256", trustedAppCertSha256.trim())
+        put("blockAiOnTamperedSignature", blockAiOnTamperedSignature)
         put("maxChatEditMinutes", maxChatEditMinutes.coerceIn(1, 120))
         put("blockedChatUserIds", blockedChatUserIds.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(200))
         put("clubChatReadOnlyMode", clubChatReadOnlyMode)
@@ -590,6 +624,12 @@ data class RemoteControlConfig(
                     ?: defaults.aiMaxPromptChars,
                 aiHistoryMessagesLimit = (map["aiHistoryMessagesLimit"] as? Number)?.toInt()?.coerceIn(0, 12)
                     ?: defaults.aiHistoryMessagesLimit,
+                groqKeyDisabled = (map["groqKeyDisabled"] as? Boolean) ?: defaults.groqKeyDisabled,
+                geminiKeyDisabled = (map["geminiKeyDisabled"] as? Boolean) ?: defaults.geminiKeyDisabled,
+                openRouterKeyDisabled = (map["openRouterKeyDisabled"] as? Boolean) ?: defaults.openRouterKeyDisabled,
+                trustedAppCertSha256 = (map["trustedAppCertSha256"] as? String).orEmpty(),
+                blockAiOnTamperedSignature = (map["blockAiOnTamperedSignature"] as? Boolean)
+                    ?: defaults.blockAiOnTamperedSignature,
                 maxChatEditMinutes = (map["maxChatEditMinutes"] as? Number)?.toInt()?.coerceIn(1, 120)
                     ?: defaults.maxChatEditMinutes,
                 blockedChatUserIds = parsedBlockedChatIds,

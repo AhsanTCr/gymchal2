@@ -1,5 +1,9 @@
 package com.example.features.ai
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -54,6 +58,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
@@ -61,6 +66,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -71,6 +77,7 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
@@ -110,6 +117,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.features.profile.copyTextToClipboard
 import com.example.remote.ProRestrictionTrigger
@@ -148,6 +156,29 @@ fun CreatorAiAssistantScreen(
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.openLiveVoiceMode(startListeningNow = true)
+        } else {
+            viewModel.reportVoicePermissionDenied()
+        }
+    }
+
+    val launchLiveVoice: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            viewModel.openLiveVoiceMode(startListeningNow = true)
+        } else {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.text?.length) {
         if (state.messages.isNotEmpty()) {
@@ -347,12 +378,19 @@ fun CreatorAiAssistantScreen(
                                         softIndigo = softIndigo
                                     )
                                 } else {
+                                    val isSpeakingThis = state.speakingMessageId == msg.id &&
+                                        state.voiceStatus == VoiceCoachStatus.SPEAKING
                                     BorderlessAssistantReplyStream(
                                         message = msg,
+                                        isSpeakingThisMessage = isSpeakingThis,
                                         canSwitchModel = canShowSwitchAction && !state.isGenerating,
                                         isSwitchLockedToPro = !canSwitchModels,
                                         skyCobalt = skyCobalt,
                                         softIndigo = softIndigo,
+                                        onToggleSpeak = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.toggleSpeakMessage(msg.id, msg.text)
+                                        },
                                         onCopy = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             copyTextToClipboard(context, "AI Reply", msg.text)
@@ -417,6 +455,7 @@ fun CreatorAiAssistantScreen(
                         isGenerating = state.isGenerating,
                         cooldownRemainingSeconds = state.cooldownRemainingSeconds,
                         hasByokKey = state.byokConfig != null,
+                        isLiveVoiceActive = state.isLiveVoiceOpen,
                         canSwitchModels = canSwitchModels,
                         canPromptLockedSwitch = canPromptLockedSwitch,
                         skyCobalt = skyCobalt,
@@ -426,6 +465,7 @@ fun CreatorAiAssistantScreen(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.selectProvider(provider)
                         },
+                        onOpenLiveVoice = launchLiveVoice,
                         onOpenByokSheet = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.openByokSheet()
@@ -462,6 +502,39 @@ fun CreatorAiAssistantScreen(
                 onDismiss = { viewModel.dismissLimitOrByokSheet() }
             )
         }
+
+        val latestUserTurn = state.messages.lastOrNull { it.isUser }?.text
+        val latestAssistantTurn = state.messages.lastOrNull { !it.isUser }?.text?.let { raw ->
+            sanitizeMarkdownForSpeech(raw).ifBlank { null }
+        }
+        LiveVoiceCoachOverlay(
+            visible = state.isLiveVoiceOpen,
+            providerTitle = activeTitle,
+            voiceStatus = state.voiceStatus,
+            partialTranscript = state.voicePartialTranscript,
+            rmsLevel = state.voiceRmsLevel,
+            voiceError = state.voiceError,
+            isAutoListenEnabled = state.isAutoListenInLiveMode,
+            isGenerating = state.isGenerating,
+            latestUserPrompt = latestUserTurn,
+            latestAssistantReply = latestAssistantTurn,
+            onOrbTap = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.toggleLiveOrbAction()
+            },
+            onStopSpeaking = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.stopVoicePlayback()
+            },
+            onToggleAutoListen = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.toggleLiveAutoListen()
+            },
+            onClose = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.closeLiveVoiceMode()
+            }
+        )
     }
 }
 
@@ -941,10 +1014,12 @@ private fun CleanUserPromptBubble(
 @Composable
 private fun BorderlessAssistantReplyStream(
     message: AiChatMessage,
+    isSpeakingThisMessage: Boolean,
     canSwitchModel: Boolean,
     isSwitchLockedToPro: Boolean,
     skyCobalt: Color,
     softIndigo: Color,
+    onToggleSpeak: () -> Unit,
     onCopy: () -> Unit,
     onRetry: () -> Unit,
     onSwitchAndRetry: () -> Unit
@@ -1029,6 +1104,13 @@ private fun BorderlessAssistantReplyStream(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                SubtleInlineActionItem(
+                    icon = if (isSpeakingThisMessage) Icons.Rounded.StopCircle else Icons.AutoMirrored.Rounded.VolumeUp,
+                    label = if (isSpeakingThisMessage) "Stop" else "Listen",
+                    tint = if (isSpeakingThisMessage) semantic.activeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = onToggleSpeak
+                )
+
                 SubtleInlineActionItem(
                     icon = if (justCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                     label = if (justCopied) "Copied" else "Copy",
@@ -1149,12 +1231,14 @@ private fun SleekPillMessageBar(
     isGenerating: Boolean,
     cooldownRemainingSeconds: Int,
     hasByokKey: Boolean,
+    isLiveVoiceActive: Boolean,
     canSwitchModels: Boolean,
     canPromptLockedSwitch: Boolean,
     skyCobalt: Color,
     softIndigo: Color,
     skyCyan: Color,
     onSelectProvider: (AiProvider) -> Unit,
+    onOpenLiveVoice: () -> Unit,
     onOpenByokSheet: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit
@@ -1418,6 +1502,53 @@ private fun SleekPillMessageBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    // Compact sleek "Live" on-device voice pill button
+                    Surface(
+                        onClick = onOpenLiveVoice,
+                        shape = CircleShape,
+                        color = if (isLiveVoiceActive) {
+                            skyCobalt.copy(alpha = 0.22f)
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isLiveVoiceActive) skyCobalt else skyCobalt.copy(alpha = 0.35f)
+                        ),
+                        shadowElevation = 1.dp,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("ai_composer_live_voice_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(skyCobalt, skyCyan))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = "Open Live voice mode",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Text(
+                                text = "Live",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
                     // Composer BYOK Key button (48.dp touch target)
                     IconButton(
                         onClick = onOpenByokSheet,

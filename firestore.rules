@@ -945,5 +945,38 @@ service cloud.firestore {
                          (existing().authorUid == request.auth.uid || isAdmin() || isDeveloperStudioOwner());
       }
     }
+
+    function isValidApiSecurityAlert(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.alertType in ['TAMPER_SIGNATURE_MISMATCH', 'KEY_REVOKED_OR_INVALID', 'ABUSE_RATE_SPIKE'] &&
+             data.providerId in ['GROQ', 'GEMINI', 'OPENROUTER', 'APP_BINARY'] &&
+             data.keyHint is string && data.keyHint.size() <= 24 &&
+             data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 240 &&
+             data.packageName is string && data.packageName.size() <= 120 &&
+             data.certSha256Prefix is string && data.certSha256Prefix.size() <= 16 &&
+             data.appVersion is string && data.appVersion.size() <= 32 &&
+             data.resolved is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- API Key Misuse & APK Tamper Security Alerts (Owner/Admin review & key kill-switch) ---
+    match /api_security_alerts/{alertId} {
+      allow get, list: if isAdmin() || isDeveloperStudioOwner();
+      allow create: if isValidId(alertId) &&
+                       isSignedIn() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().resolved == false &&
+                       incoming().keys().hasAll(['userId', 'alertType', 'providerId', 'keyHint', 'reason', 'packageName', 'certSha256Prefix', 'appVersion', 'resolved', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'alertType', 'providerId', 'keyHint', 'reason', 'packageName', 'certSha256Prefix', 'appVersion', 'resolved', 'createdAt']) &&
+                       isValidApiSecurityAlert(incoming());
+      allow update: if isValidId(alertId) &&
+                       (isAdmin() || isDeveloperStudioOwner()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['resolved']) &&
+                       incoming().resolved is bool;
+      allow delete: if isValidId(alertId) &&
+                       (isAdmin() || isDeveloperStudioOwner());
+    }
   }
 }

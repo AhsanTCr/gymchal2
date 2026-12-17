@@ -199,6 +199,7 @@ fun MemberProfileScreen(
                         onChangePhotoTap = launchPhotoPicker,
                         onEditProfileTap = { showEditProfileDialog = true },
                         onCopyReferral = copyReferralToClipboard,
+                        onSignOutTap = { showSignOutConfirmDialog = true },
                         onDeleteAccountTap = {
                             profileViewModel.resetDeleteAccountState()
                             showDeleteAccountDialog = true
@@ -293,17 +294,7 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 6. Refined Account Session Control Card
-            item {
-                StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 275) {
-                    SessionControlCard(
-                        email = member.email,
-                        onSignOutClick = { showSignOutConfirmDialog = true }
-                    )
-                }
-            }
-
-            // 7. Personal Creator Branding, Donate Support Sheet & Silent Version Badge
+            // 6. Personal Creator Branding, Donate Support Sheet & Silent Version Badge
             item {
                 StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 320) {
                     CreatorBrandingSection(

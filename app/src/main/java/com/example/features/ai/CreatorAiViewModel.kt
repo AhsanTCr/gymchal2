@@ -32,7 +32,15 @@ data class CreatorAiUiState(
     val byokConfig: ByokKeyConfig? = null,
     val preferredByokProvider: ByokProvider = ByokProvider.GROQ,
     val isByokSheetVisible: Boolean = false,
-    val byokFeedbackMessage: String? = null
+    val byokFeedbackMessage: String? = null,
+    val isLiveVoiceOpen: Boolean = false,
+    val voiceStatus: VoiceCoachStatus = VoiceCoachStatus.IDLE,
+    val voicePartialTranscript: String = "",
+    val voiceRmsLevel: Float = 0f,
+    val voiceError: String? = null,
+    val isAutoListenInLiveMode: Boolean = true,
+    val isAutoSpeakReplies: Boolean = false,
+    val speakingMessageId: String? = null
 )
 
 class CreatorAiViewModel(
@@ -43,6 +51,7 @@ class CreatorAiViewModel(
 
     private val appContext = context.applicationContext
     private val keyManager = SecureKeyManager(appContext, uid)
+    private val voiceCoach = LocalVoiceCoachController(appContext)
     private var activeJob: Job? = null
     private var cooldownTickerJob: Job? = null
     private var hasManualProviderSelection: Boolean = false
@@ -97,6 +106,31 @@ class CreatorAiViewModel(
                         quotaNotice = clearedNotice
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            voiceCoach.status.collect { status ->
+                _uiState.update { it.copy(voiceStatus = status) }
+            }
+        }
+        viewModelScope.launch {
+            voiceCoach.partialTranscript.collect { transcript ->
+                _uiState.update { it.copy(voicePartialTranscript = transcript) }
+            }
+        }
+        viewModelScope.launch {
+            voiceCoach.rmsLevel.collect { rms ->
+                _uiState.update { it.copy(voiceRmsLevel = rms) }
+            }
+        }
+        viewModelScope.launch {
+            voiceCoach.errorMessage.collect { err ->
+                _uiState.update { it.copy(voiceError = err) }
+            }
+        }
+        viewModelScope.launch {
+            voiceCoach.speakingMessageId.collect { msgId ->
+                _uiState.update { it.copy(speakingMessageId = msgId) }
             }
         }
     }
@@ -312,6 +346,91 @@ class CreatorAiViewModel(
         dispatchPrompt(prompt = prompt, provider = provider, appendUserBubble = true)
     }
 
+    fun openLiveVoiceMode(startListeningNow: Boolean = true) {
+        _uiState.update { it.copy(isLiveVoiceOpen = true, voiceError = null) }
+        if (startListeningNow && !_uiState.value.isGenerating) {
+            startVoiceListeningTurn()
+        }
+    }
+
+    fun closeLiveVoiceMode() {
+        voiceCoach.stopListening()
+        voiceCoach.stopSpeaking()
+        _uiState.update {
+            it.copy(
+                isLiveVoiceOpen = false,
+                voicePartialTranscript = "",
+                voiceError = null
+            )
+        }
+    }
+
+    fun toggleLiveAutoListen() {
+        _uiState.update { it.copy(isAutoListenInLiveMode = !it.isAutoListenInLiveMode) }
+    }
+
+    fun toggleLiveOrbAction() {
+        val state = _uiState.value
+        when {
+            state.isGenerating -> {
+                stopGeneration()
+                voiceCoach.clearThinkingOrErrorToIdle()
+            }
+            state.voiceStatus == VoiceCoachStatus.LISTENING -> {
+                voiceCoach.stopListening()
+            }
+            state.voiceStatus == VoiceCoachStatus.SPEAKING -> {
+                voiceCoach.stopSpeaking()
+                if (state.isLiveVoiceOpen) {
+                    startVoiceListeningTurn()
+                }
+            }
+            else -> {
+                startVoiceListeningTurn()
+            }
+        }
+    }
+
+    fun reportVoicePermissionDenied() {
+        _uiState.update {
+            it.copy(
+                quotaNotice = "Microphone permission is required for Live Voice. You can still type and tap Listen for on-phone speech output."
+            )
+        }
+    }
+
+    fun toggleSpeakMessage(messageId: String, markdownText: String) {
+        if (markdownText.isBlank()) return
+        if (_uiState.value.speakingMessageId == messageId &&
+            _uiState.value.voiceStatus == VoiceCoachStatus.SPEAKING
+        ) {
+            voiceCoach.stopSpeaking()
+        } else {
+            voiceCoach.stopListening()
+            voiceCoach.speakText(messageId = messageId, rawMarkdown = markdownText)
+        }
+    }
+
+    fun stopVoicePlayback() {
+        voiceCoach.stopSpeaking()
+    }
+
+    private fun startVoiceListeningTurn() {
+        val state = _uiState.value
+        if (state.cooldownRemainingSeconds > 0 && !state.isGenerating) {
+            voiceCoach.clearThinkingOrErrorToIdle("Cooldown ${state.cooldownRemainingSeconds}s remaining before next prompt.")
+            return
+        }
+        voiceCoach.startListening { spokenPrompt ->
+            val current = _uiState.value
+            if (!current.isLiveVoiceOpen || current.isGenerating) {
+                voiceCoach.clearThinkingOrErrorToIdle()
+                return@startListening
+            }
+            sendPrompt(spokenPrompt)
+        }
+    }
+
     fun retrySameProvider() {
         val err = _uiState.value.failoverError ?: return
         if (_uiState.value.isGenerating) return
@@ -434,6 +553,9 @@ class CreatorAiViewModel(
             val isOnline = NetworkConnectivityHelper.verifyOnlineNow(appContext)
             if (!isOnline) {
                 NetworkConnectivityHelper.requestRecheck()
+                if (_uiState.value.isLiveVoiceOpen) {
+                    voiceCoach.clearThinkingOrErrorToIdle("Offline — Connect to the internet to talk with AI.")
+                }
                 _uiState.update { state ->
                     state.copy(
                         messages = state.messages.filterNot {
@@ -446,6 +568,10 @@ class CreatorAiViewModel(
                     )
                 }
                 return@launch
+            }
+
+            if (_uiState.value.isLiveVoiceOpen) {
+                voiceCoach.markThinking()
             }
 
             // Record cooldown timestamp immediately; deduct daily free quota only if NO BYOK & NOT Dev/Pro
@@ -468,6 +594,7 @@ class CreatorAiViewModel(
                         remoteConfig = config,
                         selectedProvider = provider,
                         byokConfig = byokConfig,
+                        securityContext = appContext,
                         onPartialText = { partial, modelLabel, group ->
                             updateStreamingBubble(
                                 id = streamingId,
@@ -487,9 +614,27 @@ class CreatorAiViewModel(
                             modelLabel = result.modelUsed,
                             isDone = true
                         )
+                        val liveOrAutoSpeak = _uiState.value.isLiveVoiceOpen || _uiState.value.isAutoSpeakReplies
+                        if (liveOrAutoSpeak && result.fullText.isNotBlank()) {
+                            voiceCoach.speakText(
+                                messageId = streamingId,
+                                rawMarkdown = result.fullText,
+                                onFinished = {
+                                    val snap = _uiState.value
+                                    if (snap.isLiveVoiceOpen && snap.isAutoListenInLiveMode &&
+                                        !snap.isGenerating && snap.cooldownRemainingSeconds <= 0
+                                    ) {
+                                        startVoiceListeningTurn()
+                                    }
+                                }
+                            )
+                        }
                     }
 
                     is AiRepositoryResult.AllProvidersExhausted -> {
+                        if (_uiState.value.isLiveVoiceOpen) {
+                            voiceCoach.clearThinkingOrErrorToIdle("Daily free limit or server cap reached. Add your API key to continue.")
+                        }
                         _uiState.update { state ->
                             state.copy(
                                 messages = state.messages.filterNot { it.id == streamingId },
@@ -504,6 +649,9 @@ class CreatorAiViewModel(
                     }
 
                     is AiRepositoryResult.ByokProviderFailure -> {
+                        if (_uiState.value.isLiveVoiceOpen) {
+                            voiceCoach.clearThinkingOrErrorToIdle(result.message)
+                        }
                         _uiState.update { state ->
                             state.copy(
                                 messages = state.messages.filterNot { it.id == streamingId },
@@ -527,6 +675,9 @@ class CreatorAiViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (_uiState.value.isLiveVoiceOpen) {
+                    voiceCoach.clearThinkingOrErrorToIdle(e.localizedMessage ?: "Unable to reach AI right now.")
+                }
                 _uiState.update { state ->
                     state.copy(
                         messages = state.messages.filterNot { it.id == streamingId },
@@ -578,5 +729,10 @@ class CreatorAiViewModel(
                 requestState = nextReq
             )
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceCoach.release()
     }
 }

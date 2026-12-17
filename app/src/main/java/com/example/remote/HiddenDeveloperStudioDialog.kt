@@ -251,6 +251,11 @@ fun DeveloperStudioScreen(
         DeveloperControlStore.observeClubMembersForStudio(context)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
+    val apiSecurityAlerts by remember(context, isCloudPublishAuthorized) {
+        DeveloperControlStore.observeApiSecurityAlertsForStudio(context)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val unresolvedSecurityAlertCount = apiSecurityAlerts.count { !it.resolved }
+
     BackHandler {
         when {
             showResetConfirmDialog -> showResetConfirmDialog = false
@@ -422,6 +427,7 @@ fun DeveloperStudioScreen(
                         if (!isWideViewport && showQuickRailOnCompact) {
                             StudioIconRail(
                                 activeTab = activeTab,
+                                unresolvedSecurityAlertCount = unresolvedSecurityAlertCount,
                                 onSelectTab = { activeTab = it }
                             )
                             Box(
@@ -507,8 +513,17 @@ fun DeveloperStudioScreen(
                                     onUpdateDraft = { draft = it }
                                 )
                                 StudioSectionTab.AI_STUDIO -> StudioAiPane(
+                                    context = context,
                                     draft = draft,
-                                    onUpdateDraft = { draft = it }
+                                    securityAlerts = apiSecurityAlerts,
+                                    isCloudPublishAuthorized = isCloudPublishAuthorized,
+                                    onUpdateDraft = { draft = it },
+                                    onPublishImmediate = { updated ->
+                                        DeveloperControlStore.publishRemoteConfig(context, updated) { _, msg ->
+                                            localActionFeedback = msg
+                                        }
+                                    },
+                                    onFeedback = { localActionFeedback = it }
                                 )
                                 StudioSectionTab.BROADCAST -> StudioBroadcastPane(
                                     context = context,
@@ -597,6 +612,7 @@ fun DeveloperStudioScreen(
                         ) {
                             StudioDrawerMenuContent(
                                 activeTab = activeTab,
+                                unresolvedSecurityAlertCount = unresolvedSecurityAlertCount,
                                 onSelectTab = { activeTab = it },
                                 onRequestResetAll = { showResetConfirmDialog = true }
                             )
@@ -604,6 +620,7 @@ fun DeveloperStudioScreen(
                     } else {
                         StudioIconRail(
                             activeTab = activeTab,
+                            unresolvedSecurityAlertCount = unresolvedSecurityAlertCount,
                             onSelectTab = { activeTab = it }
                         )
                     }
@@ -623,6 +640,7 @@ fun DeveloperStudioScreen(
                         ) {
                             StudioDrawerMenuContent(
                                 activeTab = activeTab,
+                                unresolvedSecurityAlertCount = unresolvedSecurityAlertCount,
                                 onSelectTab = { tab ->
                                     activeTab = tab
                                     scope.launch { drawerState.close() }
@@ -698,6 +716,7 @@ fun DeveloperStudioScreen(
 @Composable
 private fun StudioDrawerMenuContent(
     activeTab: StudioSectionTab,
+    unresolvedSecurityAlertCount: Int,
     onSelectTab: (StudioSectionTab) -> Unit,
     onRequestResetAll: () -> Unit
 ) {
@@ -727,6 +746,21 @@ private fun StudioDrawerMenuContent(
                         overflow = TextOverflow.Ellipsis
                     )
                 },
+                badge = if (tab == StudioSectionTab.AI_STUDIO && unresolvedSecurityAlertCount > 0) {
+                    {
+                        Surface(
+                            shape = CircleShape,
+                            color = semantic.alertCoralContainer
+                        ) {
+                            Text(
+                                text = unresolvedSecurityAlertCount.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = semantic.alertCoral,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                } else null,
                 modifier = Modifier.testTag("dev_studio_nav_${tab.name.lowercase()}")
             )
         }
@@ -755,8 +789,10 @@ private fun StudioDrawerMenuContent(
 @Composable
 private fun StudioIconRail(
     activeTab: StudioSectionTab,
+    unresolvedSecurityAlertCount: Int,
     onSelectTab: (StudioSectionTab) -> Unit
 ) {
+    val semantic = LocalGymSemanticColors.current
     NavigationRail(
         modifier = Modifier
             .fillMaxHeight()
@@ -765,13 +801,28 @@ private fun StudioIconRail(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         StudioSectionTab.entries.forEach { tab ->
+            val labelText = if (tab == StudioSectionTab.AI_STUDIO && unresolvedSecurityAlertCount > 0) {
+                "${tab.shortLabel} ($unresolvedSecurityAlertCount)"
+            } else {
+                tab.shortLabel
+            }
             NavigationRailItem(
                 selected = activeTab == tab,
                 onClick = { onSelectTab(tab) },
-                icon = { Icon(tab.icon, contentDescription = tab.fullTitle) },
+                icon = {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.fullTitle,
+                        tint = if (tab == StudioSectionTab.AI_STUDIO && unresolvedSecurityAlertCount > 0) {
+                            semantic.alertCoral
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                },
                 label = {
                     Text(
-                        text = tab.shortLabel,
+                        text = labelText,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1
                     )

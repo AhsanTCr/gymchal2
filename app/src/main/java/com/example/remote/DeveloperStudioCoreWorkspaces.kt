@@ -1,17 +1,51 @@
 package com.example.remote
 
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.GppMaybe
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.features.ai.ApiSecurityAlertDoc
+import com.example.features.ai.ApiSecurityAlertType
+import com.example.features.ai.ApiSecurityGuard
+import com.example.ui.theme.LocalGymSemanticColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -332,9 +366,299 @@ internal fun StudioClubOperationsPane(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StudioAiPane(
+    context: Context,
     draft: RemoteControlConfig,
-    onUpdateDraft: (RemoteControlConfig) -> Unit
+    securityAlerts: List<ApiSecurityAlertDoc>,
+    isCloudPublishAuthorized: Boolean,
+    onUpdateDraft: (RemoteControlConfig) -> Unit,
+    onPublishImmediate: (RemoteControlConfig) -> Unit,
+    onFeedback: (String) -> Unit
 ) {
+    val semantic = LocalGymSemanticColors.current
+    val currentSigningSha = remember(context) {
+        ApiSecurityGuard.getCurrentAppSigningSha256(context)
+    }
+    val unresolvedCount = securityAlerts.count { !it.resolved }
+
+    StudioSectionCard(
+        title = "API Security Alerts & Kill-Switch",
+        subtitle = "Instant notifications if an APK is repacked/tampered or a default API key is rejected or exhausted. Disable compromised keys globally in one tap so you can delete them in your provider dashboard."
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (unresolvedCount > 0) {
+                semantic.alertCoralContainer.copy(alpha = 0.72f)
+            } else {
+                semantic.activeGreenContainer.copy(alpha = 0.55f)
+            },
+            border = BorderStroke(
+                1.dp,
+                if (unresolvedCount > 0) semantic.alertCoral.copy(alpha = 0.45f)
+                else semantic.activeGreen.copy(alpha = 0.4f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("studio_api_security_summary")
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = if (unresolvedCount > 0) Icons.Rounded.GppMaybe else Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = if (unresolvedCount > 0) semantic.alertCoral else semantic.activeGreen,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (unresolvedCount > 0) {
+                            "$unresolvedCount Active API Security Alert${if (unresolvedCount == 1) "" else "s"}"
+                        } else {
+                            "API Shield Healthy • No Active Alerts"
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (unresolvedCount > 0) {
+                            "Review suspicious APK builds or rejected keys below and disable affected keys immediately."
+                        } else {
+                            "Runtime signature checks and provider key revocation monitors are active."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (securityAlerts.isNotEmpty()) {
+            val timeFormat = remember { SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()) }
+            securityAlerts.take(10).forEach { alert ->
+                val alertEnum = ApiSecurityAlertType.entries.firstOrNull { it.name == alert.alertType }
+                val isProviderRevocable = alert.providerId in setOf("GROQ", "GEMINI", "OPENROUTER")
+                val alreadyDisabled = isProviderRevocable && draft.isProviderKeyDisabled(alert.providerId)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (alert.resolved) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
+                    } else {
+                        semantic.warningAmberContainer.copy(alpha = 0.55f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (alert.resolved) {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        } else {
+                            semantic.alertCoral.copy(alpha = 0.4f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("studio_security_alert_${alert.id}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = alertEnum?.label ?: alert.alertType,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (alert.resolved) MaterialTheme.colorScheme.onSurfaceVariant else semantic.alertCoral,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (alert.resolved) semantic.activeGreenContainer else semantic.alertCoralContainer
+                            ) {
+                                Text(
+                                    text = if (alert.resolved) "RESOLVED" else "ALERT",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (alert.resolved) semantic.activeGreen else semantic.alertCoral,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        val timestampLabel = alert.createdAt?.toDate()?.let { timeFormat.format(it) } ?: "Just now"
+                        Text(
+                            text = "${alert.providerId} (${alert.keyHint}) • ${alert.appVersion.ifBlank { "APK" }} • $timestampLabel",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (alert.reason.isNotBlank()) {
+                            Text(
+                                text = alert.reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (alert.packageName.isNotBlank() || alert.certSha256Prefix.isNotBlank()) {
+                            Text(
+                                text = "Pkg: ${alert.packageName.ifBlank { "n/a" }} • Cert: ${alert.certSha256Prefix.ifBlank { "n/a" }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (isProviderRevocable) {
+                                Button(
+                                    onClick = {
+                                        val updated = draft.withProviderKeyRevoked(
+                                            providerId = alert.providerId,
+                                            disabled = true
+                                        )
+                                        onUpdateDraft(updated)
+                                        if (isCloudPublishAuthorized) {
+                                            onPublishImmediate(updated)
+                                            DeveloperControlStore.markSecurityAlertResolved(context, alert.id, true)
+                                        } else {
+                                            onFeedback("Preview updated locally. Publish Live as Owner to disable globally.")
+                                        }
+                                    },
+                                    enabled = !alreadyDisabled,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = semantic.alertCoral,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("studio_kill_key_${alert.providerId.lowercase()}")
+                                ) {
+                                    Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(if (alreadyDisabled) "${alert.providerId} Key Disabled" else "Disable ${alert.providerId} Key")
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    DeveloperControlStore.markSecurityAlertResolved(
+                                        context = context,
+                                        alertId = alert.id,
+                                        resolved = !alert.resolved
+                                    ) { _, msg -> onFeedback(msg) }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text(if (alert.resolved) "Reopen" else "Mark Resolved")
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    DeveloperControlStore.deleteSecurityAlert(context, alert.id) { _, msg ->
+                                        onFeedback(msg)
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "Delete security alert",
+                                    tint = semantic.alertCoral,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.size(4.dp))
+                                Text("Delete", color = semantic.alertCoral)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "Remote Key Kill-Switches (Global)",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "Flip a kill-switch + Publish Live to block built-in or override keys immediately across all installed APKs while you revoke the key in console.groq.com, aistudio.google.com, or openrouter.ai.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        StudioSwitchRow("Disable Groq Default Key", draft.groqKeyDisabled) {
+            onUpdateDraft(draft.copy(groqKeyDisabled = it))
+        }
+        StudioSwitchRow("Disable Gemini Default Key", draft.geminiKeyDisabled) {
+            onUpdateDraft(draft.copy(geminiKeyDisabled = it))
+        }
+        StudioSwitchRow("Disable OpenRouter Default Key", draft.openRouterKeyDisabled) {
+            onUpdateDraft(draft.copy(openRouterKeyDisabled = it))
+        }
+
+        Text(
+            text = "APK Signature Integrity Lock",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        StudioSwitchRow("Block Built-in AI Keys on Tampered APK", draft.blockAiOnTamperedSignature) {
+            onUpdateDraft(draft.copy(blockAiOnTamperedSignature = it))
+        }
+        OutlinedTextField(
+            value = draft.trustedAppCertSha256,
+            onValueChange = { onUpdateDraft(draft.copy(trustedAppCertSha256 = ApiSecurityGuard.normalizeSha256(it))) },
+            label = { Text("Trusted APK Cert SHA-256 (Optional 64-hex)") },
+            placeholder = { Text("Tap button below on your release APK") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("studio_trusted_cert_input")
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    if (currentSigningSha.isNotBlank()) {
+                        onUpdateDraft(draft.copy(trustedAppCertSha256 = currentSigningSha))
+                        onFeedback("Loaded current APK SHA-256 signature lock.")
+                    } else {
+                        onFeedback("Could not read signing certificate on this device.")
+                    }
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("studio_use_current_sha_button")
+            ) {
+                Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Use Current Build SHA-256")
+            }
+            if (draft.trustedAppCertSha256.isNotBlank()) {
+                TextButton(
+                    onClick = { onUpdateDraft(draft.copy(trustedAppCertSha256 = "")) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Clear Lock")
+                }
+            }
+        }
+        if (currentSigningSha.isNotBlank()) {
+            Text(
+                text = "Current APK SHA-256: ${ApiSecurityGuard.formatSha256ForDisplay(currentSigningSha).take(41)}...",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
     StudioSectionCard(
         title = "AI Availability & Paused Screen",
         subtitle = "Toggle AI access and customize the offline/paused screen members see when AI is off"
