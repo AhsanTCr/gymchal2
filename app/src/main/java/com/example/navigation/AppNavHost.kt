@@ -985,6 +985,9 @@ private fun AuthenticatedMemberNavShell(
                         }
                     ) {
                 composable(AppRoutes.ROUTE_MEMBER_HOME) {
+                    val ringBadge = chatUiState.totalUnreadCount +
+                        chatUiState.rankedStories.size +
+                        (if (appUpdateState.hasNewerRelease || effectiveConfig.featureIntro.isReadyToShow()) 1 else 0)
                     MemberHomeScreen(
                         viewModel = homeViewModel,
                         onNavigateToQrAttendance = { navController.navigate(AppRoutes.ROUTE_QR_ATTENDANCE) },
@@ -998,7 +1001,8 @@ private fun AuthenticatedMemberNavShell(
                         onDismissUpdateBanner = { AppUpdateManager.dismissHomeBanner() },
                         remoteConfig = effectiveConfig,
                         shouldAutoPeekRank = !hasAutoPeekedRankThisLaunch,
-                        onAutoPeekRankCompleted = { hasAutoPeekedRankThisLaunch = true }
+                        onAutoPeekRankCompleted = { hasAutoPeekedRankThisLaunch = true },
+                        ringBadgeCount = ringBadge
                     )
                 }
 
@@ -1138,7 +1142,36 @@ private fun AuthenticatedMemberNavShell(
             composable(route = AppRoutes.ROUTE_ANNOUNCEMENTS) {
                 AnnouncementsScreen(
                     viewModel = announcementsViewModel,
-                    onNavigateBack = { navController.popBackStack() }
+                    onNavigateBack = { navController.popBackStack() },
+                    chatState = chatUiState,
+                    featureIntro = effectiveConfig.featureIntro,
+                    appUpdateState = appUpdateState,
+                    onLoadStoryVideo = { storyId -> chatViewModel.loadStoryVideoFile(appContext, storyId) },
+                    onToggleStoryLike = { story -> chatViewModel.toggleStoryLike(story) },
+                    onToggleStorySubscribe = { authorUid -> chatViewModel.toggleSubscribeAuthor(authorUid) },
+                    onDeleteStory = { storyId -> chatViewModel.deleteClubStory(storyId) },
+                    onOpenClubLounge = {
+                        chatViewModel.openClubLoungeRoom()
+                        navController.navigate(AppRoutes.ROUTE_CLUB_LOUNGE_ROOM) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenDirectThread = { thread ->
+                        chatViewModel.openDirectThreadFromRow(thread)
+                        navController.navigate(AppRoutes.ROUTE_DIRECT_CHAT_ROOM) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenUpdatesDialog = { AppUpdateManager.openUpdateDialog() },
+                    onOpenFeatureIntroTarget = { target ->
+                        when {
+                            target == com.example.remote.FeatureIntroTarget.AI ->
+                                navController.navigate(AppRoutes.ROUTE_CREATOR_AI) { launchSingleTop = true }
+                            target.bottomTabRoute != null -> navigateToMemberTab(target.bottomTabRoute)
+                            target.route != null -> navController.navigate(target.route) { launchSingleTop = true }
+                            else -> navController.popBackStack()
+                        }
+                    }
                 )
             }
 

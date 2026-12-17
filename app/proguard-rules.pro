@@ -92,6 +92,12 @@
     public *;
 }
 
+# AndroidX Security Crypto / Tink
+-keep class androidx.security.crypto.** { *; }
+-keep class com.google.crypto.tink.** { *; }
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+
 # Strip verbose/debug logging from release APKs
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);

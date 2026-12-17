@@ -8,8 +8,11 @@ import com.example.database.MemberPresenceDoc
 import com.example.database.MemberSettingsDoc
 import com.example.database.MembershipRecordDoc
 import androidx.compose.ui.graphics.Color
+import com.example.features.ai.AiChatMessage
 import com.example.features.ai.AiMarkdownParser
 import com.example.features.ai.AiProvider
+import com.example.features.ai.AiProviderConfig
+import com.example.features.ai.AiRepository
 import com.example.features.ai.GroqAiEngine
 import com.example.features.ai.MarkdownBlock
 import com.example.features.ai.buildCreatorSystemPrompt
@@ -740,7 +743,7 @@ class GymArchitectureTest {
 
         val parsed = RemoteControlConfig.fromMap(cfg.toFirestoreMap("ahaan.pc.in@gmail.com"))
         assertTrue(parsed.aiAssistantEnabled)
-        assertEquals("GROQ", parsed.resolvedDefaultAiProvider())
+        assertEquals("GPT_6_3", parsed.resolvedDefaultAiProvider())
         assertFalse(parsed.allowMemberAiSwitch)
         assertEquals("AhsanTCr Pro Coach", parsed.aiAssistantName)
         assertEquals("Welcome to Wali & Sons!", parsed.aiWelcomeMessage)
@@ -758,11 +761,13 @@ class GymArchitectureTest {
         assertTrue(prompt.contains("4 days"))
         assertTrue(prompt.contains("Built GymChal & custom coaching trackers."))
 
-        assertEquals(AiProvider.GROQ, AiProvider.OPENROUTER.opposite())
-        assertEquals(AiProvider.OPENROUTER, AiProvider.GROQ.opposite())
-        assertEquals(AiProvider.GROQ, AiProvider.fromConfigKey("groq"))
-        assertEquals(AiProvider.OPENROUTER, AiProvider.fromConfigKey("gemini"))
-        assertEquals(AiProvider.OPENROUTER, AiProvider.fromConfigKey("unknown"))
+        assertEquals(AiProvider.SONNET_5_5, AiProvider.GPT_6_3.next())
+        assertEquals(AiProvider.GEMINI_4, AiProvider.SONNET_5_5.next())
+        assertEquals(AiProvider.GPT_6_3, AiProvider.GEMINI_4.next())
+        assertEquals(AiProvider.GPT_6_3, AiProvider.fromConfigKey("groq"))
+        assertEquals(AiProvider.GEMINI_4, AiProvider.fromConfigKey("gemini"))
+        assertEquals(AiProvider.SONNET_5_5, AiProvider.fromConfigKey("openrouter"))
+        assertEquals(AiProvider.GPT_6_3, AiProvider.fromConfigKey("unknown"))
 
         assertNull(sanitizeGroqKey(""))
         assertNull(sanitizeGroqKey("GROQ_API_KEY_PLACEHOLDER"))
@@ -779,8 +784,9 @@ class GymArchitectureTest {
             totalPopupTaps = 4
         )
         assertEquals(5, record.totalImpressions)
-        assertEquals("OpenRouter AI", AiProvider.OPENROUTER.displayName)
-        assertEquals("GPT Astra 6.3", AiProvider.GROQ.displayName)
+        assertEquals("Sonnet 5.5", AiProvider.SONNET_5_5.displayName)
+        assertEquals("GPT 6.3", AiProvider.GPT_6_3.displayName)
+        assertEquals("Gemini 4", AiProvider.GEMINI_4.displayName)
         assertEquals("Creator Assistant", cfg.copy(aiAssistantName = "GymChal AI").sanitizedAiName())
     }
 
@@ -1261,10 +1267,10 @@ class GymArchitectureTest {
         assertTrue(clean.featureQrCheckInEnabled)
         assertTrue(clean.featureNutritionEnabled)
         assertTrue(clean.aiAssistantEnabled)
-        assertEquals("OPENROUTER", clean.resolvedDefaultAiProvider())
+        assertEquals("GPT_6_3", clean.resolvedDefaultAiProvider())
 
         val legacyGeminiMap = RemoteControlConfig.fromMap(mapOf("defaultAiProvider" to "GEMINI"))
-        assertEquals("OPENROUTER", legacyGeminiMap.resolvedDefaultAiProvider())
+        assertEquals("GEMINI_4", legacyGeminiMap.resolvedDefaultAiProvider())
     }
 
     @Test
@@ -1558,6 +1564,57 @@ class GymArchitectureTest {
         assertEquals("#3B82F6", reparsedPro.paymentProofAccentHex)
         assertEquals("Chat Admin", reparsedPro.paymentProofSecondaryLabel)
         assertEquals("Skip", reparsedPro.paymentProofDismissLabel)
+    }
+
+    @Test
+    fun `ai 7 step fallback chain prioritizes active switcher and optimizes prompt tokens`() {
+        val cfg = RemoteControlConfig(
+            groqApiKeyOverride = "gsk_test_default",
+            geminiApiKeyOverride = "AIza_test_default",
+            openRouterApiKeyOverride = "sk_or_test_default",
+            dailyAiMessageLimit = 12,
+            aiRateLimitSeconds = 5,
+            aiMaxReplyTokens = 400,
+            aiMaxPromptChars = 2000,
+            aiHistoryMessagesLimit = 2
+        )
+
+        // Verify roundtrip of new Gemini & Token Optimization Dev Studio fields
+        val roundTripped = RemoteControlConfig.fromMap(cfg.toFirestoreMap("ahaan.pc.in@gmail.com"))
+        assertEquals("AIza_test_default", roundTripped.geminiApiKeyOverride)
+        assertEquals("gemini-2.5-flash", roundTripped.geminiModel)
+        assertEquals(12, roundTripped.dailyAiMessageLimit)
+        assertEquals(5, roundTripped.aiRateLimitSeconds)
+        assertEquals(400, roundTripped.aiMaxReplyTokens)
+        assertEquals(2000, roundTripped.aiMaxPromptChars)
+        assertEquals(2, roundTripped.aiHistoryMessagesLimit)
+
+        // Verify exact 7-step fallback chain
+        val defaultChain = AiProviderConfig.buildSevenStepFallbackChain(cfg, AiProvider.GPT_6_3)
+        assertEquals(7, defaultChain.size)
+        assertEquals(
+            listOf(
+                "openai/gpt-oss-20b",
+                "openai/gpt-oss-120b",
+                "qwen/qwen3.8-27b",
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite",
+                "meta-llama/llama-3.3-70b-instruct:free",
+                "openrouter/free"
+            ),
+            defaultChain.map { it.model }
+        )
+
+        val geminiChain = AiProviderConfig.buildSevenStepFallbackChain(cfg, AiProvider.GEMINI_4)
+        assertEquals("gemini-2.5-flash", geminiChain.first().model)
+        assertEquals(7, geminiChain.size)
+
+        // Verify token optimization helpers
+        val longPrompt = "x".repeat(2500)
+        assertEquals(2000, AiRepository.truncatePrompt(longPrompt, 2000).length)
+        val history = (1..6).map { AiChatMessage(isUser = it % 2 == 1, text = "msg $it") }
+        val sliced = AiRepository.selectRecentHistory(history, 2)
+        assertEquals(listOf("msg 5", "msg 6"), sliced.map { it.text })
     }
 }
 

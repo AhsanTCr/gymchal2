@@ -132,19 +132,23 @@ data class RemoteControlConfig(
     val aiAssistantEnabled: Boolean = true,
     val aiPausedTitle: String = "AI Assistant Paused",
     val aiPausedMessage: String = "The assistant is temporarily offline for tuning. Please check back shortly.",
-    val defaultAiProvider: String = "OPENROUTER",
+    val defaultAiProvider: String = "GPT_6_3",
     val allowMemberAiSwitch: Boolean = true,
     val aiAssistantName: String = "Creator Assistant",
     val aiWelcomeMessage: String = "Assalam-o-Alaikum! Ask me anything about AhsanTCr, club memberships, QR check-in, or nutrition.",
     val creatorAiKnowledge: String = "",
     val aiSystemPromptOverride: String = "You are a helpful, concise fitness and club assistant.",
-    val groqModel: String = "llama-3.3-70b-versatile",
+    val groqModel: String = "openai/gpt-oss-20b",
     val groqApiKeyOverride: String = "",
     val openRouterModel: String = "openrouter/free",
     val openRouterApiKeyOverride: String = "",
-    val dailyAiMessageLimit: Int = 15,
-    val aiRateLimitSeconds: Int = 4,
-    val aiMaxReplyTokens: Int = 600,
+    val geminiModel: String = "gemini-2.5-flash",
+    val geminiApiKeyOverride: String = "",
+    val dailyAiMessageLimit: Int = 12,
+    val aiRateLimitSeconds: Int = 5,
+    val aiMaxReplyTokens: Int = 400,
+    val aiMaxPromptChars: Int = 2000,
+    val aiHistoryMessagesLimit: Int = 2,
 
     // Chat Moderation
     val maxChatEditMinutes: Int = 10,
@@ -174,8 +178,11 @@ data class RemoteControlConfig(
     val updatedByEmail: String = "",
     val updatedAtMs: Long = 0L
 ) {
-    fun resolvedDefaultAiProvider(): String =
-        if (defaultAiProvider.equals("GROQ", ignoreCase = true)) "GROQ" else "OPENROUTER"
+    fun resolvedDefaultAiProvider(): String = when (defaultAiProvider.trim().uppercase()) {
+        "GEMINI", "GEMINI_4" -> "GEMINI_4"
+        "OPENROUTER", "SONNET_5_5" -> "SONNET_5_5"
+        else -> "GPT_6_3"
+    }
 
     fun isFullLockActiveNow(nowMs: Long = System.currentTimeMillis()): Boolean =
         fullLockConfig.isActiveNow(nowMs)
@@ -303,13 +310,17 @@ data class RemoteControlConfig(
         put("aiWelcomeMessage", aiWelcomeMessage.trim())
         put("creatorAiKnowledge", creatorAiKnowledge.trim())
         put("aiSystemPromptOverride", aiSystemPromptOverride.trim())
-        put("groqModel", groqModel.trim().ifBlank { "llama-3.3-70b-versatile" })
+        put("groqModel", groqModel.trim().ifBlank { "openai/gpt-oss-20b" })
         put("groqApiKeyOverride", groqApiKeyOverride.trim())
         put("openRouterModel", openRouterModel.trim().ifBlank { "openrouter/free" })
         put("openRouterApiKeyOverride", openRouterApiKeyOverride.trim())
+        put("geminiModel", geminiModel.trim().ifBlank { "gemini-2.5-flash" })
+        put("geminiApiKeyOverride", geminiApiKeyOverride.trim())
         put("dailyAiMessageLimit", dailyAiMessageLimit.coerceIn(1, 500))
         put("aiRateLimitSeconds", aiRateLimitSeconds.coerceIn(1, 60))
         put("aiMaxReplyTokens", aiMaxReplyTokens.coerceIn(100, 4096))
+        put("aiMaxPromptChars", aiMaxPromptChars.coerceIn(250, 8000))
+        put("aiHistoryMessagesLimit", aiHistoryMessagesLimit.coerceIn(0, 12))
         put("maxChatEditMinutes", maxChatEditMinutes.coerceIn(1, 120))
         put("blockedChatUserIds", blockedChatUserIds.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(200))
         put("clubChatReadOnlyMode", clubChatReadOnlyMode)
@@ -549,8 +560,9 @@ data class RemoteControlConfig(
                 aiPausedMessage = (map["aiPausedMessage"] as? String)?.takeIf { it.isNotBlank() }
                     ?: defaults.aiPausedMessage,
                 defaultAiProvider = when ((map["defaultAiProvider"] as? String)?.trim()?.uppercase()) {
-                    "GROQ" -> "GROQ"
-                    "OPENROUTER", "GEMINI" -> "OPENROUTER"
+                    "GROQ", "GPT_6_3" -> "GPT_6_3"
+                    "OPENROUTER", "SONNET_5_5" -> "SONNET_5_5"
+                    "GEMINI", "GEMINI_4" -> "GEMINI_4"
                     else -> defaults.defaultAiProvider
                 },
                 allowMemberAiSwitch = (map["allowMemberAiSwitch"] as? Boolean) ?: defaults.allowMemberAiSwitch,
@@ -565,12 +577,19 @@ data class RemoteControlConfig(
                 openRouterModel = (map["openRouterModel"] as? String)?.takeIf { it.isNotBlank() }
                     ?: defaults.openRouterModel,
                 openRouterApiKeyOverride = (map["openRouterApiKeyOverride"] as? String).orEmpty(),
+                geminiModel = (map["geminiModel"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: defaults.geminiModel,
+                geminiApiKeyOverride = (map["geminiApiKeyOverride"] as? String).orEmpty(),
                 dailyAiMessageLimit = (map["dailyAiMessageLimit"] as? Number)?.toInt()?.coerceIn(1, 500)
                     ?: defaults.dailyAiMessageLimit,
                 aiRateLimitSeconds = (map["aiRateLimitSeconds"] as? Number)?.toInt()?.coerceIn(1, 60)
                     ?: defaults.aiRateLimitSeconds,
                 aiMaxReplyTokens = (map["aiMaxReplyTokens"] as? Number)?.toInt()?.coerceIn(100, 4096)
                     ?: defaults.aiMaxReplyTokens,
+                aiMaxPromptChars = (map["aiMaxPromptChars"] as? Number)?.toInt()?.coerceIn(250, 8000)
+                    ?: defaults.aiMaxPromptChars,
+                aiHistoryMessagesLimit = (map["aiHistoryMessagesLimit"] as? Number)?.toInt()?.coerceIn(0, 12)
+                    ?: defaults.aiHistoryMessagesLimit,
                 maxChatEditMinutes = (map["maxChatEditMinutes"] as? Number)?.toInt()?.coerceIn(1, 120)
                     ?: defaults.maxChatEditMinutes,
                 blockedChatUserIds = parsedBlockedChatIds,

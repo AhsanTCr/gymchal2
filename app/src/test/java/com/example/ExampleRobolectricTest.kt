@@ -8,9 +8,23 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.features.ai.AiChatMessage
+import com.example.features.ai.AiProvider
 import com.example.features.ai.AiQuotaCheckResult
 import com.example.features.ai.AiQuotaPrefs
+import com.example.features.ai.AiRepository
+import com.example.features.ai.AiRepositoryResult
+import com.example.features.ai.ByokKeyConfig
+import com.example.features.ai.ByokProvider
 import com.example.features.ai.CreatorQuickInfoSnapshot
+import com.example.features.ai.SecureKeyManager
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
 import com.example.remote.PaymentFollowUpSource
 import com.example.remote.PaymentProofFollowUpPrefs
 import com.example.remote.ProRestrictionTrigger
@@ -243,6 +257,146 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("pro_upgrade_stage_two").assertIsDisplayed()
+    }
+
+    @Test
+    fun `secure key manager enforces 5s cooldown 12 daily limit and byok bypass`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = SecureKeyManager(context, "byok_test_user")
+        manager.clearByokKey()
+        val t0 = 1_765_500_000_000L
+
+        assertFalse(manager.hasByokKey())
+        assertTrue(manager.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0) is AiQuotaCheckResult.Allowed)
+        manager.recordSend(countTowardDailyFreeQuota = true, nowMs = t0)
+
+        // 5-second cooldown active at t0 + 2s
+        assertEquals(3, manager.getCooldownRemainingSeconds(cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0 + 2000L))
+        assertTrue(manager.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0 + 2000L) is AiQuotaCheckResult.Blocked)
+
+        // After 5s cooldown -> 2nd free request succeeds
+        assertTrue(manager.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0 + 5500L) is AiQuotaCheckResult.Allowed)
+        manager.recordSend(countTowardDailyFreeQuota = true, nowMs = t0 + 5500L)
+
+        // 2/2 daily limit reached after cooldown
+        val limitBlocked = manager.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0 + 12_000L)
+        assertTrue(limitBlocked is AiQuotaCheckResult.Blocked && limitBlocked.isDailyLimit)
+
+        // Saving BYOK key bypasses daily free limit without losing saved count
+        assertTrue(manager.saveByokKey(ByokProvider.GROQ, "gsk_my_personal_key"))
+        assertTrue(manager.hasByokKey())
+        assertEquals(ByokProvider.GROQ, manager.getByokConfig()?.provider)
+        assertTrue(manager.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0 + 12_000L) is AiQuotaCheckResult.Allowed)
+
+        manager.clearByokKey()
+        assertFalse(manager.hasByokKey())
+    }
+
+    @Test
+    fun `ai repository executes 7 step fallback on 429 and 5xx and routes byok directly`() = runBlocking {
+        val cfg = RemoteControlConfig(
+            groqApiKeyOverride = "gsk_test_default",
+            geminiApiKeyOverride = "AIza_test_default",
+            openRouterApiKeyOverride = "sk_or_test_default",
+            dailyAiMessageLimit = 12,
+            aiRateLimitSeconds = 5,
+            aiMaxReplyTokens = 400,
+            aiMaxPromptChars = 2000,
+            aiHistoryMessagesLimit = 2
+        )
+        val longPrompt = "x".repeat(2500)
+        val history = (1..6).map { AiChatMessage(isUser = it % 2 == 1, text = "msg $it") }
+
+        val attemptedModels = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val reqJson = JSONObject(req.body.let { body ->
+                    val buffer = okio.Buffer()
+                    body?.writeTo(buffer)
+                    buffer.readUtf8()
+                })
+                val model = reqJson.getString("model")
+                attemptedModels.add(model)
+                assertEquals(400, reqJson.getInt("max_tokens"))
+                // System + 2 history + 1 user = 4 messages max
+                assertEquals(4, reqJson.getJSONArray("messages").length())
+
+                when (attemptedModels.size) {
+                    1 -> Response.Builder()
+                        .request(req).protocol(Protocol.HTTP_1_1).code(429).message("Too Many Requests")
+                        .body("""{"error":"rate limit"}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                    2 -> Response.Builder()
+                        .request(req).protocol(Protocol.HTTP_1_1).code(500).message("Server Error")
+                        .body("""{"error":"internal"}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                    3 -> Response.Builder()
+                        .request(req).protocol(Protocol.HTTP_1_1).code(503).message("Unavailable")
+                        .body("""{"error":"busy"}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                    else -> Response.Builder()
+                        .request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body(
+                            """{"model":"$model","choices":[{"message":{"content":"Hydrate well today!"}}]}"""
+                                .toResponseBody("application/json".toMediaType())
+                        )
+                        .build()
+                }
+            }
+            .build()
+
+        val repo = AiRepository(client)
+        val result = repo.generateReply(
+            rawPrompt = longPrompt,
+            priorTurns = history,
+            systemPrompt = "You are a club helper.",
+            remoteConfig = cfg,
+            selectedProvider = AiProvider.GPT_6_3,
+            byokConfig = null
+        )
+        assertTrue(result is AiRepositoryResult.Success)
+        val success = result as AiRepositoryResult.Success
+        assertEquals("Hydrate well today!", success.fullText)
+        assertEquals("gemini-2.5-flash", success.modelUsed)
+        assertFalse(success.usedByok)
+        assertEquals(
+            listOf("openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "gemini-2.5-flash"),
+            attemptedModels
+        )
+
+        var capturedAuth = ""
+        var capturedModel = ""
+        val byokClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedAuth = req.header("Authorization").orEmpty()
+                val buffer = okio.Buffer()
+                req.body?.writeTo(buffer)
+                val reqJson = JSONObject(buffer.readUtf8())
+                capturedModel = reqJson.getString("model")
+                Response.Builder()
+                    .request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body(
+                        """{"model":"$capturedModel","choices":[{"message":{"content":"BYOK ok"}}]}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
+                    .build()
+            }
+            .build()
+
+        val byokRes = AiRepository(byokClient).generateReply(
+            rawPrompt = "Check macros",
+            priorTurns = emptyList(),
+            systemPrompt = "Helper",
+            remoteConfig = cfg,
+            selectedProvider = AiProvider.GPT_6_3,
+            byokConfig = ByokKeyConfig(ByokProvider.GEMINI, "AIza_personal_123")
+        )
+        assertTrue(byokRes is AiRepositoryResult.Success)
+        assertTrue((byokRes as AiRepositoryResult.Success).usedByok)
+        assertEquals("Bearer AIza_personal_123", capturedAuth)
+        assertEquals("gemini-2.5-flash", capturedModel)
     }
 }
 

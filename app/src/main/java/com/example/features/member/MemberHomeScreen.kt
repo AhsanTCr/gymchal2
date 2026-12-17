@@ -72,6 +72,7 @@ fun MemberHomeScreen(
     remoteConfig: RemoteControlConfig = RemoteControlConfig(),
     shouldAutoPeekRank: Boolean = false,
     onAutoPeekRankCompleted: () -> Unit = {},
+    ringBadgeCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -172,21 +173,30 @@ fun MemberHomeScreen(
                             onClick = onNavigateToAnnouncements,
                             modifier = Modifier.testTag("home_announcements_bell")
                         ) {
-                            Surface(
-                                modifier = Modifier.size(40.dp),
-                                shape = CircleShape,
-                                color = if (isDark) Color(0xFF142038) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isDark) Color(0xFF253759) else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Notifications,
-                                        contentDescription = stringResource(R.string.cd_notifications),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(20.dp)
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Surface(
+                                    modifier = Modifier.size(40.dp),
+                                    shape = CircleShape,
+                                    color = if (isDark) Color(0xFF142038) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isDark) Color(0xFF253759) else MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Notifications,
+                                            contentDescription = stringResource(R.string.cd_notifications),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (ringBadgeCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .background(semantic.infoCyan, CircleShape)
                                     )
                                 }
                             }
@@ -376,19 +386,7 @@ fun MemberHomeScreen(
                     )
                 }
 
-                // 2. 7-Day Rhythm Strip with Tap-to-Check-In & Inline History Inspection
-                if (!remoteConfig.homeHideWeeklyRhythm && state.weeklyRhythmDays.isNotEmpty()) {
-                    item {
-                        WeeklyRhythmStripCard(
-                            days = state.weeklyRhythmDays,
-                            completedCount = state.weeklyCompletedCount,
-                            targetCount = state.weeklyTargetCount,
-                            onCheckInClick = onNavigateToQrAttendance
-                        )
-                    }
-                }
-
-                // 2b. Active Weekly Challenge Card
+                // 2. Active Weekly Challenge Card
                 state.weeklyChallenge?.let { challenge ->
                     item {
                         WeeklyChallengeCard(
@@ -412,17 +410,6 @@ fun MemberHomeScreen(
                         membership = membership,
                         onManageMembership = onNavigateToMembership
                     )
-                }
-
-                // 4. Club Pulse Spotlight
-                if (!remoteConfig.homeHideClubSpotlight) {
-                    item {
-                        ClubPulseSpotlightCard(
-                            announcement = state.latestAnnouncement,
-                            activeOffer = state.activeOffer,
-                            onOpenAnnouncements = onNavigateToAnnouncements
-                        )
-                    }
                 }
             }
         }

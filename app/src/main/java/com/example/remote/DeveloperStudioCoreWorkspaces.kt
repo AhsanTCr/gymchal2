@@ -371,16 +371,24 @@ internal fun StudioAiPane(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             FilterChip(
-                selected = draft.resolvedDefaultAiProvider() == "GROQ",
-                onClick = { onUpdateDraft(draft.copy(defaultAiProvider = "GROQ")) },
-                label = { Text("GPT Astra 6.3") }
+                selected = draft.resolvedDefaultAiProvider() == "GPT_6_3",
+                onClick = { onUpdateDraft(draft.copy(defaultAiProvider = "GPT_6_3")) },
+                label = { Text("GPT 6.3") }
             )
             FilterChip(
-                selected = draft.resolvedDefaultAiProvider() == "OPENROUTER",
-                onClick = { onUpdateDraft(draft.copy(defaultAiProvider = "OPENROUTER")) },
-                label = { Text("OpenRouter AI") }
+                selected = draft.resolvedDefaultAiProvider() == "SONNET_5_5",
+                onClick = { onUpdateDraft(draft.copy(defaultAiProvider = "SONNET_5_5")) },
+                label = { Text("Sonnet 5.5") }
+            )
+            FilterChip(
+                selected = draft.resolvedDefaultAiProvider() == "GEMINI_4",
+                onClick = { onUpdateDraft(draft.copy(defaultAiProvider = "GEMINI_4")) },
+                label = { Text("Gemini 4") }
             )
         }
         OutlinedTextField(
@@ -417,11 +425,11 @@ internal fun StudioAiPane(
     }
 
     StudioSectionCard(
-        title = "Models, Keys & Limits",
-        subtitle = "Select Groq and OpenRouter models, optional key overrides, and rate limits"
+        title = "Providers, Keys & Token Limits",
+        subtitle = "7-step fallback keys (Groq, Google AI Studio Gemini, OpenRouter) plus rate & token controls"
     ) {
         Text(
-            text = "OpenRouter Model",
+            text = "Groq Model (GPT 6.3 Primary)",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -430,41 +438,10 @@ internal fun StudioAiPane(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf(
-                "openrouter/free",
-                "deepseek/deepseek-chat",
-                "deepseek/deepseek-r1",
-                "anthropic/claude-3.5-sonnet",
-                "qwen/qwen-2.5-72b-instruct"
-            ).forEach { modelId ->
-                FilterChip(
-                    selected = draft.openRouterModel == modelId,
-                    onClick = { onUpdateDraft(draft.copy(openRouterModel = modelId)) },
-                    label = { Text(modelId) }
-                )
-            }
-        }
-        OutlinedTextField(
-            value = draft.openRouterApiKeyOverride,
-            onValueChange = { onUpdateDraft(draft.copy(openRouterApiKeyOverride = it)) },
-            label = { Text("OpenRouter API Key Override") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Text(
-            text = "Groq Model (GPT Astra 6.3)",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(
-                "llama-3.3-70b-versatile",
-                "openai/gpt-oss-120b",
                 "openai/gpt-oss-20b",
-                "llama-3.1-8b-instant",
+                "openai/gpt-oss-120b",
+                "qwen/qwen3.8-27b",
+                "llama-3.3-70b-versatile",
                 "qwen/qwen3-32b"
             ).forEach { modelId ->
                 FilterChip(
@@ -481,8 +458,68 @@ internal fun StudioAiPane(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+
+        Text(
+            text = "Google AI Studio Model (Gemini 4 • Direct API)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite"
+            ).forEach { modelId ->
+                FilterChip(
+                    selected = draft.geminiModel == modelId,
+                    onClick = { onUpdateDraft(draft.copy(geminiModel = modelId)) },
+                    label = { Text(modelId) }
+                )
+            }
+        }
+        OutlinedTextField(
+            value = draft.geminiApiKeyOverride,
+            onValueChange = { onUpdateDraft(draft.copy(geminiApiKeyOverride = it)) },
+            label = { Text("Google Gemini API Key Override (No Firebase)") },
+            placeholder = { Text("AIza...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text(
+            text = "OpenRouter Model (Sonnet 5.5 Fallback)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                "meta-llama/llama-3.3-70b-instruct:free",
+                "openrouter/free",
+                "deepseek/deepseek-chat",
+                "anthropic/claude-3.5-sonnet"
+            ).forEach { modelId ->
+                FilterChip(
+                    selected = draft.openRouterModel == modelId,
+                    onClick = { onUpdateDraft(draft.copy(openRouterModel = modelId)) },
+                    label = { Text(modelId) }
+                )
+            }
+        }
+        OutlinedTextField(
+            value = draft.openRouterApiKeyOverride,
+            onValueChange = { onUpdateDraft(draft.copy(openRouterApiKeyOverride = it)) },
+            label = { Text("OpenRouter API Key Override") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
         SliderWithStepper(
-            label = "Daily Messages",
+            label = "Daily Free Limit",
             value = draft.dailyAiMessageLimit,
             valueRange = 1..200,
             step = 1,
@@ -502,6 +539,20 @@ internal fun StudioAiPane(
             valueRange = 100..2048,
             step = 50,
             onValueChange = { onUpdateDraft(draft.copy(aiMaxReplyTokens = it)) }
+        )
+        SliderWithStepper(
+            label = "Max Prompt Chars",
+            value = draft.aiMaxPromptChars,
+            valueRange = 250..4000,
+            step = 250,
+            onValueChange = { onUpdateDraft(draft.copy(aiMaxPromptChars = it)) }
+        )
+        SliderWithStepper(
+            label = "History Turns Sent",
+            value = draft.aiHistoryMessagesLimit,
+            valueRange = 0..10,
+            step = 1,
+            onValueChange = { onUpdateDraft(draft.copy(aiHistoryMessagesLimit = it)) }
         )
     }
 }
