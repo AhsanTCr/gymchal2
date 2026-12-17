@@ -638,18 +638,6 @@ internal fun StudioUpdatesAndJsonPane(
     var showJsonEditor by remember { mutableStateOf(false) }
 
     StudioSectionCard(
-        title = "Developer Studio Access",
-        subtitle = "When ${AppConfig.DEVELOPER_AUTHORIZED_EMAIL} has a verified Gmail session, 7-tap opens Studio directly without asking for a password"
-    ) {
-        StudioSwitchRow(
-            title = "Open Without Password (Verified Gmail)",
-            checked = draft.developerPasswordlessWhenVerified
-        ) {
-            onUpdateDraft(draft.copy(developerPasswordlessWhenVerified = it))
-        }
-    }
-
-    StudioSectionCard(
         title = "Forced GitHub Update",
         subtitle = "Control minimum app version and release update checks"
     ) {

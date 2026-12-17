@@ -91,11 +91,3 @@
 -keepclassmembers class **$Companion {
     public *;
 }
-
-# Strip verbose/debug logging from release APKs
--assumenosideeffects class android.util.Log {
-    public static boolean isLoggable(java.lang.String, int);
-    public static int v(...);
-    public static int d(...);
-}
-

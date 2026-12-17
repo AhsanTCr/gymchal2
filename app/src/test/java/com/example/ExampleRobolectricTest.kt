@@ -5,19 +5,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.features.ai.AiQuotaCheckResult
 import com.example.features.ai.AiQuotaPrefs
 import com.example.features.ai.CreatorQuickInfoSnapshot
 import com.example.remote.PaymentFollowUpSource
 import com.example.remote.PaymentProofFollowUpPrefs
-import com.example.remote.ProRestrictionTrigger
-import com.example.remote.ProUpgradeConfig
-import com.example.remote.ProUpgradePopupDialog
-import com.example.remote.ProUpgradeRequest
-import com.example.remote.RemoteControlConfig
 import com.example.ui.theme.ApexPulseTheme
 import com.example.ui.theme.AppThemeMode
 import com.example.updater.AppUpdateManagerState
@@ -169,80 +162,6 @@ class ExampleRobolectricTest {
             PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid)
         )
         assertNull(PaymentProofFollowUpPrefs.consumeIfReadyOnAppOpen(context, uid))
-    }
-
-    @Test
-    fun `pro upgrade popup starts on cause stage and opens plans on button tap`() {
-        val cfg = RemoteControlConfig(
-            proConfig = ProUpgradeConfig(
-                enabled = true,
-                twoPartModeEnabled = true,
-                stageOneAutoAdvanceSeconds = 5,
-                stageOneButtonLabel = "See Pro Plans",
-                title = "GymChal Pro Plans",
-                triggerCustomTitles = mapOf(
-                    ProRestrictionTrigger.AI_DAILY_LIMIT.key to "Custom AI Limit Hit"
-                )
-            )
-        )
-
-        composeRule.setContent {
-            ApexPulseTheme(themeMode = AppThemeMode.DARK) {
-                ProUpgradePopupDialog(
-                    request = ProUpgradeRequest(
-                        trigger = ProRestrictionTrigger.AI_DAILY_LIMIT,
-                        isPreviewFromStudio = true
-                    ),
-                    remoteConfig = cfg,
-                    currentUid = "u1",
-                    onDismiss = {}
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("pro_upgrade_stage_one").assertIsDisplayed()
-        composeRule.onNodeWithText("Custom AI Limit Hit").assertIsDisplayed()
-        composeRule.onNodeWithTag("pro_upgrade_stage_two").assertDoesNotExist()
-
-        composeRule.onNodeWithTag("pro_upgrade_stage_one_button").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("pro_upgrade_stage_two").assertIsDisplayed()
-        composeRule.onNodeWithText("GymChal Pro Plans").assertIsDisplayed()
-        composeRule.onNodeWithTag("pro_upgrade_cta_button").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun `pro upgrade popup automatically opens plans after waiting more than 3 seconds`() {
-        val cfg = RemoteControlConfig(
-            proConfig = ProUpgradeConfig(
-                enabled = true,
-                twoPartModeEnabled = true,
-                stageOneAutoAdvanceSeconds = 3
-            )
-        )
-
-        composeRule.setContent {
-            ApexPulseTheme(themeMode = AppThemeMode.DARK) {
-                ProUpgradePopupDialog(
-                    request = ProUpgradeRequest(
-                        trigger = ProRestrictionTrigger.CHAT_EDIT_EXPIRED,
-                        isPreviewFromStudio = true
-                    ),
-                    remoteConfig = cfg,
-                    currentUid = "u1",
-                    onDismiss = {}
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("pro_upgrade_stage_one").assertIsDisplayed()
-        composeRule.onNodeWithTag("pro_upgrade_stage_two").assertDoesNotExist()
-
-        composeRule.mainClock.advanceTimeBy(3500L)
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("pro_upgrade_stage_two").assertIsDisplayed()
     }
 }
 

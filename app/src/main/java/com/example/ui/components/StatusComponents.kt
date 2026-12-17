@@ -164,18 +164,15 @@ fun MetricStatCard(
 fun OfflineStatusBanner(
     modifier: Modifier = Modifier,
     title: String = "Offline — Connect to the internet",
-    onRetryCheck: (() -> Unit)? = null,
     testTag: String = "offline_status_banner"
 ) {
     val semantic = LocalGymSemanticColors.current
     Surface(
-        onClick = { onRetryCheck?.invoke() },
-        enabled = onRetryCheck != null,
         modifier = modifier
             .fillMaxWidth()
             .testTag(testTag),
         shape = RoundedCornerShape(16.dp),
-        color = semantic.warningAmberContainer.copy(alpha = 0.90f),
+        color = semantic.warningAmberContainer.copy(alpha = 0.88f),
         border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.45f)),
         tonalElevation = 1.dp
     ) {
@@ -204,13 +201,6 @@ fun OfflineStatusBanner(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
-            if (onRetryCheck != null) {
-                Text(
-                    text = "Recheck",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = semantic.warningAmber
-                )
-            }
         }
     }
 }

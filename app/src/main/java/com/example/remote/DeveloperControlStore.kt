@@ -6,14 +6,12 @@ import com.example.config.AppConfig
 import com.example.database.ClubChatMessageDoc
 import com.example.database.DatabaseConfig
 import com.example.database.LeaderboardStatDoc
-import com.example.database.findFirestoreException
 import com.example.database.safeFirebaseAuth
 import com.example.database.safeFirebaseFirestore
 import com.example.database.toFriendlyFirestoreMessage
 import com.example.updater.AppUpdateManager
 import com.example.utils.NetworkConnectivityHelper
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
@@ -47,8 +45,6 @@ object DeveloperControlStore {
     private const val KEY_POPUP_LAST_SHOWN_PREFIX = "popup_last_shown_"
     private const val KEY_POPUP_COUNT_PREFIX = "popup_count_"
     private const val KEY_LAST_BROADCAST_ID = "last_delivered_broadcast_id"
-    private const val KEY_SEEN_INTRO_CAMPAIGN_PREFIX = "seen_feature_intro_"
-    private const val KEY_SEEN_INTRO_BADGE_PREFIX = "seen_feature_badge_"
 
     private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
@@ -133,41 +129,8 @@ object DeveloperControlStore {
         return ok
     }
 
-    fun canOpenStudioWithoutPin(
-        email: String?,
-        isEmailVerified: Boolean,
-        passwordlessEnabled: Boolean = _state.value.effectiveConfig.developerPasswordlessWhenVerified
-    ): Boolean {
-        if (!passwordlessEnabled || !isEmailVerified) return false
-        return email?.trim()?.equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true) == true
-    }
-
-    fun canOpenStudioWithoutPin(context: Context): Boolean {
-        val user = safeFirebaseAuth(context)?.currentUser ?: return false
-        return canOpenStudioWithoutPin(
-            email = user.email,
-            isEmailVerified = user.isEmailVerified,
-            passwordlessEnabled = _state.value.effectiveConfig.developerPasswordlessWhenVerified
-        )
-    }
-
-    fun unlockVerifiedOwnerSession(context: Context): Boolean {
-        val allowed = canOpenStudioWithoutPin(context)
-        if (allowed) {
-            _state.update { it.copy(isPinUnlockedSession = true) }
-        }
-        return allowed
-    }
-
     fun lockStudioSession() {
-        _state.update {
-            it.copy(
-                isPinUnlockedSession = false,
-                isFeatureIntroPreviewActive = false,
-                isTimedPopupPreviewFromStudio = false,
-                isPaymentProofPreviewActive = false
-            )
-        }
+        _state.update { it.copy(isPinUnlockedSession = false) }
     }
 
     fun canPublishToGlobalCloud(context: Context): Boolean {
@@ -216,12 +179,6 @@ object DeveloperControlStore {
         scope.launch {
             _state.update { it.copy(isPublishing = true, publishFeedback = null) }
             try {
-                if (user != null && !user.isEmailVerified) {
-                    runCatching {
-                        user.reload().await()
-                        user.getIdToken(true).await()
-                    }
-                }
                 firestore.document(AppConfig.REMOTE_CONTROL_DOC_PATH)
                     .set(draft.toFirestoreMap(email))
                     .await()
@@ -244,11 +201,7 @@ object DeveloperControlStore {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = toStudioWriteErrorMessage(
-                    appContext,
-                    e,
-                    "Failed to publish live configuration."
-                )
+                val msg = e.toFriendlyFirestoreMessage("Failed to publish live configuration.")
                 _state.update {
                     it.copy(isPublishing = false, publishFeedback = msg)
                 }
@@ -270,7 +223,6 @@ object DeveloperControlStore {
         val cleanDefaults = RemoteControlConfig.factoryNormalDefaults()
 
         resetPopupCooldowns(appContext, popupId = null)
-        clearSeenFeatureIntros(appContext)
         prefs(appContext).edit()
             .remove(KEY_CACHED_JSON)
             .remove(KEY_LAST_BROADCAST_ID)
@@ -283,11 +235,8 @@ object DeveloperControlStore {
                 liveConfig = cleanDefaults,
                 localPreviewConfig = null,
                 activeTimedPopupId = null,
-                isTimedPopupPreviewFromStudio = false,
                 popupShownThisSession = false,
-                activeProUpgradeRequest = null,
-                isFeatureIntroPreviewActive = false,
-                isPaymentProofPreviewActive = false
+                activeProUpgradeRequest = null
             )
         }
 
@@ -315,16 +264,9 @@ object DeveloperControlStore {
             return
         }
 
-        val user = auth?.currentUser
         scope.launch {
             _state.update { it.copy(isPublishing = true, publishFeedback = null) }
             try {
-                if (user != null && !user.isEmailVerified) {
-                    runCatching {
-                        user.reload().await()
-                        user.getIdToken(true).await()
-                    }
-                }
                 firestore.document(AppConfig.REMOTE_CONTROL_DOC_PATH)
                     .set(cleanDefaults.toFirestoreMap(email))
                     .await()
@@ -347,11 +289,7 @@ object DeveloperControlStore {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = toStudioWriteErrorMessage(
-                    appContext,
-                    e,
-                    "Local settings reset, but failed to sync cloud reset."
-                )
+                val msg = e.toFriendlyFirestoreMessage("Local settings reset, but failed to sync cloud reset.")
                 _state.update { it.copy(isPublishing = false, publishFeedback = msg) }
                 onComplete(false, msg, cleanDefaults)
             }
@@ -414,7 +352,7 @@ object DeveloperControlStore {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onComplete(false, toStudioWriteErrorMessage(appContext, e, "Failed to delete Club Lounge message."))
+                onComplete(false, e.toFriendlyFirestoreMessage("Failed to delete Club Lounge message."))
             }
         }
     }
@@ -462,54 +400,17 @@ object DeveloperControlStore {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onComplete(false, toStudioWriteErrorMessage(appContext, e, "Failed to clear Club Lounge history."))
+                onComplete(false, e.toFriendlyFirestoreMessage("Failed to clear Club Lounge history."))
             }
         }
     }
 
-    private fun toStudioWriteErrorMessage(
-        context: Context,
-        e: Throwable,
-        fallback: String
-    ): String {
-        val fs = e.findFirestoreException()
-        if (fs?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-            val user = safeFirebaseAuth(context)?.currentUser
-            val email = user?.email.orEmpty()
-            val verified = user?.isEmailVerified == true
-            return if (email.equals(AppConfig.DEVELOPER_AUTHORIZED_EMAIL, ignoreCase = true) && !verified) {
-                "Publish blocked: $email is not email-verified in Firebase Auth (email_verified=false). Tap 'Send Verification Email' in Developer Studio, open the link, then tap 'Refresh Session'."
-            } else {
-                "Firestore denied write on ${AppConfig.REMOTE_CONTROL_DOC_PATH}. Verify your Firebase Console Firestore Rules allow isDeveloperStudioOwner() ($email, email_verified=$verified)."
-            }
-        }
-        return e.toFriendlyFirestoreMessage(fallback)
-    }
-
-    fun triggerTestPopup(popupId: String, fromStudio: Boolean = true) {
-        _state.update {
-            it.copy(
-                activeTimedPopupId = popupId,
-                isTimedPopupPreviewFromStudio = fromStudio
-            )
-        }
+    fun triggerTestPopup(popupId: String) {
+        _state.update { it.copy(activeTimedPopupId = popupId) }
     }
 
     fun dismissActiveTimedPopup() {
-        _state.update {
-            it.copy(
-                activeTimedPopupId = null,
-                isTimedPopupPreviewFromStudio = false
-            )
-        }
-    }
-
-    fun openPaymentProofPreview() {
-        _state.update { it.copy(isPaymentProofPreviewActive = true) }
-    }
-
-    fun dismissPaymentProofPreview() {
-        _state.update { it.copy(isPaymentProofPreviewActive = false) }
+        _state.update { it.copy(activeTimedPopupId = null) }
     }
 
     fun openProUpgradePopup(
@@ -585,7 +486,6 @@ object DeveloperControlStore {
         _state.update {
             it.copy(
                 activeTimedPopupId = popup.id,
-                isTimedPopupPreviewFromStudio = false,
                 popupShownThisSession = true
             )
         }
@@ -621,57 +521,6 @@ object DeveloperControlStore {
     fun markBroadcastDelivered(context: Context, broadcastId: String) {
         if (broadcastId.isBlank()) return
         prefs(context).edit().putString(KEY_LAST_BROADCAST_ID, broadcastId).apply()
-    }
-
-    fun triggerFeatureIntroPreview() {
-        _state.update { it.copy(isFeatureIntroPreviewActive = true) }
-    }
-
-    fun dismissFeatureIntroPreview() {
-        _state.update { it.copy(isFeatureIntroPreviewActive = false) }
-    }
-
-    fun hasSeenFeatureIntro(context: Context, uid: String, campaignId: String): Boolean {
-        val cleanCampaign = campaignId.trim()
-        if (cleanCampaign.isBlank()) return true
-        val userKey = uid.trim().ifBlank { "default" }
-        return prefs(context).getString("$KEY_SEEN_INTRO_CAMPAIGN_PREFIX$userKey", null) == cleanCampaign
-    }
-
-    fun markFeatureIntroSeen(context: Context, uid: String, campaignId: String) {
-        val cleanCampaign = campaignId.trim()
-        if (cleanCampaign.isBlank()) return
-        val userKey = uid.trim().ifBlank { "default" }
-        prefs(context).edit()
-            .putString("$KEY_SEEN_INTRO_CAMPAIGN_PREFIX$userKey", cleanCampaign)
-            .apply()
-    }
-
-    fun hasSeenFeatureIntroBadge(context: Context, uid: String, campaignId: String): Boolean {
-        val cleanCampaign = campaignId.trim()
-        if (cleanCampaign.isBlank()) return true
-        val userKey = uid.trim().ifBlank { "default" }
-        return prefs(context).getString("$KEY_SEEN_INTRO_BADGE_PREFIX$userKey", null) == cleanCampaign
-    }
-
-    fun markFeatureIntroBadgeSeen(context: Context, uid: String, campaignId: String) {
-        val cleanCampaign = campaignId.trim()
-        if (cleanCampaign.isBlank()) return
-        val userKey = uid.trim().ifBlank { "default" }
-        prefs(context).edit()
-            .putString("$KEY_SEEN_INTRO_BADGE_PREFIX$userKey", cleanCampaign)
-            .apply()
-    }
-
-    fun clearSeenFeatureIntros(context: Context) {
-        val prefs = prefs(context)
-        val editor = prefs.edit()
-        prefs.all.keys.forEach { key ->
-            if (key.startsWith(KEY_SEEN_INTRO_CAMPAIGN_PREFIX) || key.startsWith(KEY_SEEN_INTRO_BADGE_PREFIX)) {
-                editor.remove(key)
-            }
-        }
-        editor.apply()
     }
 
     fun exportConfigToJson(config: RemoteControlConfig): String =
@@ -821,8 +670,6 @@ object DeveloperControlStore {
         put("broadcastSoundEnabled", config.broadcastSoundEnabled)
         put("proConfig", mapToJsonValue(config.proConfig.toMap()))
         put("proMemberUserIds", JSONArray(config.proMemberUserIds))
-        put("featureIntro", mapToJsonValue(config.featureIntro.toMap()))
-        put("developerPasswordlessWhenVerified", config.developerPasswordlessWhenVerified)
         put("updatedByEmail", config.updatedByEmail)
         put("updatedAtMs", config.updatedAtMs)
     }

@@ -117,8 +117,6 @@ fun MemberBottomBar(
     currentRoute: String?,
     onNavigate: (String) -> Unit,
     chatUnreadCount: Int = 0,
-    newBadgeRoute: String? = null,
-    newBadgeLabel: String = "NEW",
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -146,9 +144,7 @@ fun MemberBottomBar(
                         NavTabIcon(
                             tab = tab,
                             selected = selected,
-                            chatUnreadCount = chatUnreadCount,
-                            showNewBadge = newBadgeRoute == tab.route,
-                            newBadgeLabel = newBadgeLabel
+                            chatUnreadCount = chatUnreadCount
                         )
                     },
                     label = {
@@ -172,8 +168,6 @@ fun MemberNavigationRail(
     currentRoute: String?,
     onNavigate: (String) -> Unit,
     chatUnreadCount: Int = 0,
-    newBadgeRoute: String? = null,
-    newBadgeLabel: String = "NEW",
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -201,9 +195,7 @@ fun MemberNavigationRail(
                             NavTabIcon(
                                 tab = tab,
                                 selected = selected,
-                                chatUnreadCount = chatUnreadCount,
-                                showNewBadge = newBadgeRoute == tab.route,
-                                newBadgeLabel = newBadgeLabel
+                                chatUnreadCount = chatUnreadCount
                             )
                         },
                         label = {
@@ -232,9 +224,7 @@ fun MemberNavigationRail(
 private fun NavTabIcon(
     tab: BottomNavTab,
     selected: Boolean,
-    chatUnreadCount: Int,
-    showNewBadge: Boolean = false,
-    newBadgeLabel: String = "NEW"
+    chatUnreadCount: Int
 ) {
     val iconScale by animateFloatAsState(
         targetValue = if (selected) 1.1f else 1.0f,
@@ -275,27 +265,23 @@ private fun NavTabIcon(
                 )
             }
             AnimatedVisibility(
-                visible = chatUnreadCount > 0 || showNewBadge,
+                visible = chatUnreadCount > 0,
                 enter = scaleIn(
                     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)
                 ) + fadeIn(tween(160)),
                 exit = scaleOut() + fadeOut(tween(140))
             ) {
-                val badgeText = when {
-                    chatUnreadCount > 99 -> "99+"
-                    chatUnreadCount > 0 -> chatUnreadCount.toString()
-                    else -> newBadgeLabel.take(6).uppercase()
-                }
+                val badgeText = if (chatUnreadCount > 99) "99+" else chatUnreadCount.toString()
                 Surface(
                     modifier = Modifier.testTag("nav_tab_chat_badge"),
                     shape = CircleShape,
-                    color = if (chatUnreadCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.error,
                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface)
                 ) {
                     Text(
                         text = badgeText,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (chatUnreadCount > 0) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onError,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                         maxLines = 1,
                         softWrap = false
@@ -304,36 +290,11 @@ private fun NavTabIcon(
             }
         }
     } else {
-        Box(contentAlignment = Alignment.TopEnd) {
-            Icon(
-                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                contentDescription = tab.label,
-                modifier = Modifier.scale(iconScale)
-            )
-            AnimatedVisibility(
-                visible = showNewBadge,
-                enter = scaleIn(
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)
-                ) + fadeIn(tween(160)),
-                exit = scaleOut() + fadeOut(tween(140))
-            ) {
-                Surface(
-                    modifier = Modifier.testTag("nav_tab_new_badge_${tab.testTag}"),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface)
-                ) {
-                    Text(
-                        text = newBadgeLabel.take(6).uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
+        Icon(
+            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+            contentDescription = tab.label,
+            modifier = Modifier.scale(iconScale)
+        )
     }
 }
 

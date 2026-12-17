@@ -8,15 +8,23 @@ enum class AiProvider(
     val displayName: String,
     val badgeLabel: String
 ) {
-    OPENROUTER("OpenRouter AI", "Multi-Model"),
-    GROQ("GPT Astra 6.3", "Astra Engine");
+    GPT_6_3("GPT 6.3", "Astra Engine"),
+    SONNET_5_5("Sonnet 5.5", "Claude Engine"),
+    GEMINI_4("Gemini 4", "Google AI");
 
-    fun opposite(): AiProvider = if (this == OPENROUTER) GROQ else OPENROUTER
+    fun next(): AiProvider = when (this) {
+        GPT_6_3 -> SONNET_5_5
+        SONNET_5_5 -> GEMINI_4
+        GEMINI_4 -> GPT_6_3
+    }
+
+    fun opposite(): AiProvider = next()
 
     companion object {
         fun fromConfigKey(raw: String): AiProvider = when {
-            raw.equals("GROQ", ignoreCase = true) -> GROQ
-            else -> OPENROUTER
+            raw.equals("SONNET", ignoreCase = true) -> SONNET_5_5
+            raw.equals("GEMINI", ignoreCase = true) -> GEMINI_4
+            else -> GPT_6_3
         }
     }
 }
@@ -37,7 +45,7 @@ data class AiFailoverError(
     val originalPrompt: String
 ) {
     val alternateProvider: AiProvider
-        get() = failedProvider.opposite()
+        get() = failedProvider.next()
 }
 
 data class AiUsageSnapshot(

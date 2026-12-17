@@ -10,13 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -34,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.UUID
@@ -42,8 +37,9 @@ import java.util.UUID
 /**
  * Full-featured per-popup manager & editor supporting:
  * - Built-in Donate + Tell Us popups + unlimited dynamically added custom popups
- * - Quick navigation to Upgrade to Pro (2-part), Receipt Follow-Up, and What's New Spotlight popups
- * - Header/eyebrow, buttons, WhatsApp prefill, outside-tap dismiss, picture popup, timers & schedule
+ * - Independent enable/disable, schedule windows, timing sliders (0 keyboard fields)
+ * - Picture popup mode (optional image, optional text/buttons, image-only framing)
+ * - Per-popup payment slots & unlimited external link buttons
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -51,8 +47,7 @@ internal fun StudioPopupsPane(
     context: Context,
     draft: RemoteControlConfig,
     onUpdateDraft: (RemoteControlConfig) -> Unit,
-    onOpenProStudio: () -> Unit = {},
-    onOpenWhatsNewStudio: () -> Unit = {}
+    onDismissStudio: () -> Unit
 ) {
     val allPopups = draft.allPopups()
     var selectedPopupId by remember { mutableStateOf("donate") }
@@ -74,47 +69,8 @@ internal fun StudioPopupsPane(
     }
 
     StudioSectionCard(
-        title = "Special App Popups & Flows",
-        subtitle = "Edit and live-preview the 2-part Upgrade popup, Receipt follow-up, and What's New sheet"
-    ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedButton(
-                onClick = onOpenProStudio,
-                modifier = Modifier.testTag("dev_studio_jump_pro_popups")
-            ) {
-                Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Edit Upgrade Popup (2-Part)")
-            }
-            OutlinedButton(
-                onClick = {
-                    DeveloperControlStore.setLocalPreview(draft)
-                    DeveloperControlStore.openPaymentProofPreview()
-                },
-                modifier = Modifier.testTag("dev_studio_preview_receipt_from_popups")
-            ) {
-                Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Preview Receipt Popup")
-            }
-            OutlinedButton(
-                onClick = onOpenWhatsNewStudio,
-                modifier = Modifier.testTag("dev_studio_jump_whats_new")
-            ) {
-                Icon(Icons.Rounded.NewReleases, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("What's New Sheet")
-            }
-        }
-    }
-
-    StudioSectionCard(
-        title = "Timed & Donate Popups Library",
-        subtitle = "Donate also syncs with Profile's Donate modal; each popup has independent timers, images & buttons"
+        title = "Popups Library",
+        subtitle = "Each popup runs with its own schedule, timers, accent, image, and payment slots"
     ) {
         StudioSwitchRow("Timed Popups", draft.featurePopupsEnabled) {
             onUpdateDraft(draft.copy(featurePopupsEnabled = it))
@@ -143,55 +99,29 @@ internal fun StudioPopupsPane(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        OutlinedButton(
+            onClick = {
+                val newId = "custom_${UUID.randomUUID().toString().take(6)}"
+                val newPopup = SinglePopupConfig(
+                    id = newId,
+                    enabled = true,
+                    title = "Special Club Offer",
+                    message = "Tap below to explore the latest announcement or special pass.",
+                    accentHex = "#8B5CF6",
+                    delaySeconds = 8,
+                    closeUnlockSeconds = 3,
+                    cooldownHours = 12,
+                    maxImpressions = 50,
+                    showWhatsApp = true
+                )
+                onUpdateDraft(draft.copy(customPopups = draft.customPopups + newPopup))
+                selectedPopupId = newId
+            },
+            modifier = Modifier.fillMaxWidth()
         ) {
-            OutlinedButton(
-                onClick = {
-                    val newId = "custom_${UUID.randomUUID().toString().take(6)}"
-                    val newPopup = SinglePopupConfig(
-                        id = newId,
-                        enabled = true,
-                        title = "Special Club Offer",
-                        message = "Tap below to explore the latest announcement or special pass.",
-                        accentHex = "#8B5CF6",
-                        delaySeconds = 8,
-                        closeUnlockSeconds = 3,
-                        cooldownHours = 12,
-                        maxImpressions = 50,
-                        showWhatsApp = true
-                    )
-                    onUpdateDraft(draft.copy(customPopups = draft.customPopups + newPopup))
-                    selectedPopupId = newId
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("dev_studio_add_popup_button")
-            ) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Add Popup")
-            }
-            OutlinedButton(
-                onClick = {
-                    val copyId = "custom_${UUID.randomUUID().toString().take(6)}"
-                    val cloned = selectedPopup.copy(
-                        id = copyId,
-                        title = "${selectedPopup.title.ifBlank { "Popup" }} (Copy)",
-                        campaignVersion = 1
-                    )
-                    onUpdateDraft(draft.copy(customPopups = draft.customPopups + cloned))
-                    selectedPopupId = copyId
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("dev_studio_duplicate_popup_button")
-            ) {
-                Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Duplicate")
-            }
+            Icon(Icons.Rounded.Add, null, Modifier.size(16.dp))
+            Spacer(Modifier.size(6.dp))
+            Text("Add Popup")
         }
     }
 
@@ -231,19 +161,6 @@ internal fun StudioPopupsPane(
             }
         }
 
-        StudioSwitchRow("Show Header Icon & Eyebrow", selectedPopup.showHeaderRow) {
-            updateSelectedPopup(selectedPopup.copy(showHeaderRow = it))
-        }
-        if (selectedPopup.showHeaderRow) {
-            OutlinedTextField(
-                value = selectedPopup.eyebrowLabel,
-                onValueChange = { updateSelectedPopup(selectedPopup.copy(eyebrowLabel = it)) },
-                label = { Text("Header Eyebrow (blank = Creator • Handle, NONE = hide)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
         OutlinedTextField(
             value = selectedPopup.title,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(title = it)) },
@@ -256,7 +173,7 @@ internal fun StudioPopupsPane(
             onValueChange = { updateSelectedPopup(selectedPopup.copy(message = it)) },
             label = { Text("Message") },
             minLines = 2,
-            maxLines = 5,
+            maxLines = 4,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -282,8 +199,8 @@ internal fun StudioPopupsPane(
     }
 
     StudioSectionCard(
-        title = "Timing & Dismiss Behavior",
-        subtitle = "Adjust show delay, close countdown, cooldown, and outside tap closing"
+        title = "Timing & Limits",
+        subtitle = "Adjust every timing value with sliders and +/- steppers"
     ) {
         SliderWithStepper(
             label = "Show Delay",
@@ -316,9 +233,6 @@ internal fun StudioPopupsPane(
             step = 5,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(maxImpressions = it)) }
         )
-        StudioSwitchRow("Allow Tap Outside to Close (after X unlocks)", selectedPopup.dismissOnOutsideTap) {
-            updateSelectedPopup(selectedPopup.copy(dismissOnOutsideTap = it))
-        }
     }
 
     StudioSectionCard(
@@ -344,8 +258,8 @@ internal fun StudioPopupsPane(
     }
 
     StudioSectionCard(
-        title = "Payment Slots, Buttons & Links",
-        subtitle = "Full control over payment rows, action buttons, WhatsApp prefill, and dismiss text"
+        title = "Payment Slots & Links",
+        subtitle = "Choose which payment cards or custom link buttons appear on this popup"
     ) {
         StudioSwitchRow("JazzCash", selectedPopup.showJazzCash) {
             updateSelectedPopup(selectedPopup.copy(showJazzCash = it))
@@ -364,14 +278,6 @@ internal fun StudioPopupsPane(
         }
 
         OutlinedTextField(
-            value = selectedPopup.whatsAppPrefillMessage,
-            onValueChange = { updateSelectedPopup(selectedPopup.copy(whatsAppPrefillMessage = it)) },
-            label = { Text("WhatsApp Prefill Message (Optional)") },
-            minLines = 1,
-            maxLines = 3,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
             value = selectedPopup.primaryButtonLabel,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(primaryButtonLabel = it)) },
             label = { Text("Primary Button") },
@@ -381,7 +287,7 @@ internal fun StudioPopupsPane(
         OutlinedTextField(
             value = selectedPopup.primaryButtonUrl,
             onValueChange = { updateSelectedPopup(selectedPopup.copy(primaryButtonUrl = it)) },
-            label = { Text("Primary URL (blank = Support Link / WhatsApp)") },
+            label = { Text("Primary URL") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -399,13 +305,6 @@ internal fun StudioPopupsPane(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
-            value = selectedPopup.dismissButtonLabel,
-            onValueChange = { updateSelectedPopup(selectedPopup.copy(dismissButtonLabel = it)) },
-            label = { Text("Bottom Dismiss Text Button (Optional, e.g. Not Now)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
 
         DynamicLinkButtonsEditor(
             title = "Extra Links",
@@ -420,11 +319,10 @@ internal fun StudioPopupsPane(
             Button(
                 onClick = {
                     DeveloperControlStore.setLocalPreview(draft)
-                    DeveloperControlStore.triggerTestPopup(selectedPopup.id, fromStudio = true)
+                    DeveloperControlStore.triggerTestPopup(selectedPopup.id)
+                    onDismissStudio()
                 },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("dev_studio_preview_popup_button")
+                modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp))
                 Spacer(Modifier.size(4.dp))

@@ -273,15 +273,6 @@ fun DonateSupportDialog(
 ) {
     val context = LocalContext.current
     val semantic = LocalGymSemanticColors.current
-    val donate = remoteConfig.donatePopup
-    val accent = remember(donate.accentHex) {
-        com.example.remote.parseHexColorOrNull(donate.accentHex)
-    } ?: MaterialTheme.colorScheme.primary
-    val eyebrow = when {
-        donate.eyebrowLabel.trim().equals("NONE", ignoreCase = true) -> ""
-        donate.eyebrowLabel.isNotBlank() -> donate.eyebrowLabel.trim()
-        else -> remoteConfig.creatorHandle
-    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -291,7 +282,7 @@ fun DonateSupportDialog(
                 .testTag("profile_donate_modal"),
             shape = RoundedCornerShape(24.dp),
             color = semantic.modalSurface,
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+            border = BorderStroke(1.dp, semantic.modalBorder),
             tonalElevation = 8.dp
         ) {
             Column(
@@ -308,42 +299,36 @@ fun DonateSupportDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        if (donate.showHeaderRow) {
-                            Surface(
-                                shape = CircleShape,
-                                color = accent.copy(alpha = 0.16f),
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Favorite,
-                                        contentDescription = null,
-                                        tint = accent,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Favorite,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                         Column {
                             Text(
-                                text = donate.title.ifBlank { "Support ${remoteConfig.creatorName}" },
+                                text = "Support ${remoteConfig.creatorName}",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (donate.showHeaderRow && eyebrow.isNotBlank()) {
-                                Text(
-                                    text = eyebrow,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = accent
-                                )
-                            }
+                            Text(
+                                text = remoteConfig.creatorHandle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("donate_modal_close_button")
+                        modifier = Modifier.testTag("donate_modal_close_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -353,7 +338,7 @@ fun DonateSupportDialog(
                 }
 
                 Text(
-                    text = donate.message.ifBlank {
+                    text = remoteConfig.donatePopup.message.ifBlank {
                         "Support ongoing updates:"
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -377,47 +362,8 @@ fun DonateSupportDialog(
                             PaymentProofFollowUpPrefs.recordPaymentIntent(context, uid, PaymentFollowUpSource.DONATE)
                         }
                         openExternalLink(context, url)
-                    },
-                    showJazzCash = donate.showJazzCash,
-                    showEasyPaisa = donate.showEasyPaisa,
-                    showUpi = donate.showUpi,
-                    showWhatsApp = donate.showWhatsApp,
-                    showSupportLink = donate.showSupportLink
+                    }
                 )
-
-                if (donate.primaryButtonLabel.isNotBlank()) {
-                    val primaryUrl = donate.primaryButtonUrl.trim().ifBlank {
-                        remoteConfig.supportLink.trim().ifBlank {
-                            if (remoteConfig.whatsAppNumber.isNotBlank()) {
-                                buildWhatsAppUrl(remoteConfig.whatsAppNumber)
-                            } else ""
-                        }
-                    }
-                    if (primaryUrl.isNotBlank()) {
-                        Button(
-                            onClick = {
-                                val uid = safeFirebaseAuth(context)?.currentUser?.uid.orEmpty()
-                                if (uid.isNotBlank()) {
-                                    PaymentProofFollowUpPrefs.recordPaymentIntent(context, uid, PaymentFollowUpSource.DONATE)
-                                }
-                                openExternalLink(context, primaryUrl)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accent,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Text(
-                                text = donate.primaryButtonLabel,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-                }
             }
         }
     }

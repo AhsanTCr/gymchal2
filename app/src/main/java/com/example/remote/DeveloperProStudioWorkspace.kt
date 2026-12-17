@@ -3,8 +3,6 @@ package com.example.remote
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,14 +15,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import com.example.database.LeaderboardStatDoc
 import com.example.ui.theme.LocalGymSemanticColors
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StudioProWorkspacePane(
     draft: RemoteControlConfig,
@@ -66,75 +60,24 @@ internal fun StudioProWorkspacePane(
     var manualProUid by remember { mutableStateOf("") }
     var memberQuery by remember { mutableStateOf("") }
     var inlineProStatus by remember { mutableStateOf<String?>(null) }
-    var selectedCauseTrigger by remember { mutableStateOf(ProRestrictionTrigger.AI_DAILY_LIMIT) }
 
     val updatePro: (ProUpgradeConfig) -> Unit = { updatedPro ->
         onUpdateDraft(draft.copy(proConfig = updatedPro))
     }
 
     StudioSectionCard(
-        title = "Two-Part Upgrade Popup (Cause → Auto-Open Plans)",
-        subtitle = "Part 1 shows what limit/cause triggered Pro, with a button + countdown that auto-opens Part 2 after the delay"
+        title = "Upgrade to Pro Popup",
+        subtitle = "Customize copy, theme, and live preview of the Pro upgrade dialog"
     ) {
         StudioSwitchRow("Enable Upgrade to Pro Popups", pro.enabled) {
             updatePro(pro.copy(enabled = it))
         }
-        StudioSwitchRow("Two-Part Mode (Part 1 Cause → Part 2 Plans)", pro.twoPartModeEnabled) {
-            updatePro(pro.copy(twoPartModeEnabled = it))
-        }
 
-        if (pro.twoPartModeEnabled) {
-            SliderWithStepper(
-                label = "Auto-Open Delay (0 = tap button only)",
-                value = pro.stageOneAutoAdvanceSeconds,
-                valueRange = 0..15,
-                step = 1,
-                valueSuffix = "s",
-                onValueChange = { updatePro(pro.copy(stageOneAutoAdvanceSeconds = it)) }
-            )
-            OutlinedTextField(
-                value = pro.stageOneBadgeLabel,
-                onValueChange = { updatePro(pro.copy(stageOneBadgeLabel = it)) },
-                label = { Text("Part 1 Badge Label") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pro.stageOneButtonLabel,
-                onValueChange = { updatePro(pro.copy(stageOneButtonLabel = it)) },
-                label = { Text("Part 1 Button Below Cause") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pro.stageOneDismissLabel,
-                onValueChange = { updatePro(pro.copy(stageOneDismissLabel = it)) },
-                label = { Text("Part 1 Dismiss Label (blank = icon only)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pro.stageOneFallbackTitle,
-                onValueChange = { updatePro(pro.copy(stageOneFallbackTitle = it)) },
-                label = { Text("Generic Cause Title (when no trigger specified)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pro.stageOneFallbackMessage,
-                onValueChange = { updatePro(pro.copy(stageOneFallbackMessage = it)) },
-                label = { Text("Generic Cause Message") },
-                minLines = 2,
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        Button(
+        OutlinedButton(
             onClick = {
                 DeveloperControlStore.setLocalPreview(draft)
                 DeveloperControlStore.openProUpgradePopup(
-                    trigger = selectedCauseTrigger,
+                    trigger = ProRestrictionTrigger.AI_DAILY_LIMIT,
                     isPreviewFromStudio = true
                 )
             },
@@ -145,14 +88,9 @@ internal fun StudioProWorkspacePane(
         ) {
             Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text("Preview 2-Part Popup (${selectedCauseTrigger.label})")
+            Text("Preview Pro Upgrade Popup")
         }
-    }
 
-    StudioSectionCard(
-        title = "Part 2: Pro Plans & Branding",
-        subtitle = "Customize every headline, button, payment heading, accent & outside-tap rule on Part 2"
-    ) {
         OutlinedTextField(
             value = pro.badgeLabel,
             onValueChange = { updatePro(pro.copy(badgeLabel = it)) },
@@ -183,23 +121,9 @@ internal fun StudioProWorkspacePane(
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = pro.paymentSectionTitle,
-            onValueChange = { updatePro(pro.copy(paymentSectionTitle = it)) },
-            label = { Text("Payment Section Heading") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
             value = pro.ctaLabel,
             onValueChange = { updatePro(pro.copy(ctaLabel = it)) },
             label = { Text("Upgrade Button Text") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = pro.maybeLaterLabel,
-            onValueChange = { updatePro(pro.copy(maybeLaterLabel = it)) },
-            label = { Text("Dismiss Button Text (e.g. Maybe Later)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -216,9 +140,6 @@ internal fun StudioProWorkspacePane(
             selectedHex = pro.accentHex,
             onHexChange = { updatePro(pro.copy(accentHex = it)) }
         )
-        StudioSwitchRow("Allow Tap Outside to Dismiss", pro.dismissOnOutsideTap) {
-            updatePro(pro.copy(dismissOnOutsideTap = it))
-        }
     }
 
     StudioSectionCard(
@@ -312,8 +233,8 @@ internal fun StudioProWorkspacePane(
     }
 
     StudioSectionCard(
-        title = "Trigger Points & Part 1 Cause Copy",
-        subtitle = "Toggle each limit trigger and customize the exact Part 1 cause text shown before Upgrade Plans"
+        title = "Restriction Trigger Points",
+        subtitle = "Choose which member limits pop up Upgrade to Pro automatically"
     ) {
         ProRestrictionTrigger.entries.forEach { trigger ->
             val enabledForTrigger = pro.enabledTriggerKeys.any { it.equals(trigger.key, ignoreCase = true) }
@@ -326,90 +247,11 @@ internal fun StudioProWorkspacePane(
                 updatePro(pro.copy(enabledTriggerKeys = next))
             }
         }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(
-            text = "Edit Part 1 Cause Text Per Trigger",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ProRestrictionTrigger.entries.forEach { trigger ->
-                FilterChip(
-                    selected = selectedCauseTrigger == trigger,
-                    onClick = { selectedCauseTrigger = trigger },
-                    label = { Text(trigger.label) }
-                )
-            }
-        }
-
-        val currentTitleValue = pro.triggerCustomTitles[selectedCauseTrigger.key]
-            ?: selectedCauseTrigger.defaultReasonTitle
-        val currentMessageValue = pro.triggerCustomMessages[selectedCauseTrigger.key]
-            ?: selectedCauseTrigger.defaultReasonMessage
-
-        OutlinedTextField(
-            value = currentTitleValue,
-            onValueChange = { nextTitle ->
-                val nextMap = pro.triggerCustomTitles.toMutableMap().apply {
-                    put(selectedCauseTrigger.key, nextTitle)
-                }
-                updatePro(pro.copy(triggerCustomTitles = nextMap))
-            },
-            label = { Text("Cause Title (${selectedCauseTrigger.label})") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = currentMessageValue,
-            onValueChange = { nextMsg ->
-                val nextMap = pro.triggerCustomMessages.toMutableMap().apply {
-                    put(selectedCauseTrigger.key, nextMsg)
-                }
-                updatePro(pro.copy(triggerCustomMessages = nextMap))
-            },
-            label = { Text("Cause Explanation (${selectedCauseTrigger.label})") },
-            minLines = 2,
-            maxLines = 4,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    DeveloperControlStore.setLocalPreview(draft)
-                    DeveloperControlStore.openProUpgradePopup(
-                        trigger = selectedCauseTrigger,
-                        isPreviewFromStudio = true
-                    )
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Preview This Cause")
-            }
-            TextButton(
-                onClick = {
-                    val nextTitles = pro.triggerCustomTitles.toMutableMap().apply { remove(selectedCauseTrigger.key) }
-                    val nextMsgs = pro.triggerCustomMessages.toMutableMap().apply { remove(selectedCauseTrigger.key) }
-                    updatePro(pro.copy(triggerCustomTitles = nextTitles, triggerCustomMessages = nextMsgs))
-                }
-            ) {
-                Text("Reset Cause Copy")
-            }
-        }
     }
 
     StudioSectionCard(
-        title = "Payment Options & Receipt Follow-Up Popup",
-        subtitle = "Full control over payment rows & the one-time 'Have you paid?' popup on next app open"
+        title = "Payment Options & Next-Open Receipt Prompt",
+        subtitle = "Show payment accounts inside Pro popup & ask once on next app open after Pro/Donate taps"
     ) {
         StudioSwitchRow("Show JazzCash in Pro Popup", pro.showJazzCash) {
             updatePro(pro.copy(showJazzCash = it))
@@ -430,11 +272,6 @@ internal fun StudioProWorkspacePane(
             updatePro(pro.copy(paymentProofFollowUpEnabled = it))
         }
         if (pro.paymentProofFollowUpEnabled) {
-            AccentSwatchSelector(
-                label = "Follow-Up Popup Accent",
-                selectedHex = pro.paymentProofAccentHex,
-                onHexChange = { updatePro(pro.copy(paymentProofAccentHex = it)) }
-            )
             OutlinedTextField(
                 value = pro.paymentProofPromptTitle,
                 onValueChange = { updatePro(pro.copy(paymentProofPromptTitle = it)) },
@@ -457,48 +294,6 @@ internal fun StudioProWorkspacePane(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
-                value = pro.paymentProofSecondaryLabel,
-                onValueChange = { updatePro(pro.copy(paymentProofSecondaryLabel = it)) },
-                label = { Text("Secondary WhatsApp Chat Button (blank = hide)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pro.paymentProofDismissLabel,
-                onValueChange = { updatePro(pro.copy(paymentProofDismissLabel = it)) },
-                label = { Text("Dismiss Button Text") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pro.paymentProofProPrefill,
-                onValueChange = { updatePro(pro.copy(paymentProofProPrefill = it)) },
-                label = { Text("Pro Receipt WhatsApp Prefill") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pro.paymentProofDonatePrefill,
-                onValueChange = { updatePro(pro.copy(paymentProofDonatePrefill = it)) },
-                label = { Text("Donate Receipt WhatsApp Prefill") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedButton(
-                onClick = {
-                    DeveloperControlStore.setLocalPreview(draft)
-                    DeveloperControlStore.openPaymentProofPreview()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("dev_studio_preview_receipt_popup_button")
-            ) {
-                Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text("Preview Receipt Follow-Up Popup")
-            }
         }
     }
 

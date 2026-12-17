@@ -2,7 +2,6 @@ package com.example.features.chat
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,32 +11,43 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -66,6 +76,7 @@ import com.example.remote.BannerPlacement
 import com.example.remote.RemoteControlConfig
 import com.example.remote.RemoteCustomPromoBannerCard
 import com.example.remote.ScreenOverrideBanner
+import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InfoHintButton
 import com.example.ui.components.MemberAvatar
 import com.example.ui.theme.LocalGymSemanticColors
@@ -96,15 +107,14 @@ fun ChatsHubScreen(
         if (state.activeRoomId != null) {
             viewModel.closeActiveRoom()
         }
-        if (state.hubSearchQuery.isNotEmpty()) {
-            viewModel.updateHubSearchQuery("")
-        }
-        if (state.storyFilterMode != StoryFilterMode.ALL_CLUB) {
-            viewModel.setStoryFilterMode(StoryFilterMode.ALL_CLUB)
-        }
     }
 
     val studioBrush = rememberChatStudioBackdropBrush()
+    val queryLower = state.hubSearchQuery.trim().lowercase()
+    val showLoungeCard = queryLower.isEmpty() ||
+        "club lounge".contains(queryLower) ||
+        state.loungeLatestPreview.lowercase().contains(queryLower) ||
+        state.loungeLatestSender.lowercase().contains(queryLower)
 
     Box(
         modifier = modifier
@@ -112,194 +122,345 @@ fun ChatsHubScreen(
             .background(studioBrush),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            // Single-row crisp header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.chat_screen_title),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    InfoHintButton(
-                        title = "GymChal Chats",
-                        details = "Watch 15s member stories at the top, open Club Lounge, ask AI Coach, or tap + next to Direct Messages to message a member.",
-                        testTag = "chat_hub_info_button"
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (state.blockedMembers.isNotEmpty()) {
-                        Surface(
-                            onClick = { showBlockedSheet = true },
-                            shape = CircleShape,
-                            color = semantic.alertCoralContainer,
-                            border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("chat_blocked_users_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Text(
+                                text = stringResource(R.string.chat_screen_title),
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            InfoHintButton(
+                                title = "GymChal Chats",
+                                details = "Club Lounge is shared with all club members. Long-press or tap any message to reply, react, or block. Tap + to start a private DM.",
+                                testTag = "chat_hub_info_button"
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (state.blockedMembers.isNotEmpty()) {
+                                Surface(
+                                    onClick = { showBlockedSheet = true },
+                                    shape = CircleShape,
+                                    color = semantic.alertCoralContainer,
+                                    border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.4f)),
+                                    modifier = Modifier.testTag("chat_blocked_users_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Block,
+                                            contentDescription = "Blocked members",
+                                            tint = semantic.alertCoral,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "${state.blockedMembers.size}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = semantic.alertCoral
+                                        )
+                                    }
+                                }
+                            }
+                            if (remoteConfig.aiAssistantEnabled) {
+                                Surface(
+                                    onClick = onOpenCreatorAi,
+                                    shape = CircleShape,
+                                    color = semantic.infoCyanContainer,
+                                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("chat_hub_ask_ai_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = "Ask Creator AI",
+                                            tint = semantic.infoCyan,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Ask AI",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = semantic.infoCyan,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = semantic.activeGreenContainer,
+                                border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.35f))
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Block,
-                                    contentDescription = "Blocked members",
-                                    tint = semantic.alertCoral,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "${state.blockedMembers.size}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = semantic.alertCoral
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OnlinePulseDot(
+                                        isOnline = state.totalActiveNowCount > 0,
+                                        size = 8.dp,
+                                        borderColor = semantic.activeGreenContainer
+                                    )
+                                    Text(
+                                        text = "${state.totalActiveNowCount} online",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = semantic.activeGreen,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Surface(
-                        shape = CircleShape,
-                        color = semantic.activeGreenContainer,
-                        border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.35f))
+                    // Conversation Search Input
+                    OutlinedTextField(
+                        value = state.hubSearchQuery,
+                        onValueChange = viewModel::updateHubSearchQuery,
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.chat_search_hub_placeholder),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.cd_chat_search),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailingIcon = {
+                            if (state.hubSearchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { viewModel.updateHubSearchQuery("") },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear search",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("chat_hub_search_input")
+                    )
+                }
+
+                // Conversations List
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (remoteConfig.chatLoungeOverride.resolvedText().isNotBlank() ||
+                        remoteConfig.chatLoungeOverride.resolvedImageUrl().isNotBlank()
                     ) {
+                        item(key = "remote_chat_lounge_override") {
+                            ScreenOverrideBanner(
+                                override = remoteConfig.chatLoungeOverride,
+                                title = "Lounge Notice",
+                                accentColor = semantic.infoCyan,
+                                containerColor = semantic.infoCyanContainer
+                            )
+                        }
+                    }
+
+                    if (remoteConfig.shouldShowPromoBannerFor(BannerPlacement.CHAT)) {
+                        item(key = "remote_chat_promo_banner") {
+                            RemoteCustomPromoBannerCard(config = remoteConfig)
+                        }
+                    }
+
+                    if (showLoungeCard) {
+                        item(key = "featured_club_lounge") {
+                            ClubLoungeFeaturedCard(
+                                onlineCount = state.loungeOnlineCount,
+                                latestSender = state.loungeLatestSender,
+                                latestPreview = state.loungeLatestPreview,
+                                latestTimeLabel = state.loungeLatestTimeLabel,
+                                unreadCount = state.loungeUnreadCount,
+                                isMuted = state.isLoungeMuted,
+                                onClick = onOpenClubLounge
+                            )
+                        }
+                    }
+
+                    item(key = "dm_section_header") {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, bottom = 2.dp, start = 2.dp, end = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            OnlinePulseDot(
-                                isOnline = state.totalActiveNowCount > 0,
-                                size = 8.dp,
-                                borderColor = semantic.activeGreenContainer
+                            Text(
+                                text = stringResource(R.string.chat_dm_tab).uppercase(),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "${state.totalActiveNowCount} online",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = semantic.activeGreen,
-                                maxLines = 1,
-                                softWrap = false
+                                text = "${state.filteredDirectThreads.size} chats",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (state.isLoading && state.directThreads.isEmpty()) {
+                        item(key = "hub_loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    } else if (state.filteredDirectThreads.isEmpty()) {
+                        item(key = "hub_dm_empty") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                EmptyStateView(
+                                    icon = Icons.Rounded.ChatBubbleOutline,
+                                    title = if (queryLower.isEmpty()) "No DMs Yet" else "No Matches",
+                                    subtitle = if (queryLower.isEmpty()) {
+                                        "Tap + to message a member."
+                                    } else {
+                                        "Try another search."
+                                    }
+                                )
+                                if (queryLower.isEmpty()) {
+                                    Button(
+                                        onClick = { showMemberPicker = true },
+                                        modifier = Modifier.testTag("chat_empty_start_dm_button")
+                                    ) {
+                                        Text("New Chat")
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(state.filteredDirectThreads, key = { it.threadId }) { thread ->
+                            DirectThreadRowCard(
+                                thread = thread,
+                                onClick = { onOpenDirectThread(thread) }
+                            )
+                        }
+                    }
+
+                    // Ranked 15s Camera Stories Section (Below Chat Cards)
+                    item(key = "stories_section_header") {
+                        RankedStoriesSectionHeader(
+                            totalActiveStories = state.totalActiveStoriesCount,
+                            filterMode = state.storyFilterMode,
+                            onFilterChange = viewModel::setStoryFilterMode,
+                            onRecordStoryClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.clearStoryStatusMessage()
+                                showStoryRecorder = true
+                            }
+                        )
+                    }
+
+                    if (state.rankedStories.isEmpty()) {
+                        item(key = "stories_empty") {
+                            EmptyStateView(
+                                icon = Icons.Rounded.Videocam,
+                                title = stringResource(R.string.stories_empty_title),
+                                subtitle = stringResource(R.string.stories_empty_subtitle),
+                                actionLabel = stringResource(R.string.stories_record_cta),
+                                onActionClick = {
+                                    viewModel.clearStoryStatusMessage()
+                                    showStoryRecorder = true
+                                }
+                            )
+                        }
+                    } else {
+                        items(state.rankedStories, key = { "story_${it.storyId}" }) { story ->
+                            RankedStoryCard(
+                                story = story,
+                                onOpenStory = { activePlayingStoryId = story.storyId },
+                                onToggleLike = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleStoryLike(story)
+                                },
+                                onToggleSubscribe = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleSubscribeAuthor(story.authorUid)
+                                }
                             )
                         }
                     }
                 }
             }
 
-            // Four Cleanly Placed Pillars: Stories -> Club Lounge -> Ask AI -> Direct Messages
-            LazyColumn(
+            // Floating + New Chat FAB
+            FloatingActionButton(
+                onClick = { showMemberPicker = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 18.dp, bottom = 18.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("chat_new_dm_button")
             ) {
-                if (remoteConfig.chatLoungeOverride.resolvedText().isNotBlank() ||
-                    remoteConfig.chatLoungeOverride.resolvedImageUrl().isNotBlank()
-                ) {
-                    item(key = "remote_chat_lounge_override") {
-                        ScreenOverrideBanner(
-                            override = remoteConfig.chatLoungeOverride,
-                            title = "Lounge Notice",
-                            accentColor = semantic.infoCyan,
-                            containerColor = semantic.infoCyanContainer
-                        )
-                    }
-                }
-
-                if (remoteConfig.shouldShowPromoBannerFor(BannerPlacement.CHAT)) {
-                    item(key = "remote_chat_promo_banner") {
-                        RemoteCustomPromoBannerCard(config = remoteConfig)
-                    }
-                }
-
-                // 1. Stories Bar (no All/Following toggle)
-                item(key = "pillar_stories_bar") {
-                    TopStoriesBarCard(
-                        stories = state.rankedStories,
-                        totalActiveStories = state.totalActiveStoriesCount,
-                        onRecordStoryClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.clearStoryStatusMessage()
-                            showStoryRecorder = true
-                        },
-                        onOpenStory = { story -> activePlayingStoryId = story.storyId }
-                    )
-                }
-
-                // 2. Club Lounge Bar
-                item(key = "pillar_club_lounge") {
-                    ClubLoungeFeaturedBar(
-                        onlineCount = state.loungeOnlineCount,
-                        latestSender = state.loungeLatestSender,
-                        latestPreview = state.loungeLatestPreview,
-                        latestTimeLabel = state.loungeLatestTimeLabel,
-                        unreadCount = state.loungeUnreadCount,
-                        isMuted = state.isLoungeMuted,
-                        onClick = onOpenClubLounge
-                    )
-                }
-
-                // 3. Ask AI Bar
-                if (remoteConfig.aiAssistantEnabled) {
-                    item(key = "pillar_ask_ai") {
-                        AskAiCompanionBar(
-                            defaultProviderKey = remoteConfig.resolvedDefaultAiProvider(),
-                            onClick = onOpenCreatorAi
-                        )
-                    }
-                }
-
-                // 4. Direct Messages Header Bar with clean '+' add button + dynamic thread list below
-                item(key = "pillar_dm_header") {
-                    DirectMessagesHeaderBar(
-                        threadCount = state.directThreads.size,
-                        onNewChatClick = { showMemberPicker = true }
-                    )
-                }
-
-                if (state.isLoading && state.directThreads.isEmpty()) {
-                    item(key = "pillar_dm_loading") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                } else if (state.directThreads.isNotEmpty()) {
-                    items(
-                        items = state.directThreads,
-                        key = { "dm_thread_${it.partnerUid}" }
-                    ) { thread ->
-                        DirectThreadCardItem(
-                            thread = thread,
-                            onClick = { onOpenDirectThread(thread) }
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Rounded.AddComment,
+                    contentDescription = stringResource(R.string.cd_chat_new_dm)
+                )
             }
         }
     }
@@ -345,330 +506,22 @@ fun ChatsHubScreen(
     val playingStory = state.rankedStories.firstOrNull { it.storyId == activePlayingStoryId }
     if (playingStory != null) {
         StoryPlayerDialog(
-            stories = state.rankedStories,
-            activeStoryId = playingStory.storyId,
-            onSelectStory = { nextId -> activePlayingStoryId = nextId },
+            story = playingStory,
             onLoadVideoFile = { storyId -> viewModel.loadStoryVideoFile(context, storyId) },
-            onToggleLike = { target -> viewModel.toggleStoryLike(target) },
-            onToggleSubscribe = { authorUid -> viewModel.toggleSubscribeAuthor(authorUid) },
-            onDeleteStory = { storyId -> viewModel.deleteClubStory(storyId) },
+            onToggleLike = { viewModel.toggleStoryLike(playingStory) },
+            onToggleSubscribe = { viewModel.toggleSubscribeAuthor(playingStory.authorUid) },
+            onDeleteStory = if (playingStory.isMine) {
+                { viewModel.deleteClubStory(playingStory.storyId) }
+            } else {
+                null
+            },
             onDismiss = { activePlayingStoryId = null }
         )
     }
 }
 
 @Composable
-private fun TopStoriesBarCard(
-    stories: List<RankedClubStoryUi>,
-    totalActiveStories: Int,
-    onRecordStoryClick: () -> Unit,
-    onOpenStory: (RankedClubStoryUi) -> Unit
-) {
-    val semantic = LocalGymSemanticColors.current
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Stories",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = if (totalActiveStories > 0) {
-                            semantic.infoCyanContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        }
-                    ) {
-                        Text(
-                            text = if (totalActiveStories > 0) "$totalActiveStories live" else "15s camera",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (totalActiveStories > 0) {
-                                semantic.infoCyan
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                Text(
-                    text = "24h spotlight",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                item(key = "your_story_ring") {
-                    YourStoryRingItem(onClick = onRecordStoryClick)
-                }
-
-                if (stories.isEmpty()) {
-                    item(key = "stories_empty_ring_prompt") {
-                        Surface(
-                            onClick = onRecordStoryClick,
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Videocam,
-                                    contentDescription = null,
-                                    tint = semantic.infoCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = "Drop a 15s workout clip",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = "Be first in the club today",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    items(stories, key = { "story_ring_${it.storyId}" }) { story ->
-                        MemberStoryRingItem(
-                            story = story,
-                            onClick = { onOpenStory(story) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun YourStoryRingItem(
-    onClick: () -> Unit
-) {
-    val semantic = LocalGymSemanticColors.current
-    Column(
-        modifier = Modifier
-            .width(66.dp)
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("chat_record_story_button"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(
-            modifier = Modifier.size(60.dp),
-            contentAlignment = Alignment.BottomEnd
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(60.dp)
-                    .border(
-                        width = 1.8.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary,
-                                semantic.infoCyan
-                            )
-                        ),
-                        shape = CircleShape
-                    )
-                    .padding(4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Videocam,
-                    contentDescription = stringResource(R.string.cd_story_record),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
-                modifier = Modifier.size(22.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
-        }
-        Text(
-            text = "Your Story",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun MemberStoryRingItem(
-    story: RankedClubStoryUi,
-    onClick: () -> Unit
-) {
-    val semantic = LocalGymSemanticColors.current
-    val ringAccent = when (story.rankPosition) {
-        1 -> PodiumGold
-        2 -> PodiumSilver
-        3 -> PodiumBronze
-        else -> semantic.infoCyan
-    }
-    val ringBrush = Brush.sweepGradient(
-        colors = listOf(
-            ringAccent,
-            MaterialTheme.colorScheme.primary,
-            ringAccent
-        )
-    )
-    val firstName = story.authorName.trim().substringBefore(' ').ifBlank { "Member" }
-
-    Column(
-        modifier = Modifier
-            .width(66.dp)
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("ranked_story_card_${story.storyId}"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(
-            modifier = Modifier.size(60.dp),
-            contentAlignment = Alignment.BottomEnd
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(60.dp)
-                    .border(width = 2.4.dp, brush = ringBrush, shape = CircleShape)
-                    .padding(4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                MemberAvatar(
-                    fullName = story.authorName,
-                    avatarUri = story.authorAvatarData,
-                    size = 52.dp
-                )
-            }
-            Surface(
-                shape = CircleShape,
-                color = ringAccent,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface)
-            ) {
-                Text(
-                    text = "#${story.rankPosition}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF0B0E14),
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                )
-            }
-        }
-
-        Text(
-            text = firstName,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            if (story.likeCount > 0 || story.isLikedByMe) {
-                Icon(
-                    imageVector = Icons.Rounded.Favorite,
-                    contentDescription = null,
-                    tint = if (story.isLikedByMe) semantic.alertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(10.dp)
-                )
-                Text(
-                    text = "${story.likeCount}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            } else if (story.authorStreakDays > 0) {
-                Icon(
-                    imageVector = Icons.Rounded.LocalFireDepartment,
-                    contentDescription = null,
-                    tint = semantic.warningAmber,
-                    modifier = Modifier.size(10.dp)
-                )
-                Text(
-                    text = "${story.authorStreakDays}d",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            } else {
-                Text(
-                    text = "${story.durationSeconds}s",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ClubLoungeFeaturedBar(
+private fun ClubLoungeFeaturedCard(
     onlineCount: Int,
     latestSender: String,
     latestPreview: String,
@@ -680,21 +533,21 @@ private fun ClubLoungeFeaturedBar(
     val semantic = LocalGymSemanticColors.current
     val gradientBrush = Brush.horizontalGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            MaterialTheme.colorScheme.surface
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+            MaterialTheme.colorScheme.surfaceContainerHigh
         )
     )
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .testTag("chat_hub_lounge_card"),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        tonalElevation = 2.dp
     ) {
         Row(
             modifier = Modifier
@@ -708,21 +561,21 @@ private fun ClubLoungeFeaturedBar(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(46.dp)
+                    modifier = Modifier.size(52.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Forum,
                             contentDescription = stringResource(R.string.chat_lounge_tab),
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
                 OnlinePulseDot(
                     isOnline = onlineCount > 0,
-                    size = 10.dp,
-                    borderColor = MaterialTheme.colorScheme.surface
+                    size = 11.dp,
+                    borderColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 )
             }
 
@@ -825,162 +678,7 @@ private fun ClubLoungeFeaturedBar(
 }
 
 @Composable
-private fun AskAiCompanionBar(
-    defaultProviderKey: String,
-    onClick: () -> Unit
-) {
-    val semantic = LocalGymSemanticColors.current
-    val engineLabel = if (defaultProviderKey == "GROQ") "GPT 6.3" else "OpenRouter"
-    val accentBrush = Brush.horizontalGradient(
-        colors = listOf(
-            semantic.infoCyanContainer.copy(alpha = 0.55f),
-            MaterialTheme.colorScheme.surface
-        )
-    )
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .testTag("chat_hub_ask_ai_button"),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.30f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(accentBrush)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = semantic.infoCyan.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f)),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Ask AI",
-                        tint = semantic.infoCyan,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Text(
-                        text = "Ask AI",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = engineLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = semantic.infoCyan,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-                Text(
-                    text = "Workouts, nutrition & instant club guidance",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "Open AI chat",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun DirectMessagesHeaderBar(
-    threadCount: Int,
-    onNewChatClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.chat_dm_tab),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (threadCount > 0) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Text(
-                        text = "$threadCount",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
-
-        // Clean + button (48dp touch target)
-        Surface(
-            onClick = onNewChatClick,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(40.dp)
-                .testTag("chat_new_dm_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.cd_chat_new_dm),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DirectThreadCardItem(
+private fun DirectThreadRowCard(
     thread: DirectThreadUi,
     onClick: () -> Unit
 ) {
@@ -988,17 +686,20 @@ private fun DirectThreadCardItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("chat_dm_thread_${thread.partnerUid}"),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1006,7 +707,7 @@ private fun DirectThreadCardItem(
                 MemberAvatar(
                     fullName = thread.partnerName,
                     avatarUri = thread.partnerAvatarData,
-                    size = 46.dp
+                    size = 48.dp
                 )
                 OnlinePulseDot(
                     isOnline = thread.partnerIsOnline,
@@ -1114,3 +815,308 @@ private fun DirectThreadCardItem(
         }
     }
 }
+
+@Composable
+private fun RankedStoriesSectionHeader(
+    totalActiveStories: Int,
+    filterMode: StoryFilterMode,
+    onFilterChange: (StoryFilterMode) -> Unit,
+    onRecordStoryClick: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.stories_section_title).uppercase(),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = semantic.infoCyan
+                )
+                Text(
+                    text = if (totalActiveStories == 0) {
+                        stringResource(R.string.stories_camera_only_hint)
+                    } else {
+                        "$totalActiveStories live • Ranked by club engagement"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Button(
+                onClick = onRecordStoryClick,
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("chat_record_story_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = stringResource(R.string.cd_story_record),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = stringResource(R.string.stories_record_cta),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = filterMode == StoryFilterMode.ALL_CLUB,
+                onClick = { onFilterChange(StoryFilterMode.ALL_CLUB) },
+                label = { Text(stringResource(R.string.stories_filter_all)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier.testTag("stories_filter_all_chip")
+            )
+            FilterChip(
+                selected = filterMode == StoryFilterMode.SUBSCRIBED,
+                onClick = { onFilterChange(StoryFilterMode.SUBSCRIBED) },
+                label = { Text(stringResource(R.string.stories_filter_subscribed)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier.testTag("stories_filter_subscribed_chip")
+            )
+        }
+    }
+}
+
+@Composable
+private fun RankedStoryCard(
+    story: RankedClubStoryUi,
+    onOpenStory: () -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleSubscribe: () -> Unit
+) {
+    val semantic = LocalGymSemanticColors.current
+    val podiumColor: Color? = when (story.rankPosition) {
+        1 -> PodiumGold
+        2 -> PodiumSilver
+        3 -> PodiumBronze
+        else -> null
+    }
+    val borderColor = podiumColor?.copy(alpha = 0.72f)
+        ?: MaterialTheme.colorScheme.outlineVariant
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ranked_story_card_${story.storyId}"),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (podiumColor != null) 1.4.dp else 1.dp, borderColor),
+        onClick = onOpenStory
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            (podiumColor ?: semantic.infoCyan).copy(alpha = 0.08f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = podiumColor ?: MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = "#${story.rankPosition}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (podiumColor != null) Color(0xFF0B0E14) else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+
+                MemberAvatar(
+                    fullName = story.authorName,
+                    avatarUri = story.authorAvatarData,
+                    size = 44.dp,
+                    borderColor = podiumColor ?: semantic.infoCyan
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = story.authorName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (story.authorStreakDays > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = semantic.warningAmberContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalFireDepartment,
+                                        contentDescription = null,
+                                        tint = semantic.warningAmber,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = "${story.authorStreakDays}d",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = semantic.warningAmber
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = story.caption.ifBlank { "${story.durationSeconds}s camera workout clip" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = semantic.infoCyanContainer,
+                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Watch story",
+                            tint = semantic.infoCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "${story.durationSeconds}s",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = semantic.infoCyan
+                        )
+                    }
+                }
+            }
+
+            // Bottom action strip: time remaining + small Like button + Subscribe button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${story.timeRemainingLabel} • Camera clip",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Small Like button (accessible 48dp touch area via minimumInteractiveComponentSize)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (story.isLikedByMe) semantic.alertCoralContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (story.isLikedByMe) semantic.alertCoral.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        onClick = onToggleLike,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("story_like_${story.storyId}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (story.isLikedByMe) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = stringResource(R.string.cd_story_like),
+                                tint = if (story.isLikedByMe) semantic.alertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${story.likeCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (story.isLikedByMe) semantic.alertCoral else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    if (!story.isMine) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (story.isAuthorSubscribed) semantic.activeGreenContainer else MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (story.isAuthorSubscribed) semantic.activeGreen.copy(alpha = 0.65f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                            ),
+                            onClick = onToggleSubscribe,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("story_subscribe_${story.storyId}")
+                        ) {
+                            Text(
+                                text = if (story.isAuthorSubscribed) {
+                                    stringResource(R.string.stories_subscribed)
+                                } else {
+                                    stringResource(R.string.stories_subscribe)
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (story.isAuthorSubscribed) semantic.activeGreen else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

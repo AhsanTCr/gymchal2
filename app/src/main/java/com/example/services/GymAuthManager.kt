@@ -302,11 +302,6 @@ object GymAuthManager {
                 resolvedAuth.signOut()
                 return GoogleSignInOutcome.Error("Signed-in account does not match authorized owner email.")
             }
-            // Ensure latest email_verified claim is reflected immediately in the ID token
-            runCatching {
-                user.reload().await()
-                user.getIdToken(true).await()
-            }
             GoogleSignInOutcome.Success(user)
         } catch (e: CancellationException) {
             throw e
@@ -331,57 +326,6 @@ object GymAuthManager {
         } catch (e: Exception) {
             Log.e(TAG, "Developer account sign-in failed", e)
             GoogleSignInOutcome.Error(e.localizedMessage ?: "Direct sign-in failed.")
-        }
-    }
-
-    fun isCurrentUserEmailVerified(
-        context: Context,
-        auth: FirebaseAuth? = null
-    ): Boolean {
-        val resolvedAuth = auth ?: safeFirebaseAuth(context) ?: return false
-        return resolvedAuth.currentUser?.isEmailVerified == true
-    }
-
-    suspend fun refreshCurrentUserToken(
-        context: Context,
-        auth: FirebaseAuth? = null
-    ): Boolean {
-        val resolvedAuth = auth ?: safeFirebaseAuth(context) ?: return false
-        val user = resolvedAuth.currentUser ?: return false
-        return try {
-            user.reload().await()
-            user.getIdToken(true).await()
-            user.isEmailVerified
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to refresh Firebase user session: ${t.message}")
-            user.isEmailVerified
-        }
-    }
-
-    suspend fun sendVerificationEmailToCurrentUser(
-        context: Context,
-        auth: FirebaseAuth? = null
-    ): Result<String> {
-        val resolvedAuth = auth ?: safeFirebaseAuth(context)
-            ?: return Result.failure(IllegalStateException("Firebase Auth is not initialized."))
-        val user = resolvedAuth.currentUser
-            ?: return Result.failure(IllegalStateException("No signed-in Firebase account."))
-        return try {
-            user.reload().await()
-            if (user.isEmailVerified) {
-                user.getIdToken(true).await()
-                return Result.success("Your email (${user.email}) is already verified! Session refreshed — try Publish Live now.")
-            }
-            user.sendEmailVerification().await()
-            val targetEmail = user.email ?: AppConfig.DEVELOPER_AUTHORIZED_EMAIL
-            Result.success("Verification email sent to $targetEmail. Open the link in your inbox, then tap Refresh Session.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to send verification email: ${e.message}", e)
-            Result.failure(e)
         }
     }
 
