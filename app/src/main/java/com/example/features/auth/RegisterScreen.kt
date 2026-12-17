@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -267,6 +268,7 @@ fun RegisterScreen(
                                             )
                                             Surface(
                                                 modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
                                                     .size(28.dp)
                                                     .testTag("register_pick_photo_button"),
                                                 shape = CircleShape,
@@ -300,12 +302,14 @@ fun RegisterScreen(
                                                 style = MaterialTheme.typography.labelLarge,
                                                 color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(8.dp))
                                                     .clickable {
                                                         photoPickerLauncher.launch(
                                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                         )
                                                     }
-                                                    .padding(vertical = 4.dp)
+                                                    .padding(horizontal = 4.dp, vertical = 12.dp)
                                             )
                                         }
                                     }

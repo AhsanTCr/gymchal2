@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -295,7 +296,7 @@ fun MyMembershipScreen(
                                 shape = MaterialTheme.shapes.medium,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = semantic.activeGreen,
-                                    contentColor = MaterialTheme.colorScheme.background
+                                    contentColor = if (semantic.isDark) Color(0xFF052014) else Color.White
                                 )
                             ) {
                                 Icon(

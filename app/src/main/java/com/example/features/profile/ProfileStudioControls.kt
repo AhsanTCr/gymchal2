@@ -38,7 +38,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -364,10 +363,8 @@ fun ProfileUtilityAndUpdateSection(
     updateInfo: AppUpdateInfo,
     updaterState: AppUpdateManagerState,
     updateActionMessage: String?,
-    isAdminAuthorized: Boolean,
     onOpenAttendanceHistory: () -> Unit,
     onOpenNotifications: () -> Unit,
-    onOpenAdminPreview: () -> Unit,
     onCheckUpdatesClick: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
@@ -397,17 +394,6 @@ fun ProfileUtilityAndUpdateSection(
                     testTag = "profile_notifications_row",
                     onClick = onOpenNotifications
                 )
-                if (isAdminAuthorized) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    StudioActionRow(
-                        icon = Icons.Rounded.AdminPanelSettings,
-                        title = "Admin Console",
-                        subtitle = "Operations",
-                        accentColor = semantic.warningAmber,
-                        testTag = "profile_admin_preview_row",
-                        onClick = onOpenAdminPreview
-                    )
-                }
             }
         }
 

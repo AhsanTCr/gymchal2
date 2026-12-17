@@ -20,18 +20,11 @@ object DatabaseConfig {
         const val CLUB_ROOM_META = "club_room_meta"
         const val CLUB_STORIES = "club_stories"
         const val STORY_CHUNKS = "chunks"
+        const val STORY_VIEWERS = "viewers"
         const val BADGES = "badges"
         const val CHAT_THREADS = "chat_threads"
         const val CHAT_MESSAGES = "messages"
         const val PRESENCE = "presence"
         const val API_SECURITY_ALERTS = "api_security_alerts"
     }
-}
-
-/**
- * Contract for repository wiring and session cache operations.
- */
-interface GymDatabaseContract {
-    suspend fun initializeDatabase()
-    suspend fun clearLocalSessionCache()
 }

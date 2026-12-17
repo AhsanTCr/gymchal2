@@ -398,6 +398,20 @@
       },
       "required": ["userId", "isOnline", "lastActiveAt", "updatedAt"]
     },
+    "ClubStoryViewer": {
+      "title": "ClubStoryViewer",
+      "description": "Tracks members who watched an active 24-hour club story.",
+      "type": "object",
+      "properties": {
+        "viewerUid": { "type": "string" },
+        "storyId": { "type": "string" },
+        "storyAuthorUid": { "type": "string" },
+        "viewerName": { "type": "string" },
+        "viewerAvatarData": { "type": "string" },
+        "viewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["viewerUid", "storyId", "storyAuthorUid", "viewerName", "viewedAt"]
+    },
     "ApiSecurityAlert": {
       "title": "ApiSecurityAlert",
       "description": "Tamper/decompilation or API key failure alert reported to Developer Studio without raw API keys.",
@@ -509,6 +523,10 @@
     "/presence/{userId}": {
       "schema": { "$ref": "#/entities/MemberPresence" },
       "description": "Non-PII foreground online presence heartbeat"
+    },
+    "/club_stories/{storyId}/viewers/{viewerUid}": {
+      "schema": { "$ref": "#/entities/ClubStoryViewer" },
+      "description": "Per-story viewer log readable by story author and writable by viewer"
     },
     "/api_security_alerts/{alertId}": {
       "schema": { "$ref": "#/entities/ApiSecurityAlert" },

@@ -104,6 +104,7 @@ import com.example.features.chat.ChatMemberSummary
 import com.example.features.chat.ChatRoomScreen
 import com.example.features.chat.ChatsHubScreen
 import com.example.features.chat.MemberChatViewModel
+import com.example.features.gamification.AchievementsScreen
 import com.example.features.leaderboard.LeaderboardScreen
 import com.example.features.leaderboard.LeaderboardViewModel
 import com.example.features.member.HomeDashboardViewModel
@@ -407,7 +408,6 @@ private fun AuthenticatedMemberNavShell(
     // [ARCHIVED: Admin Portal] adminRepository: AdminFirestoreRepository,
     authViewModel: AuthViewModel,
     prewarmedHomeViewModel: HomeDashboardViewModel? = null,
-    onPreviewSignOut: (() -> Unit)? = null,
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
     pendingChatDeepLink: ChatDeepLink? = null,
@@ -587,9 +587,12 @@ private fun AuthenticatedMemberNavShell(
     )
 
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    val announcementsState by announcementsViewModel.uiState.collectAsStateWithLifecycle()
+    val seenHubState by com.example.features.announcements.ActivityHubSeenStore.state.collectAsStateWithLifecycle()
     val notifPrefs by notificationsViewModel.preferences.collectAsStateWithLifecycle()
     LaunchedEffect(uid) {
         NotificationHelper.ensureChannels(appContext)
+        com.example.features.announcements.ActivityHubSeenStore.ensureLoaded(appContext)
     }
     LaunchedEffect(
         uid,
@@ -1002,9 +1005,26 @@ private fun AuthenticatedMemberNavShell(
                         }
                     ) {
                 composable(AppRoutes.ROUTE_MEMBER_HOME) {
+                    val unseenStoriesCount = chatUiState.rankedStories.count {
+                        !it.isMine && !seenHubState.isStorySeen(uid, it.storyId)
+                    }
+                    val releaseKey = appUpdateState.release?.version?.ifBlank { appUpdateState.minRequiredVersion }.orEmpty()
+                    val unseenUpdateCount = if (
+                        appUpdateState.hasNewerRelease && !seenHubState.isUpdateSeen(uid, releaseKey)
+                    ) 1 else 0
+                    val introCampaignId = effectiveConfig.featureIntro.campaignId.ifBlank { "default_intro" }
+                    val unseenIntroCount = if (
+                        effectiveConfig.featureIntro.isReadyToShow() &&
+                        !seenHubState.isFeatureIntroSeen(uid, introCampaignId)
+                    ) 1 else 0
+                    val unseenAnnouncementsCount = announcementsState.allAnnouncements.count {
+                        !seenHubState.isAnnouncementSeen(uid, it.id)
+                    }
                     val ringBadge = chatUiState.totalUnreadCount +
-                        chatUiState.rankedStories.size +
-                        (if (appUpdateState.hasNewerRelease || effectiveConfig.featureIntro.isReadyToShow()) 1 else 0)
+                        unseenStoriesCount +
+                        unseenUpdateCount +
+                        unseenIntroCount +
+                        unseenAnnouncementsCount
                     MemberHomeScreen(
                         viewModel = homeViewModel,
                         onNavigateToQrAttendance = { navController.navigate(AppRoutes.ROUTE_QR_ATTENDANCE) },
@@ -1128,6 +1148,11 @@ private fun AuthenticatedMemberNavShell(
                     currentThemeMode = currentThemeMode,
                     onChangeThemeMode = onChangeThemeMode,
                     onNavigateToMembership = { navController.navigate(AppRoutes.ROUTE_MY_MEMBERSHIP) },
+                    onNavigateToAchievements = {
+                        navController.navigate(AppRoutes.ROUTE_ACHIEVEMENTS) {
+                            launchSingleTop = true
+                        }
+                    },
                     onNavigateToAppUpdates = {
                         AppUpdateManager.openUpdateDialog()
                         if (!appUpdateState.hasNewerRelease) {
@@ -1136,15 +1161,17 @@ private fun AuthenticatedMemberNavShell(
                     },
                     remoteConfig = effectiveConfig,
                     onOpenDeveloperPinGate = openHiddenDeveloperGate,
-                    isAdminAuthorized = false,
-                    onNavigateToAdminPreview = {},
                     onLogout = {
-                        if (onPreviewSignOut != null) {
-                            onPreviewSignOut()
-                        } else {
-                            authViewModel.signOut(context)
-                        }
+                        authViewModel.signOut(context)
                     }
+                )
+            }
+
+            composable(route = AppRoutes.ROUTE_ACHIEVEMENTS) {
+                val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
+                AchievementsScreen(
+                    badges = profileState.badges.ifEmpty { homeState.badges },
+                    onNavigateBack = { navController.popBackStack() }
                 )
             }
 
@@ -1167,12 +1194,15 @@ private fun AuthenticatedMemberNavShell(
                     viewModel = announcementsViewModel,
                     onNavigateBack = { navController.popBackStack() },
                     chatState = chatUiState,
+                    currentUserId = uid,
                     featureIntro = effectiveConfig.featureIntro,
                     appUpdateState = appUpdateState,
+                    onMarkAllChatsRead = { chatViewModel.markAllNotificationsRead() },
                     onLoadStoryVideo = { storyId -> chatViewModel.loadStoryVideoFile(appContext, storyId) },
                     onToggleStoryLike = { story -> chatViewModel.toggleStoryLike(story) },
                     onToggleStorySubscribe = { authorUid -> chatViewModel.toggleSubscribeAuthor(authorUid) },
                     onDeleteStory = { storyId -> chatViewModel.deleteClubStory(storyId) },
+                    onRecordStoryView = { story -> chatViewModel.recordStoryView(story) },
                     onOpenClubLounge = {
                         chatViewModel.openClubLoungeRoom()
                         navController.navigate(AppRoutes.ROUTE_CLUB_LOUNGE_ROOM) {

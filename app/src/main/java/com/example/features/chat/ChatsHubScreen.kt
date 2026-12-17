@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Done
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -237,6 +239,8 @@ fun ChatsHubScreen(
                     TopStoriesBarCard(
                         stories = state.rankedStories,
                         totalActiveStories = state.totalActiveStoriesCount,
+                        currentUserName = state.currentUserName,
+                        currentUserAvatarData = state.currentUserAvatarData,
                         onRecordStoryClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.clearStoryStatusMessage()
@@ -333,12 +337,12 @@ fun ChatsHubScreen(
             }
         }
 
-        // Stacked Floating Buttons: Compact AI Icon Orb above Floating + Button
+        // Stacked Floating Buttons: Clear AI Pill Button above Message-Plus FAB
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (remoteConfig.aiAssistantEnabled) {
@@ -364,9 +368,9 @@ fun ChatsHubScreen(
                     .testTag("chat_new_dm_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = Icons.Rounded.AddComment,
                     contentDescription = stringResource(R.string.cd_chat_new_dm),
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(25.dp)
                 )
             }
         }
@@ -420,6 +424,7 @@ fun ChatsHubScreen(
             onToggleLike = { target -> viewModel.toggleStoryLike(target) },
             onToggleSubscribe = { authorUid -> viewModel.toggleSubscribeAuthor(authorUid) },
             onDeleteStory = { storyId -> viewModel.deleteClubStory(storyId) },
+            onRecordStoryView = { target -> viewModel.recordStoryView(target) },
             onDismiss = { activePlayingStoryId = null }
         )
     }
@@ -429,10 +434,14 @@ fun ChatsHubScreen(
 private fun TopStoriesBarCard(
     stories: List<RankedClubStoryUi>,
     totalActiveStories: Int,
+    currentUserName: String,
+    currentUserAvatarData: String?,
     onRecordStoryClick: () -> Unit,
     onOpenStory: (RankedClubStoryUi) -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val myStory = remember(stories) { stories.firstOrNull { it.isMine } }
+    val peerStories = remember(stories) { stories.filterNot { it.isMine } }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -499,10 +508,16 @@ private fun TopStoriesBarCard(
                 verticalAlignment = Alignment.Top
             ) {
                 item(key = "your_story_ring") {
-                    YourStoryRingItem(onClick = onRecordStoryClick)
+                    YourStoryRingItem(
+                        myStory = myStory,
+                        currentUserName = currentUserName,
+                        currentUserAvatarData = currentUserAvatarData,
+                        onOpenMyStory = { active -> onOpenStory(active) },
+                        onRecordStoryClick = onRecordStoryClick
+                    )
                 }
 
-                if (stories.isEmpty()) {
+                if (peerStories.isEmpty() && myStory == null) {
                     item(key = "stories_empty_ring_prompt") {
                         Surface(
                             onClick = onRecordStoryClick,
@@ -541,7 +556,7 @@ private fun TopStoriesBarCard(
                         }
                     }
                 } else {
-                    items(stories, key = { "story_ring_${it.storyId}" }) { story ->
+                    items(peerStories, key = { "story_ring_${it.storyId}" }) { story ->
                         MemberStoryRingItem(
                             story = story,
                             onClick = { onOpenStory(story) }
@@ -555,58 +570,109 @@ private fun TopStoriesBarCard(
 
 @Composable
 private fun YourStoryRingItem(
-    onClick: () -> Unit
+    myStory: RankedClubStoryUi?,
+    currentUserName: String,
+    currentUserAvatarData: String?,
+    onOpenMyStory: (RankedClubStoryUi) -> Unit,
+    onRecordStoryClick: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val activeRingBrush = Brush.sweepGradient(
+        colors = listOf(
+            semantic.infoCyan,
+            MaterialTheme.colorScheme.primary,
+            PodiumGold,
+            semantic.infoCyan
+        )
+    )
     Column(
         modifier = Modifier
-            .width(66.dp)
+            .width(70.dp)
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("chat_record_story_button"),
+            .clickable {
+                if (myStory != null) {
+                    onOpenMyStory(myStory)
+                } else {
+                    onRecordStoryClick()
+                }
+            }
+            .then(
+                if (myStory == null) Modifier.testTag("chat_record_story_button")
+                else Modifier.testTag("ranked_story_card_${myStory.storyId}")
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
-            modifier = Modifier.size(60.dp),
+            modifier = Modifier.size(62.dp),
             contentAlignment = Alignment.BottomEnd
         ) {
-            Box(
-                modifier = Modifier
-                    .size(60.dp)
-                    .border(
-                        width = 1.8.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary,
-                                semantic.infoCyan
-                            )
-                        ),
-                        shape = CircleShape
+            if (myStory != null) {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .border(width = 2.5.dp, brush = activeRingBrush, shape = CircleShape)
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MemberAvatar(
+                        fullName = myStory.authorName.ifBlank { currentUserName },
+                        avatarUri = myStory.authorAvatarData ?: currentUserAvatarData,
+                        size = 52.dp
                     )
-                    .padding(4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Videocam,
-                    contentDescription = stringResource(R.string.cd_story_record),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .border(
+                            width = 1.8.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    semantic.infoCyan
+                                )
+                            ),
+                            shape = CircleShape
+                        )
+                        .padding(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!currentUserAvatarData.isNullOrBlank()) {
+                        MemberAvatar(
+                            fullName = currentUserName,
+                            avatarUri = currentUserAvatarData,
+                            size = 50.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = stringResource(R.string.cd_story_record),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
             Surface(
+                onClick = onRecordStoryClick,
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
                 border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(22.dp)
+                    .then(
+                        if (myStory != null) Modifier.testTag("chat_record_story_button") else Modifier
+                    )
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.cd_story_record),
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(13.dp)
                     )
@@ -615,11 +681,32 @@ private fun YourStoryRingItem(
         }
         Text(
             text = "Your Story",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (myStory != null) FontWeight.Bold else FontWeight.SemiBold
+            ),
+            color = if (myStory != null) semantic.infoCyan else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (myStory != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Visibility,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(10.dp)
+                )
+                Text(
+                    text = "${myStory.viewers.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -903,54 +990,46 @@ private fun FloatingAiOrbButton(
             MaterialTheme.colorScheme.primary
         )
     )
-    Box(
-        contentAlignment = Alignment.TopEnd
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.6.dp, orbBrush),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("chat_hub_ask_ai_button")
     ) {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.6.dp, orbBrush),
+        Row(
             modifier = Modifier
-                .size(50.dp)
-                .testTag("chat_hub_ask_ai_button")
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                semantic.infoCyan.copy(alpha = 0.22f),
-                                Color.Transparent
-                            )
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            semantic.infoCyan.copy(alpha = 0.24f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                         )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = "Ask AI",
-                    tint = semantic.infoCyan,
-                    modifier = Modifier.size(22.dp)
+                    )
                 )
-            }
-        }
-        Surface(
-            shape = CircleShape,
-            color = semantic.infoCyan,
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.background),
-            modifier = Modifier.offset(x = 2.dp, y = (-2).dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = "Ask AI",
+                tint = semantic.infoCyan,
+                modifier = Modifier.size(20.dp)
+            )
             Text(
-                text = "AI",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold
+                text = "Ask AI",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.3.sp
                 ),
-                color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

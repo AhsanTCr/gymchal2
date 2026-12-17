@@ -127,7 +127,7 @@ fun DailyGoalsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 16.dp),
+            contentPadding = PaddingValues(start = horizontalPad, end = horizontalPad, top = 16.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Minimal Studio Top Header (clean title + live date subtitle + Reminders button)

@@ -41,11 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.features.gamification.BadgeDetailDialog
-import com.example.features.gamification.ProfileBadgesShowcaseCard
+import com.example.features.gamification.ProfileAchievementsBarCard
 import com.example.features.notifications.NotificationPreferencesDialog
 import com.example.features.notifications.NotificationsViewModel
-import com.example.models.AchievementBadgeUi
 import com.example.remote.BannerPlacement
 import com.example.remote.RemoteControlConfig
 import com.example.remote.RemoteCustomPromoBannerCard
@@ -64,11 +62,10 @@ fun MemberProfileScreen(
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
     onNavigateToMembership: () -> Unit,
+    onNavigateToAchievements: () -> Unit,
     onNavigateToAppUpdates: () -> Unit,
     remoteConfig: RemoteControlConfig = RemoteControlConfig(),
     onOpenDeveloperPinGate: () -> Unit = {},
-    isAdminAuthorized: Boolean = false,
-    onNavigateToAdminPreview: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -86,7 +83,6 @@ fun MemberProfileScreen(
     var showAvatarLightbox by remember { mutableStateOf(false) }
     var pendingCropImageUri by remember { mutableStateOf<String?>(null) }
     var cropSavePending by remember { mutableStateOf(false) }
-    var inspectedBadge by remember { mutableStateOf<AchievementBadgeUi?>(null) }
 
     var sectionsRevealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { sectionsRevealed = true }
@@ -252,13 +248,13 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 3b. Achievement Badges Trophy Case
+            // 3b. Achievements Bar (opens dedicated Achievements & Badges screen)
             if (state.badges.isNotEmpty()) {
                 item {
                     StaggeredProfileSection(visible = sectionsRevealed, delayMillis = 135) {
-                        ProfileBadgesShowcaseCard(
+                        ProfileAchievementsBarCard(
                             badges = state.badges,
-                            onBadgeClick = { inspectedBadge = it }
+                            onClick = onNavigateToAchievements
                         )
                     }
                 }
@@ -282,13 +278,11 @@ fun MemberProfileScreen(
                         updateInfo = state.updateInfo,
                         updaterState = updaterState,
                         updateActionMessage = state.updateActionMessage,
-                        isAdminAuthorized = isAdminAuthorized,
                         onOpenAttendanceHistory = { showAttendanceHistoryDialog = true },
                         onOpenNotifications = {
                             notificationsViewModel.clearStatusMessage()
                             showNotificationDialog = true
                         },
-                        onOpenAdminPreview = onNavigateToAdminPreview,
                         onCheckUpdatesClick = onNavigateToAppUpdates
                     )
                 }
@@ -421,13 +415,6 @@ fun MemberProfileScreen(
                 profileViewModel.resetDeleteAccountState()
                 showDeleteAccountDialog = false
             }
-        )
-    }
-
-    inspectedBadge?.let { selectedBadge ->
-        BadgeDetailDialog(
-            badge = selectedBadge,
-            onDismiss = { inspectedBadge = null }
         )
     }
 }

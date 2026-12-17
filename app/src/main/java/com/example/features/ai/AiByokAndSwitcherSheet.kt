@@ -128,12 +128,12 @@ internal fun AiLimitAndByokModalSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.WarningAmber,
-                                contentDescription = "Limit Reach",
+                                contentDescription = "Limit Reached",
                                 tint = semantic.warningAmber,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Limit Reach",
+                                text = "Limit Reached",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -302,7 +302,10 @@ internal fun AiLimitAndByokModalSheet(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     ByokProvider.entries.forEach { provider ->
                         val isSelected = selectedProvider == provider
                         FilterChip(

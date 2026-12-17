@@ -4,11 +4,6 @@ import com.example.database.MemberPresenceDoc
 import com.example.utils.DateTimeUtils
 import com.google.firebase.Timestamp
 
-enum class ChatHubTab {
-    LOUNGE,
-    DIRECT
-}
-
 data class ChatMemberSummary(
     val userId: String,
     val memberName: String,
@@ -123,6 +118,7 @@ data class MemberChatUiState(
     val isLoading: Boolean = true,
     val currentUserId: String = "",
     val currentUserName: String = "Club Member",
+    val currentUserAvatarData: String? = null,
     val currentStreakDays: Int = 0,
     val todayCheckedIn: Boolean = false,
     val todayProteinGrams: Int = 0,

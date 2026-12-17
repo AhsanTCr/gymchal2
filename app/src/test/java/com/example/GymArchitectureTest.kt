@@ -2,6 +2,7 @@ package com.example
 
 import com.example.config.AppConfig
 import com.example.database.AttendanceRecordDoc
+import com.example.database.ClubStoryViewerDoc
 import com.example.database.DailyFoodLogDoc
 import com.example.database.LeaderboardStatDoc
 import com.example.database.MemberPresenceDoc
@@ -14,7 +15,6 @@ import com.example.features.ai.AiProvider
 import com.example.features.ai.AiProviderConfig
 import com.example.features.ai.AiRepository
 import com.example.features.ai.ApiSecurityGuard
-import com.example.features.ai.GroqAiEngine
 import com.example.features.ai.MarkdownBlock
 import com.example.features.ai.buildCreatorSystemPrompt
 import com.example.features.ai.sanitizeApiKey
@@ -27,6 +27,7 @@ import com.example.features.chat.ChatTimelineRow
 import com.example.features.chat.RankedClubStoryUi
 import com.example.features.chat.StoryFilterMode
 import com.example.features.chat.StoryRankingEngine
+import com.example.features.chat.StoryViewerUi
 import com.example.models.BadgeEvaluationInput
 import com.example.models.GamificationEngine
 import com.example.navigation.AppRoutes
@@ -892,45 +893,6 @@ class GymArchitectureTest {
     }
 
     @Test
-    fun `groq engine detects missing or restricted model errors and prioritizes permitted chat models`() {
-        assertTrue(
-            GroqAiEngine.isModelAccessOrMissingError(
-                404,
-                """{"error":{"message":"The model `llama-3.1-8b-instant` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}"""
-            )
-        )
-        assertTrue(
-            GroqAiEngine.isModelAccessOrMissingError(
-                400,
-                """{"error":{"message":"The model `gemma2-9b-it` has been decommissioned","code":"model_decommissioned"}}"""
-            )
-        )
-        assertFalse(
-            GroqAiEngine.isModelAccessOrMissingError(
-                401,
-                """{"error":{"message":"Invalid API Key"}}"""
-            )
-        )
-
-        val candidates = GroqAiEngine.prioritizeCandidateChatModels(
-            availableIds = listOf(
-                "whisper-large-v3",
-                "playai-tts",
-                "meta-llama/llama-prompt-guard-2-86m",
-                "llama-3.1-8b-instant",
-                "qwen/qwen3-32b",
-                "openai/gpt-oss-20b",
-                "llama-3.3-70b-versatile"
-            ),
-            excludedModel = "llama-3.1-8b-instant"
-        )
-        assertEquals(
-            listOf("llama-3.3-70b-versatile", "openai/gpt-oss-20b", "qwen/qwen3-32b"),
-            candidates
-        )
-    }
-
-    @Test
     fun `live sync preserves cleared popup overlay text and studio session relocks cleanly`() {
         val clearedConfig = RemoteControlConfig(
             fullLockConfig = OverlayLayerConfig(
@@ -1684,6 +1646,67 @@ class GymArchitectureTest {
         val chunks = splitIntoSpeechChunks(longSpeech, maxChunkChars = 140)
         assertTrue(chunks.size >= 2)
         assertTrue(chunks.all { it.length <= 140 })
+    }
+
+    @Test
+    fun `expanded badge catalog evaluates 12 milestones and story viewer write map preserves schema`() {
+        assertEquals(12, GamificationEngine.BadgeCatalog.size)
+        val badges = GamificationEngine.evaluateBadges(
+            input = BadgeEvaluationInput(
+                currentStreakDays = 4,
+                longestStreakDays = 7,
+                totalAttendanceCount = 12,
+                weeklyCheckIns = 4,
+                proteinGoalMetToday = true,
+                proteinHitDaysThisWeek = 5,
+                waterGoalMetToday = true,
+                hydrationHitDaysThisWeek = 3,
+                activeStoriesPostedCount = 1
+            ),
+            persistedUnlockedDates = emptyMap()
+        )
+        assertEquals(12, badges.size)
+        val unlockedKeys = badges.filter { it.isUnlocked }.map { it.definition.key }.toSet()
+        assertTrue("streak_3" in unlockedKeys)
+        assertTrue("weekly_hustle" in unlockedKeys)
+        assertTrue("protein_master" in unlockedKeys)
+        assertTrue("club_regular" in unlockedKeys)
+        assertFalse("iron_veteran_30" in unlockedKeys)
+
+        val viewerDoc = ClubStoryViewerDoc(
+            viewerUid = "viewer_99",
+            storyId = "story_1",
+            storyAuthorUid = "author_1",
+            viewerName = "Jordan Vance",
+            viewerAvatarData = "https://example.com/a.jpg"
+        )
+        val map = viewerDoc.toWriteMap()
+        assertEquals("viewer_99", map["viewerUid"])
+        assertEquals("story_1", map["storyId"])
+        assertEquals("author_1", map["storyAuthorUid"])
+        assertEquals("Jordan Vance", map["viewerName"])
+        assertEquals("https://example.com/a.jpg", map["viewerAvatarData"])
+        assertTrue(map.containsKey("viewedAt"))
+        assertFalse(map.containsKey("id"))
+
+        val storyUi = RankedClubStoryUi(
+            storyId = "story_1",
+            authorUid = "author_1",
+            authorName = "Author",
+            authorAvatarData = null,
+            authorStreakDays = 5,
+            caption = "Leg day",
+            isMine = true,
+            createdAtMillis = 1000L,
+            expiresAtMillis = 9000L,
+            likeCount = 1,
+            isLikedByMe = false,
+            isAuthorSubscribed = false,
+            engagementScore = 10.0,
+            viewers = listOf(StoryViewerUi(viewerUid = "viewer_99", viewerName = "Jordan Vance", viewerAvatarData = null, viewedAtMillis = 2000L))
+        )
+        assertEquals(1, storyUi.viewers.size)
+        assertEquals("Jordan Vance", storyUi.viewers.first().viewerName)
     }
 }
 

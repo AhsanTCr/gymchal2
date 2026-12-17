@@ -215,6 +215,14 @@ data class AiProviderConfig(
     }
 }
 
+sealed interface AiQuotaCheckResult {
+    data object Allowed : AiQuotaCheckResult
+    data class Blocked(
+        val reason: String,
+        val isDailyLimit: Boolean = false
+    ) : AiQuotaCheckResult
+}
+
 sealed interface AiUiState {
     data object Idle : AiUiState
     data class Cooldown(val remainingSeconds: Int) : AiUiState

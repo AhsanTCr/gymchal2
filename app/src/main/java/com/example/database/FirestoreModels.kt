@@ -568,29 +568,6 @@ data class QrSecurityEventDoc(
 
 @Keep
 @IgnoreExtraProperties
-data class AdminAuditLogDoc(
-    @DocumentId val id: String = "",
-    val adminUserId: String = "",
-    val adminEmail: String = "",
-    val actionType: String = "",
-    val targetId: String = "",
-    val summary: String = "",
-    val details: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null
-) {
-    fun toCreateMap(): Map<String, Any> = buildMap {
-        put("adminUserId", adminUserId)
-        put("adminEmail", adminEmail)
-        put("actionType", actionType)
-        put("targetId", targetId)
-        put("summary", summary)
-        if (!details.isNullOrBlank()) put("details", details)
-        put("createdAt", FieldValue.serverTimestamp())
-    }
-}
-
-@Keep
-@IgnoreExtraProperties
 data class ClubChatMessageDoc(
     @DocumentId val id: String = "",
     val senderId: String = "",
@@ -780,5 +757,26 @@ data class ClubStoryChunkDoc(
         "chunkIndex" to chunkIndex,
         "data" to data
     )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ClubStoryViewerDoc(
+    @DocumentId val id: String = "",
+    val viewerUid: String = "",
+    val storyId: String = "",
+    val storyAuthorUid: String = "",
+    val viewerName: String = "",
+    val viewerAvatarData: String? = null,
+    @ServerTimestamp val viewedAt: Timestamp? = null
+) {
+    fun toWriteMap(): Map<String, Any> = buildMap {
+        put("viewerUid", viewerUid)
+        put("storyId", storyId)
+        put("storyAuthorUid", storyAuthorUid)
+        put("viewerName", viewerName)
+        if (!viewerAvatarData.isNullOrBlank()) put("viewerAvatarData", viewerAvatarData)
+        put("viewedAt", FieldValue.serverTimestamp())
+    }
 }
 

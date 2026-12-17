@@ -1,6 +1,10 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,13 +15,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.features.ai.AiChatMessage
 import com.example.features.ai.AiProvider
 import com.example.features.ai.AiQuotaCheckResult
-import com.example.features.ai.AiQuotaPrefs
 import com.example.features.ai.AiRepository
 import com.example.features.ai.AiRepositoryResult
 import com.example.features.ai.ByokKeyConfig
 import com.example.features.ai.ByokProvider
-import com.example.features.ai.CreatorQuickInfoSnapshot
 import com.example.features.ai.SecureKeyManager
+import com.example.features.announcements.ActivityHubSeenStore
+import com.example.features.gamification.AchievementsScreen
+import com.example.features.gamification.ProfileAchievementsBarCard
+import com.example.models.BadgeEvaluationInput
+import com.example.models.GamificationEngine
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -115,38 +122,6 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithText("Download Update").assertIsDisplayed()
         composeRule.onNodeWithTag("auto_update_later_button").assertDoesNotExist()
         composeRule.onNodeWithText("Later").assertDoesNotExist()
-    }
-
-    @Test
-    fun `ai quota prefs enforces cooldown daily limit dev bypass and offline quick info cache`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefs = AiQuotaPrefs(context, "test_member_uid")
-        val t0 = 1_765_000_000_000L
-
-        assertTrue(prefs.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0) is AiQuotaCheckResult.Allowed)
-        prefs.recordSend(isUnlimitedDevMode = false, nowMs = t0)
-
-        // Cooldown blocks immediate second prompt
-        val cooldownBlocked = prefs.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0 + 1000L)
-        assertTrue(cooldownBlocked is AiQuotaCheckResult.Blocked)
-
-        // Allowed after cooldown
-        assertTrue(prefs.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0 + 6000L) is AiQuotaCheckResult.Allowed)
-        prefs.recordSend(isUnlimitedDevMode = false, nowMs = t0 + 6000L)
-
-        // Daily limit reached at 2/2
-        val quotaBlocked = prefs.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = false, nowMs = t0 + 15_000L)
-        assertTrue(quotaBlocked is AiQuotaCheckResult.Blocked)
-
-        // Developer Studio session bypasses quota & cooldown
-        assertTrue(prefs.checkCanSend(dailyLimit = 2, cooldownSeconds = 5, isUnlimitedDevMode = true, nowMs = t0 + 15_000L) is AiQuotaCheckResult.Allowed)
-
-        // Quick info cache roundtrip
-        val info = CreatorQuickInfoSnapshot(creatorName = "AhsanTCr", monthlyFeeAmount = 3200, creatorKnowledge = "GymChal Dev")
-        prefs.saveQuickInfoCache(info)
-        val loaded = prefs.loadQuickInfoCache(CreatorQuickInfoSnapshot())
-        assertEquals(3200, loaded.monthlyFeeAmount)
-        assertEquals("GymChal Dev", loaded.creatorKnowledge)
     }
 
     @Test
@@ -397,6 +372,76 @@ class ExampleRobolectricTest {
         assertTrue((byokRes as AiRepositoryResult.Success).usedByok)
         assertEquals("Bearer AIza_personal_123", capturedAuth)
         assertEquals("gemini-2.5-flash", capturedModel)
+    }
+
+    @Test
+    fun `activity hub seen store persists tap dismissals and clear all per uid`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ActivityHubSeenStore.resetForTest()
+        val uid = "member_seen_1"
+
+        ActivityHubSeenStore.markStorySeen(context, uid, "story_peer_1")
+        ActivityHubSeenStore.markAnnouncementSeen(context, uid, "ann_1")
+        ActivityHubSeenStore.markUpdateSeen(context, uid, "v1.0.12")
+        ActivityHubSeenStore.markFeatureIntroSeen(context, uid, "camp_ai_v2")
+
+        val snap = ActivityHubSeenStore.state.value
+        assertTrue(snap.isStorySeen(uid, "story_peer_1"))
+        assertTrue(snap.isAnnouncementSeen(uid, "ann_1"))
+        assertTrue(snap.isUpdateSeen(uid, "v1.0.12"))
+        assertTrue(snap.isFeatureIntroSeen(uid, "camp_ai_v2"))
+
+        ActivityHubSeenStore.markAllSeen(
+            context = context,
+            uid = uid,
+            storyIds = listOf("story_peer_2"),
+            announcementIds = listOf("ann_2"),
+            updateVersionKey = "v1.0.13",
+            featureIntroCampaignId = "camp_chat_v3"
+        )
+        val afterClearAll = ActivityHubSeenStore.state.value
+        assertTrue(afterClearAll.isStorySeen(uid, "story_peer_2"))
+        assertTrue(afterClearAll.isAnnouncementSeen(uid, "ann_2"))
+        assertTrue(afterClearAll.isUpdateSeen(uid, "v1.0.13"))
+        assertTrue(afterClearAll.isFeatureIntroSeen(uid, "camp_chat_v3"))
+    }
+
+    @Test
+    fun `profile achievements bar and dedicated achievements screen filter milestones`() {
+        val badges = GamificationEngine.evaluateBadges(
+            input = BadgeEvaluationInput(
+                currentStreakDays = 3,
+                longestStreakDays = 3,
+                totalAttendanceCount = 2
+            ),
+            persistedUnlockedDates = emptyMap()
+        )
+        composeRule.setContent {
+            var openedScreen by remember { mutableStateOf(false) }
+            ApexPulseTheme(themeMode = AppThemeMode.DARK) {
+                if (!openedScreen) {
+                    ProfileAchievementsBarCard(
+                        badges = badges,
+                        onClick = { openedScreen = true }
+                    )
+                } else {
+                    AchievementsScreen(
+                        badges = badges,
+                        onNavigateBack = { openedScreen = false }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("profile_achievements_bar").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("achievements_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("achievements_summary_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("achievements_filter_unlocked").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("badge_tile_first_checkin").assertIsDisplayed()
+        composeRule.onNodeWithTag("badge_tile_iron_veteran_30").assertDoesNotExist()
     }
 }
 

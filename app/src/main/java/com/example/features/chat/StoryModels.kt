@@ -5,6 +5,13 @@ enum class StoryFilterMode {
     SUBSCRIBED
 }
 
+data class StoryViewerUi(
+    val viewerUid: String,
+    val viewerName: String,
+    val viewerAvatarData: String? = null,
+    val viewedAtMillis: Long = 0L
+)
+
 data class RankedClubStoryUi(
     val storyId: String,
     val authorUid: String,
@@ -21,7 +28,8 @@ data class RankedClubStoryUi(
     val createdAtMillis: Long = 0L,
     val expiresAtMillis: Long = 0L,
     val rankPosition: Int = 1,
-    val engagementScore: Double = 0.0
+    val engagementScore: Double = 0.0,
+    val viewers: List<StoryViewerUi> = emptyList()
 ) {
     val timeRemainingLabel: String
         get() {

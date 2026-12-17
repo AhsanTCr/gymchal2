@@ -18,6 +18,7 @@ object AppRoutes {
     // Secondary Member screens (launched from Home, Chat Hub, or Profile)
     const val ROUTE_QR_ATTENDANCE = "qr_attendance"
     const val ROUTE_MY_MEMBERSHIP = "my_membership"
+    const val ROUTE_ACHIEVEMENTS = "achievements"
     const val ROUTE_ANNOUNCEMENTS = "announcements"
     const val ROUTE_CLUB_LOUNGE_ROOM = "chat_room_lounge"
     const val ROUTE_DIRECT_CHAT_ROOM = "chat_room_direct"

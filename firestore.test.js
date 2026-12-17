@@ -1257,6 +1257,37 @@ test("Camera-only 15s Club Stories, likes, chunks, badges, and smart reminder se
   );
   await assertFails(bobStoryRef.delete());
 
+  // Bob can record his own view on Alice's story; Alice (author) can list viewers; Bob cannot list viewers or spoof Alice's viewer doc
+  await assertSucceeds(
+    bobStoryRef.collection("viewers").doc(BOB_UID).set({
+      viewerUid: BOB_UID,
+      storyId: "story_ok_1",
+      storyAuthorUid: ALICE_UID,
+      viewerName: "Bob Builder",
+      viewedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    bobStoryRef.collection("viewers").doc("carol_1").set({
+      viewerUid: "carol_1",
+      storyId: "story_ok_1",
+      storyAuthorUid: ALICE_UID,
+      viewerName: "Spoof",
+      viewedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    bobStoryRef.collection("viewers").doc(BOB_UID).set({
+      viewerUid: BOB_UID,
+      storyId: "story_ok_1",
+      storyAuthorUid: BOB_UID,
+      viewerName: "Wrong Author",
+      viewedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(storyRef.collection("viewers").orderBy("viewedAt", "desc").get());
+  await assertFails(bobStoryRef.collection("viewers").orderBy("viewedAt", "desc").get());
+
   // Alice can record her own badge and smart settings with subscribedAuthorIds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("badges").doc("streak_7").set({

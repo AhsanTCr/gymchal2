@@ -198,7 +198,7 @@ fun RemoteCustomPromoBannerCard(
                         contentColor = Color.White
                     ),
                     modifier = Modifier
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("remote_promo_banner_cta")
                 ) {
                     Text(

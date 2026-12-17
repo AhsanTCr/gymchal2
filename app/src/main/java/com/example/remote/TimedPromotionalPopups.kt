@@ -376,7 +376,7 @@ fun TimedPromotionalPopupDialog(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 46.dp),
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Text(popup.secondaryButtonLabel)
@@ -418,7 +418,7 @@ fun TimedPromotionalPopupDialog(
                                             openExternalLink(context, resolvedUrl)
                                         },
                                         shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.heightIn(min = 44.dp)
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Icon(
                                             imageVector = when (link.type) {

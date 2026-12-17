@@ -95,6 +95,15 @@ object GamificationEngine {
             targetValue = 1
         ),
         AchievementBadgeDefinition(
+            key = "streak_3",
+            title = "3-Day Momentum",
+            description = "Showed up 3 consecutive days to lock in your training habit.",
+            criteriaLabel = "3-day streak",
+            tier = BadgeTier.BRONZE,
+            iconKey = BadgeIconKey.STREAK_7,
+            targetValue = 3
+        ),
+        AchievementBadgeDefinition(
             key = "streak_7",
             title = "7-Day Rhythm",
             description = "Built an unbroken 7-day gym consistency streak.",
@@ -122,6 +131,15 @@ object GamificationEngine {
             targetValue = 30
         ),
         AchievementBadgeDefinition(
+            key = "weekly_hustle",
+            title = "Weekly Hustler",
+            description = "Completed 4 verified club sessions in a single training week.",
+            criteriaLabel = "4 check-ins/wk",
+            tier = BadgeTier.SILVER,
+            iconKey = BadgeIconKey.FIRST_CHECK_IN,
+            targetValue = 4
+        ),
+        AchievementBadgeDefinition(
             key = "protein_pro",
             title = "Fuel Precision",
             description = "Hit your daily protein target across 3 or more days this week.",
@@ -129,6 +147,15 @@ object GamificationEngine {
             tier = BadgeTier.SILVER,
             iconKey = BadgeIconKey.PROTEIN_HIT,
             targetValue = 3
+        ),
+        AchievementBadgeDefinition(
+            key = "protein_master",
+            title = "Macro Master",
+            description = "Nailed your daily protein goal across 5 training days this week.",
+            criteriaLabel = "5+ protein days/wk",
+            tier = BadgeTier.GOLD,
+            iconKey = BadgeIconKey.PROTEIN_HIT,
+            targetValue = 5
         ),
         AchievementBadgeDefinition(
             key = "hydration_champ",
@@ -156,6 +183,15 @@ object GamificationEngine {
             tier = BadgeTier.GOLD,
             iconKey = BadgeIconKey.MONTHLY_CENTURION,
             targetValue = 12
+        ),
+        AchievementBadgeDefinition(
+            key = "iron_veteran_30",
+            title = "Iron Veteran",
+            description = "Completed 30 total verified club check-ins across your membership.",
+            criteriaLabel = "30 total check-ins",
+            tier = BadgeTier.APEX,
+            iconKey = BadgeIconKey.MONTHLY_CENTURION,
+            targetValue = 30
         )
     )
 
@@ -170,13 +206,17 @@ object GamificationEngine {
         return BadgeCatalog.map { def ->
             val progress = when (def.key) {
                 "first_checkin" -> input.totalAttendanceCount.coerceAtLeast(if (bestStreak > 0) 1 else 0)
+                "streak_3" -> bestStreak
                 "streak_7" -> bestStreak
                 "streak_14" -> bestStreak
                 "streak_30" -> bestStreak
+                "weekly_hustle" -> input.weeklyCheckIns
                 "protein_pro" -> proteinDays
+                "protein_master" -> proteinDays
                 "hydration_champ" -> waterDays
                 "story_creator" -> input.activeStoriesPostedCount
                 "club_regular" -> input.totalAttendanceCount
+                "iron_veteran_30" -> input.totalAttendanceCount
                 else -> 0
             }
             val savedDate = persistedUnlockedDates[def.key]

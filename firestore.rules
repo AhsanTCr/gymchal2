@@ -890,6 +890,15 @@ service cloud.firestore {
              incoming().likeCount == nextMap.size();
     }
 
+    function isValidStoryViewer(data, storyId, viewerId) {
+      return data.viewerUid == viewerId &&
+             data.storyId == storyId &&
+             data.storyAuthorUid is string && data.storyAuthorUid.size() >= 1 && data.storyAuthorUid.size() <= 128 &&
+             data.viewerName is string && data.viewerName.size() >= 1 && data.viewerName.size() <= 80 &&
+             (!('viewerAvatarData' in data) || data.viewerAvatarData == null || (data.viewerAvatarData is string && data.viewerAvatarData.size() <= 120000)) &&
+             isValidTimestamp(data.viewedAt);
+    }
+
     // --- Camera-Only 15s Club Stories & Video Chunks (24h TTL) ---
     match /club_stories/{storyId} {
       allow get, list: if isSignedIn();
@@ -943,6 +952,42 @@ service cloud.firestore {
                          isValidId(chunkId) &&
                          isSignedIn() &&
                          (existing().authorUid == request.auth.uid || isAdmin() || isDeveloperStudioOwner());
+      }
+
+      match /viewers/{viewerUid} {
+        allow get: if isValidId(storyId) &&
+                      isValidId(viewerUid) &&
+                      isSignedIn() &&
+                      (
+                        isOwner(viewerUid) ||
+                        get(/databases/$(database)/documents/club_stories/$(storyId)).data.authorUid == request.auth.uid ||
+                        isAdmin() ||
+                        isDeveloperStudioOwner()
+                      );
+        allow list: if isValidId(storyId) &&
+                       isSignedIn() &&
+                       (
+                         get(/databases/$(database)/documents/club_stories/$(storyId)).data.authorUid == request.auth.uid ||
+                         isAdmin() ||
+                         isDeveloperStudioOwner()
+                       );
+        allow create, update: if isValidId(storyId) &&
+                                 isValidId(viewerUid) &&
+                                 isOwner(viewerUid) &&
+                                 exists(/databases/$(database)/documents/club_stories/$(storyId)) &&
+                                 incoming().storyAuthorUid == get(/databases/$(database)/documents/club_stories/$(storyId)).data.authorUid &&
+                                 incoming().keys().hasAll(['viewerUid', 'storyId', 'storyAuthorUid', 'viewerName', 'viewedAt']) &&
+                                 incoming().keys().hasOnly(['viewerUid', 'storyId', 'storyAuthorUid', 'viewerName', 'viewerAvatarData', 'viewedAt']) &&
+                                 isValidStoryViewer(incoming(), storyId, viewerUid);
+        allow delete: if isValidId(storyId) &&
+                         isValidId(viewerUid) &&
+                         isSignedIn() &&
+                         (
+                           isOwner(viewerUid) ||
+                           get(/databases/$(database)/documents/club_stories/$(storyId)).data.authorUid == request.auth.uid ||
+                           isAdmin() ||
+                           isDeveloperStudioOwner()
+                         );
       }
     }
 

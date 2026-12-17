@@ -30,9 +30,3 @@ data class MemberProfile(
     val handle: String = "",
     val bio: String = ""
 )
-
-data class AuthSession(
-    val isLoggedIn: Boolean,
-    val activeRole: UserRole,
-    val currentMember: MemberProfile?
-)

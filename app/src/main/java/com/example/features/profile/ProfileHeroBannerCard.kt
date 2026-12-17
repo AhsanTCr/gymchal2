@@ -19,14 +19,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.models.MemberProfile
 import com.example.ui.components.MemberAvatar
@@ -85,7 +87,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileHeroBannerCard(
     member: MemberProfile,
@@ -144,7 +145,8 @@ fun ProfileHeroBannerCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // Atmospheric Gradient Cover Banner with architectural Canvas contour lines
@@ -406,7 +408,7 @@ fun ProfileHeroBannerCard(
                     }
                 }
 
-                // Name + Optional @handle + Role/Code chips
+                // Name + Clean Inline @handle & RoleBadge + Bio
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -420,27 +422,25 @@ fun ProfileHeroBannerCard(
                         textAlign = TextAlign.Center
                     )
 
-                    FlowRow(
-                        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (member.handle.isNotBlank()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = "@${member.handle}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .widthIn(max = 200.dp)
-                                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                                )
-                            }
+                            Text(
+                                text = "@${member.handle}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp)
+                            )
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.outline
+                            )
                         }
                         RoleBadge(role = member.role)
                     }
@@ -453,94 +453,144 @@ fun ProfileHeroBannerCard(
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp, start = 10.dp, end = 10.dp)
+                            modifier = Modifier.padding(top = 2.dp, start = 12.dp, end = 12.dp)
                         )
                     }
                 }
 
-                // Compact Goal & Phone Chips
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
+                // Executive Structured Member Details Card (replaces cluttered stacked pills)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                 ) {
-                    HeroDetailPill(icon = Icons.Rounded.FitnessCenter, label = member.fitnessGoal)
-                    if (member.phone.isNotBlank() && member.phone != "Not added") {
-                        HeroDetailPill(icon = Icons.Rounded.Phone, label = member.phone)
-                    }
-                }
-
-                // Symmetrical Codes Row (Member Code + Referral Copy Pill side-by-side)
-                if (member.memberCode.isNotBlank() || referralCode.isNotBlank()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (member.memberCode.isNotBlank()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Text(
-                                    text = member.memberCode,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                        if (referralCode.isNotBlank()) {
-                            val refContainer by animateColorAsState(
-                                targetValue = if (referralCopiedRecently) semantic.activeGreenContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                                animationSpec = tween(220),
-                                label = "referral_pill_bg"
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                        ) {
+                            ExecutiveDetailCell(
+                                icon = Icons.Rounded.FitnessCenter,
+                                label = "Primary Goal",
+                                value = member.fitnessGoal.ifBlank { "General Fitness" },
+                                modifier = Modifier.weight(1f)
                             )
-                            val refBorder by animateColorAsState(
-                                targetValue = if (referralCopiedRecently) semantic.activeGreen.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
-                                animationSpec = tween(220),
-                                label = "referral_pill_border"
-                            )
-                            Surface(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    referralCopiedRecently = true
-                                    onCopyReferral()
-                                },
-                                shape = CircleShape,
-                                color = refContainer,
-                                border = BorderStroke(1.dp, refBorder),
+                            Box(
                                 modifier = Modifier
-                                    .widthIn(max = 260.dp)
-                                    .testTag("profile_referral_pill")
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .padding(vertical = 10.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            )
+                            ExecutiveDetailCell(
+                                icon = Icons.Rounded.Phone,
+                                label = "Contact",
+                                value = member.phone.takeIf { it.isNotBlank() && it != "Not added" } ?: "Not added",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (member.memberCode.isNotBlank() || referralCode.isNotBlank()) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = if (referralCopiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                        contentDescription = "Copy referral code",
-                                        tint = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(13.dp)
+                                    Text(
+                                        text = "MEMBER ID",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.6.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = if (referralCopiedRecently) "Copied $referralCode" else "$referralCode • ${member.stats.referralsCount}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
+                                        text = member.memberCode.ifBlank { "Active Member" },
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.Bold,
                                             fontFeatureSettings = "tnum"
                                         ),
-                                        color = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.onSurface,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+
+                                if (referralCode.isNotBlank()) {
+                                    val refContainer by animateColorAsState(
+                                        targetValue = if (referralCopiedRecently) {
+                                            semantic.activeGreenContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                        },
+                                        animationSpec = tween(220),
+                                        label = "referral_pill_bg"
+                                    )
+                                    val refBorder by animateColorAsState(
+                                        targetValue = if (referralCopiedRecently) {
+                                            semantic.activeGreen.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                        },
+                                        animationSpec = tween(220),
+                                        label = "referral_pill_border"
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            referralCopiedRecently = true
+                                            onCopyReferral()
+                                        },
+                                        shape = CircleShape,
+                                        color = refContainer,
+                                        border = BorderStroke(1.dp, refBorder),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .widthIn(max = 220.dp)
+                                            .testTag("profile_referral_pill")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (referralCopiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                                contentDescription = "Copy referral code",
+                                                tint = if (referralCopiedRecently) semantic.activeGreen else MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = if (referralCopiedRecently) {
+                                                    "Copied $referralCode"
+                                                } else {
+                                                    "Invite $referralCode • ${member.stats.referralsCount}"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = if (referralCopiedRecently) {
+                                                    semantic.activeGreen
+                                                } else {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -590,31 +640,49 @@ fun ProfileHeroBannerCard(
 }
 
 @Composable
-private fun HeroDetailPill(
+private fun ExecutiveDetailCell(
     icon: ImageVector,
-    label: String
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.widthIn(max = 260.dp)
+    Row(
+        modifier = modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            modifier = Modifier.size(30.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(13.dp)
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = label.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = value,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

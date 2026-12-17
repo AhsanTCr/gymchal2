@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -58,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +70,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -111,12 +115,15 @@ fun AnnouncementsScreen(
     viewModel: AnnouncementsViewModel,
     onNavigateBack: () -> Unit,
     chatState: MemberChatUiState = MemberChatUiState(isLoading = false),
+    currentUserId: String = "",
     featureIntro: FeatureIntroConfig = FeatureIntroConfig(),
     appUpdateState: AppUpdateManagerState? = null,
+    onMarkAllChatsRead: () -> Unit = {},
     onLoadStoryVideo: (suspend (String) -> Result<File>)? = null,
     onToggleStoryLike: ((RankedClubStoryUi) -> Unit)? = null,
     onToggleStorySubscribe: ((String) -> Unit)? = null,
     onDeleteStory: ((String) -> Unit)? = null,
+    onRecordStoryView: ((RankedClubStoryUi) -> Unit)? = null,
     onOpenClubLounge: () -> Unit = {},
     onOpenDirectThread: (DirectThreadUi) -> Unit = {},
     onOpenUpdatesDialog: () -> Unit = {},
@@ -124,22 +131,47 @@ fun AnnouncementsScreen(
     modifier: Modifier = Modifier
 ) {
     BackHandler { onNavigateBack() }
+    val context = LocalContext.current
+    val resolvedUid = currentUserId.ifBlank { chatState.currentUserId }
+    LaunchedEffect(resolvedUid) {
+        ActivityHubSeenStore.ensureLoaded(context)
+    }
+
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val seenSnapshot by ActivityHubSeenStore.state.collectAsStateWithLifecycle()
     val semantic = LocalGymSemanticColors.current
     var selectedAnnouncement by remember { mutableStateOf<GymAnnouncement?>(null) }
     var selectedHubFilter by remember { mutableStateOf(RingHubFilter.ALL) }
     var activePlayingStoryId by remember { mutableStateOf<String?>(null) }
 
-    val stories = chatState.rankedStories
+    // Only peer stories count as missed/unread activity notifications (never user's own story)
+    val peerStories = remember(chatState.rankedStories) {
+        chatState.rankedStories.filterNot { it.isMine }
+    }
     val orderedThreads = remember(chatState.directThreads) {
         chatState.directThreads.sortedWith(
             compareByDescending<DirectThreadUi> { it.unreadCount > 0 }
                 .thenByDescending { it.updatedAtMillis }
         )
     }
+
+    val releaseVersionKey = appUpdateState?.release?.version
+        ?.ifBlank { appUpdateState.minRequiredVersion }
+        .orEmpty()
     val hasNewUpdate = appUpdateState?.hasNewerRelease == true && appUpdateState.release != null
-    val whatsNewCount = (if (featureIntro.resolvedHighlights().isNotEmpty() || featureIntro.isReadyToShow()) 1 else 0) +
-        (if (hasNewUpdate) 1 else 0)
+    val isUpdateUnseen = hasNewUpdate && !seenSnapshot.isUpdateSeen(resolvedUid, releaseVersionKey)
+
+    val introCampaignId = featureIntro.campaignId.ifBlank { "default_intro" }
+    val hasIntroCard = featureIntro.resolvedHighlights().isNotEmpty() || featureIntro.isReadyToShow()
+    val isIntroUnseen = hasIntroCard && !seenSnapshot.isFeatureIntroSeen(resolvedUid, introCampaignId)
+
+    val unseenStoriesCount = peerStories.count { !seenSnapshot.isStorySeen(resolvedUid, it.storyId) }
+    val unseenAnnouncementsCount = state.allAnnouncements.count { !seenSnapshot.isAnnouncementSeen(resolvedUid, it.id) }
+    val unseenWhatsNewCount = (if (isUpdateUnseen) 1 else 0) + (if (isIntroUnseen) 1 else 0)
+    val totalUnseenCount = unseenStoriesCount +
+        chatState.totalUnreadCount +
+        unseenAnnouncementsCount +
+        unseenWhatsNewCount
 
     val studioCanvas = Brush.verticalGradient(
         colors = listOf(
@@ -164,14 +196,63 @@ fun AnnouncementsScreen(
         ) {
             ApexSubScreenTopBar(
                 title = "Activity Hub",
-                subtitle = "Stories • Chats • Announcements • What's New",
+                subtitle = if (totalUnseenCount > 0) {
+                    "$totalUnseenCount new across stories, chats & notices"
+                } else {
+                    "All caught up"
+                },
                 onBackClick = onNavigateBack,
                 trailingContent = {
-                    InfoHintButton(
-                        title = "Unified Activity Hub",
-                        details = "Catch missed 24h stories, jump into unread Lounge or DM chats, browse club announcements, and see What's New in one place.",
-                        testTag = "announcements_info_button"
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (totalUnseenCount > 0) {
+                            Surface(
+                                onClick = {
+                                    ActivityHubSeenStore.markAllSeen(
+                                        context = context,
+                                        uid = resolvedUid,
+                                        storyIds = peerStories.map { it.storyId },
+                                        announcementIds = state.allAnnouncements.map { it.id },
+                                        updateVersionKey = if (hasNewUpdate) releaseVersionKey else null,
+                                        featureIntroCampaignId = if (hasIntroCard) introCampaignId else null
+                                    )
+                                    onMarkAllChatsRead()
+                                },
+                                shape = CircleShape,
+                                color = semantic.infoCyanContainer,
+                                border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ring_hub_clear_all_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DoneAll,
+                                        contentDescription = "Clear all notifications",
+                                        tint = semantic.infoCyan,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Clear all",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = semantic.infoCyan,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        InfoHintButton(
+                            title = "Unified Activity Hub",
+                            details = "Tap any story, message, update, or announcement to clear its badge, or tap Clear all.",
+                            testTag = "announcements_info_button"
+                        )
+                    }
                 }
             )
 
@@ -185,11 +266,11 @@ fun AnnouncementsScreen(
             ) {
                 RingHubFilter.entries.forEach { tab ->
                     val badgeCount = when (tab) {
-                        RingHubFilter.ALL -> 0
-                        RingHubFilter.STORIES -> stories.size
+                        RingHubFilter.ALL -> totalUnseenCount
+                        RingHubFilter.STORIES -> unseenStoriesCount
                         RingHubFilter.CHATS -> chatState.totalUnreadCount
-                        RingHubFilter.ANNOUNCEMENTS -> state.allAnnouncements.size
-                        RingHubFilter.WHATS_NEW -> whatsNewCount
+                        RingHubFilter.ANNOUNCEMENTS -> unseenAnnouncementsCount
+                        RingHubFilter.WHATS_NEW -> unseenWhatsNewCount
                     }
                     val selected = selectedHubFilter == tab
                     val tabAccent = when (tab) {
@@ -267,34 +348,56 @@ fun AnnouncementsScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Compact Quick-Pulse Bento Strip when viewing All
+                    // Balanced 2x2 Quick-Pulse Bento Grid when viewing All
                     if (activeFilter == RingHubFilter.ALL) {
                         item(key = "section_overview_pulse") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                RingOverviewTile(
-                                    count = stories.size,
-                                    label = "Stories",
-                                    accent = PodiumGold,
-                                    onClick = { selectedHubFilter = RingHubFilter.STORIES },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                RingOverviewTile(
-                                    count = chatState.totalUnreadCount,
-                                    label = "Unread",
-                                    accent = semantic.infoCyan,
-                                    onClick = { selectedHubFilter = RingHubFilter.CHATS },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                RingOverviewTile(
-                                    count = state.allAnnouncements.size + whatsNewCount,
-                                    label = "Updates",
-                                    accent = semantic.activeGreen,
-                                    onClick = { selectedHubFilter = RingHubFilter.ANNOUNCEMENTS },
-                                    modifier = Modifier.weight(1f)
-                                )
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    RingOverviewTile(
+                                        count = unseenStoriesCount,
+                                        label = "Missed Stories",
+                                        subtitle = if (unseenStoriesCount == 0 && peerStories.isNotEmpty()) "${peerStories.size} caught up" else "24h club clips",
+                                        icon = Icons.Rounded.PlayArrow,
+                                        accent = PodiumGold,
+                                        onClick = { selectedHubFilter = RingHubFilter.STORIES },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    RingOverviewTile(
+                                        count = chatState.totalUnreadCount,
+                                        label = "Unread Chats",
+                                        subtitle = if (chatState.totalUnreadCount > 0) "Lounge & DMs" else "All caught up",
+                                        icon = Icons.Rounded.Forum,
+                                        accent = semantic.infoCyan,
+                                        onClick = { selectedHubFilter = RingHubFilter.CHATS },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    RingOverviewTile(
+                                        count = unseenWhatsNewCount,
+                                        label = "What's New",
+                                        subtitle = if (hasNewUpdate) "Update ready" else "New spotlights",
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        accent = semantic.activeGreen,
+                                        onClick = { selectedHubFilter = RingHubFilter.WHATS_NEW },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    RingOverviewTile(
+                                        count = unseenAnnouncementsCount,
+                                        label = "Notices",
+                                        subtitle = "${state.allAnnouncements.size} total posts",
+                                        icon = Icons.Rounded.Campaign,
+                                        accent = semantic.alertCoral,
+                                        onClick = { selectedHubFilter = RingHubFilter.ANNOUNCEMENTS },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -304,11 +407,17 @@ fun AnnouncementsScreen(
                         item(key = "section_stories_header") {
                             HubSectionHeader(
                                 title = "Missed Stories",
-                                subtitle = if (stories.isNotEmpty()) "${stories.size} live 24h clips" else "24h club highlights",
+                                subtitle = if (unseenStoriesCount > 0) {
+                                    "$unseenStoriesCount unseen of ${peerStories.size} live clips"
+                                } else if (peerStories.isNotEmpty()) {
+                                    "All ${peerStories.size} club clips viewed"
+                                } else {
+                                    "24h club highlights from members"
+                                },
                                 accent = PodiumGold
                             )
                         }
-                        if (stories.isEmpty()) {
+                        if (peerStories.isEmpty()) {
                             item(key = "section_stories_empty") {
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
@@ -336,7 +445,7 @@ fun AnnouncementsScreen(
                                             }
                                         }
                                         Text(
-                                            text = "No missed stories right now. Record or watch 15s clips in Chats.",
+                                            text = "No missed member stories right now. Record or watch 15s clips in Chats.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.weight(1f)
@@ -350,10 +459,15 @@ fun AnnouncementsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    items(stories, key = { it.storyId }) { story ->
+                                    items(peerStories, key = { it.storyId }) { story ->
+                                        val isSeen = seenSnapshot.isStorySeen(resolvedUid, story.storyId)
                                         MissedStoryMiniCard(
                                             story = story,
-                                            onClick = { activePlayingStoryId = story.storyId }
+                                            isSeen = isSeen,
+                                            onClick = {
+                                                ActivityHubSeenStore.markStorySeen(context, resolvedUid, story.storyId)
+                                                activePlayingStoryId = story.storyId
+                                            }
                                         )
                                     }
                                 }
@@ -492,10 +606,19 @@ fun AnnouncementsScreen(
                         if (hasNewUpdate && appUpdateState?.release != null) {
                             val release = appUpdateState.release
                             item(key = "section_whats_new_release") {
+                                val openReleaseAndClear = {
+                                    ActivityHubSeenStore.markUpdateSeen(context, resolvedUid, releaseVersionKey)
+                                    onOpenUpdatesDialog()
+                                }
                                 Surface(
+                                    onClick = openReleaseAndClear,
                                     shape = RoundedCornerShape(20.dp),
                                     color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.2.dp, semantic.infoCyan.copy(alpha = 0.55f)),
+                                    border = BorderStroke(
+                                        if (isUpdateUnseen) 1.4.dp else 1.dp,
+                                        if (isUpdateUnseen) semantic.infoCyan.copy(alpha = 0.72f)
+                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("ring_hub_update_card")
@@ -506,7 +629,7 @@ fun AnnouncementsScreen(
                                             .background(
                                                 Brush.horizontalGradient(
                                                     listOf(
-                                                        semantic.infoCyanContainer.copy(alpha = 0.65f),
+                                                        semantic.infoCyanContainer.copy(alpha = if (isUpdateUnseen) 0.72f else 0.35f),
                                                         MaterialTheme.colorScheme.surface
                                                     )
                                                 )
@@ -515,6 +638,7 @@ fun AnnouncementsScreen(
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
@@ -535,8 +659,17 @@ fun AnnouncementsScreen(
                                             Text(
                                                 text = "${release.releaseName} (v${release.version})",
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
                                             )
+                                            if (isUpdateUnseen) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(CircleShape)
+                                                        .background(semantic.infoCyan)
+                                                )
+                                            }
                                         }
                                         release.highlights.take(3).forEach { line ->
                                             Row(
@@ -557,7 +690,7 @@ fun AnnouncementsScreen(
                                             }
                                         }
                                         Button(
-                                            onClick = onOpenUpdatesDialog,
+                                            onClick = openReleaseAndClear,
                                             shape = CircleShape,
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = semantic.infoCyan,
@@ -574,17 +707,26 @@ fun AnnouncementsScreen(
 
                         item(key = "section_whats_new_feature_intro") {
                             val highlights = featureIntro.resolvedHighlights()
+                            val openIntroAndClear = {
+                                ActivityHubSeenStore.markFeatureIntroSeen(context, resolvedUid, introCampaignId)
+                                onOpenFeatureIntroTarget(featureIntro.resolvedTarget())
+                            }
                             val whatsNewBrush = Brush.horizontalGradient(
                                 listOf(
-                                    semantic.activeGreen.copy(alpha = 0.14f),
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                                    semantic.activeGreen.copy(alpha = if (isIntroUnseen) 0.18f else 0.08f),
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isIntroUnseen) 0.28f else 0.14f),
                                     MaterialTheme.colorScheme.surface
                                 )
                             )
                             Surface(
+                                onClick = openIntroAndClear,
                                 shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.2.dp, semantic.activeGreen.copy(alpha = 0.40f)),
+                                border = BorderStroke(
+                                    if (isIntroUnseen) 1.4.dp else 1.dp,
+                                    if (isIntroUnseen) semantic.activeGreen.copy(alpha = 0.65f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("ring_hub_whats_new_card")
@@ -597,6 +739,7 @@ fun AnnouncementsScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -606,7 +749,7 @@ fun AnnouncementsScreen(
                                             border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.4f))
                                         ) {
                                             Text(
-                                                text = featureIntro.badgeLabel.ifBlank { "NEW" },
+                                                text = if (isIntroUnseen) featureIntro.badgeLabel.ifBlank { "NEW" } else "SEEN",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = semantic.activeGreen,
                                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
@@ -615,8 +758,17 @@ fun AnnouncementsScreen(
                                         Text(
                                             text = featureIntro.title.ifBlank { "What's New in GymChal" },
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        if (isIntroUnseen) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(semantic.activeGreen)
+                                            )
+                                        }
                                     }
                                     if (featureIntro.subtitle.isNotBlank()) {
                                         Text(
@@ -644,7 +796,7 @@ fun AnnouncementsScreen(
                                         }
                                     }
                                     OutlinedButton(
-                                        onClick = { onOpenFeatureIntroTarget(featureIntro.resolvedTarget()) },
+                                        onClick = openIntroAndClear,
                                         shape = CircleShape,
                                         border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.55f)),
                                         modifier = Modifier.heightIn(min = 48.dp)
@@ -741,9 +893,14 @@ fun AnnouncementsScreen(
                             }
                         } else {
                             items(state.filteredAnnouncements, key = { it.id }) { item ->
+                                val isSeen = seenSnapshot.isAnnouncementSeen(resolvedUid, item.id)
                                 AnnouncementCard(
                                     announcement = item,
-                                    onClick = { selectedAnnouncement = item }
+                                    isSeen = isSeen,
+                                    onClick = {
+                                        ActivityHubSeenStore.markAnnouncementSeen(context, resolvedUid, item.id)
+                                        selectedAnnouncement = item
+                                    }
                                 )
                             }
                         }
@@ -755,16 +912,20 @@ fun AnnouncementsScreen(
         }
     }
 
-    val playingStory = stories.firstOrNull { it.storyId == activePlayingStoryId }
+    val playingStory = peerStories.firstOrNull { it.storyId == activePlayingStoryId }
     if (playingStory != null && onLoadStoryVideo != null) {
         StoryPlayerDialog(
-            stories = stories,
+            stories = peerStories,
             activeStoryId = playingStory.storyId,
-            onSelectStory = { activePlayingStoryId = it },
+            onSelectStory = { selectedId ->
+                ActivityHubSeenStore.markStorySeen(context, resolvedUid, selectedId)
+                activePlayingStoryId = selectedId
+            },
             onLoadVideoFile = onLoadStoryVideo,
             onToggleLike = { story -> onToggleStoryLike?.invoke(story) },
             onToggleSubscribe = { uid -> onToggleStorySubscribe?.invoke(uid) },
             onDeleteStory = onDeleteStory,
+            onRecordStoryView = onRecordStoryView,
             onDismiss = { activePlayingStoryId = null }
         )
     }
@@ -806,15 +967,21 @@ fun AnnouncementsScreen(
 private fun RingOverviewTile(
     count: Int,
     label: String,
+    subtitle: String,
+    icon: ImageVector,
     accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        border = BorderStroke(
+            1.dp,
+            if (count > 0) accent.copy(alpha = 0.52f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        ),
+        tonalElevation = 1.dp,
         modifier = modifier.minimumInteractiveComponentSize()
     ) {
         Column(
@@ -823,29 +990,58 @@ private fun RingOverviewTile(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            accent.copy(alpha = 0.14f),
+                            accent.copy(alpha = if (count > 0) 0.16f else 0.06f),
                             MaterialTheme.colorScheme.surface
                         )
                     )
                 )
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "$count",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = accent
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.16f),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "$count",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (count > 0) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -885,6 +1081,7 @@ private fun HubSectionHeader(
 @Composable
 private fun MissedStoryMiniCard(
     story: RankedClubStoryUi,
+    isSeen: Boolean,
     onClick: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
@@ -898,9 +1095,12 @@ private fun MissedStoryMiniCard(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.2.dp, ringColor.copy(alpha = 0.65f)),
+        border = BorderStroke(
+            width = if (isSeen) 1.dp else 1.4.dp,
+            color = if (isSeen) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f) else ringColor.copy(alpha = 0.78f)
+        ),
         modifier = Modifier
-            .width(164.dp)
+            .width(172.dp)
             .testTag("ring_hub_story_card_${story.storyId}")
     ) {
         Column(
@@ -909,7 +1109,7 @@ private fun MissedStoryMiniCard(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            ringColor.copy(alpha = 0.14f),
+                            ringColor.copy(alpha = if (isSeen) 0.06f else 0.16f),
                             MaterialTheme.colorScheme.surface
                         )
                     )
@@ -925,7 +1125,7 @@ private fun MissedStoryMiniCard(
                     fullName = story.authorName,
                     avatarUri = story.authorAvatarData,
                     size = 38.dp,
-                    borderColor = ringColor
+                    borderColor = if (isSeen) MaterialTheme.colorScheme.outlineVariant else ringColor
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -938,8 +1138,16 @@ private fun MissedStoryMiniCard(
                     Text(
                         text = "#${story.rankPosition} • ${story.timeRemainingLabel}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = ringColor,
+                        color = if (isSeen) MaterialTheme.colorScheme.onSurfaceVariant else ringColor,
                         maxLines = 1
+                    )
+                }
+                if (!isSeen) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(ringColor)
                     )
                 }
             }
@@ -1039,6 +1247,7 @@ private fun DirectThreadHubCard(
 @Composable
 private fun AnnouncementCard(
     announcement: GymAnnouncement,
+    isSeen: Boolean = false,
     onClick: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
@@ -1054,8 +1263,12 @@ private fun AnnouncementCard(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
-            width = if (announcement.isImportant) 1.4.dp else 1.dp,
-            color = cardAccent.copy(alpha = if (announcement.isImportant) 0.58f else 0.30f)
+            width = if (!isSeen && announcement.isImportant) 1.5.dp else 1.dp,
+            color = if (isSeen) {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            } else {
+                cardAccent.copy(alpha = if (announcement.isImportant) 0.65f else 0.40f)
+            }
         ),
         onClick = onClick
     ) {

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -122,26 +121,49 @@ fun MemberHomeScreen(
             .fillMaxSize()
             .background(canvasBrush)
     ) {
-        // Studio Header
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceContainerLow
+        // Floating Studio Capsule Top Bar matching MemberBottomBar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 540.dp)
+                    .testTag("home_floating_top_bar"),
+                shape = RoundedCornerShape(30.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            semantic.infoCyan.copy(alpha = 0.45f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                            semantic.infoCyan.copy(alpha = 0.45f),
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        )
+                    )
+                ),
+                tonalElevation = 4.dp,
+                shadowElevation = 10.dp
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ApexPulseLogo(
-                            size = 40.dp,
+                            size = 38.dp,
                             showText = false
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -154,7 +176,7 @@ fun MemberHomeScreen(
                             )
                             Text(
                                 text = member.fullName.substringBefore(" ").ifBlank { "Studio" },
-                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -172,7 +194,7 @@ fun MemberHomeScreen(
                         ) {
                             Box(contentAlignment = Alignment.TopEnd) {
                                 Surface(
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(38.dp),
                                     shape = CircleShape,
                                     color = if (isDark) Color(0xFF142038) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                                     border = BorderStroke(
@@ -185,7 +207,7 @@ fun MemberHomeScreen(
                                             imageVector = Icons.Rounded.Notifications,
                                             contentDescription = stringResource(R.string.cd_notifications),
                                             tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                 }
@@ -206,16 +228,12 @@ fun MemberHomeScreen(
                             MemberAvatar(
                                 fullName = member.fullName,
                                 avatarUri = member.avatarUri,
-                                size = 40.dp,
+                                size = 38.dp,
                                 borderColor = semantic.infoCyan
                             )
                         }
                     }
                 }
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = if (isDark) Color(0xFF1B2844) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                )
             }
         }
 
@@ -383,7 +401,18 @@ fun MemberHomeScreen(
                     )
                 }
 
-                // 2. Active Weekly Challenge Card
+                // 2. 7-Day Rhythm Strip Card
+                if (state.weeklyRhythmDays.isNotEmpty()) {
+                    item {
+                        WeeklyRhythmStripCard(
+                            days = state.weeklyRhythmDays,
+                            completedCount = state.weeklyCompletedCount,
+                            targetCount = state.weeklyTargetCount
+                        )
+                    }
+                }
+
+                // 3. Active Weekly Challenge Card
                 state.weeklyChallenge?.let { challenge ->
                     item {
                         WeeklyChallengeCard(
@@ -417,46 +446,58 @@ private fun HomeSkeletonPlaceholder(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 540.dp),
+            shape = RoundedCornerShape(30.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 4.dp,
+            shadowElevation = 8.dp
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .width(88.dp)
-                            .height(10.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            .size(38.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(12.dp))
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .width(88.dp)
+                                .height(10.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(132.dp)
+                                .height(20.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
                     )
                     Box(
                         modifier = Modifier
-                            .width(132.dp)
-                            .height(22.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            .size(38.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
                     )
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
-                )
             }
         }
         Surface(

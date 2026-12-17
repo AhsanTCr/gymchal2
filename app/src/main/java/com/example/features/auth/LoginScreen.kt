@@ -117,7 +117,6 @@ private data class SnowFlakeSpec(
 fun LoginScreen(
     viewModel: AuthViewModel,
     onNavigateToRegister: () -> Unit = {},
-    onContinueWithoutSignIn: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.loginState.collectAsStateWithLifecycle()

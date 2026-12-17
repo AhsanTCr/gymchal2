@@ -163,7 +163,9 @@ fun NotificationPreferencesDialog(
                         TextButton(
                             onClick = { requestNotificationPermission(triggerTestAfter = false) },
                             colors = ButtonDefaults.textButtonColors(contentColor = semantic.warningAmber),
-                            modifier = Modifier.testTag("notifications_allow_button")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("notifications_allow_button")
                         ) {
                             Text("Allow", fontWeight = FontWeight.Bold)
                         }

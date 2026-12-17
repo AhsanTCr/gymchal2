@@ -185,6 +185,23 @@ internal fun ChatMessageBubbleRow(
     val swipeOffsetX = remember(msg.id) { Animatable(0f) }
     var hapticTriggeredInGesture by remember(msg.id) { mutableStateOf(false) }
 
+    val entrance = remember(msg.id) { Animatable(0f) }
+    LaunchedEffect(msg.id) {
+        entrance.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.84f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+    val highlightScale by animateFloatAsState(
+        targetValue = if (isHighlighted || row.isActiveSearchMatch) 1.025f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "bubble_highlight_scale"
+    )
+    val entranceOffsetYPx = with(density) { 12.dp.toPx() }
+
     val highlightColor by animateColorAsState(
         targetValue = when {
             isHighlighted || row.isActiveSearchMatch -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
@@ -207,7 +224,7 @@ internal fun ChatMessageBubbleRow(
     }
     val bubbleBorderColor = when {
         isHighlighted || row.isActiveSearchMatch -> MaterialTheme.colorScheme.primary
-        msg.isMine -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+        msg.isMine -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
     }
 
@@ -254,6 +271,14 @@ internal fun ChatMessageBubbleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val progress = entrance.value
+                    alpha = 0.45f + 0.55f * progress
+                    translationY = (1f - progress) * entranceOffsetYPx
+                    val s = (0.95f + 0.05f * progress) * highlightScale
+                    scaleX = s
+                    scaleY = s
+                }
                 .offset { IntOffset(swipeOffsetX.value.roundToInt(), 0) }
                 .pointerInput(msg.id) {
                     detectHorizontalDragGestures(
@@ -326,6 +351,7 @@ internal fun ChatMessageBubbleRow(
                             .testTag("chat_message_${msg.id}"),
                         shape = bubbleShape,
                         color = bubbleContainerColor,
+                        shadowElevation = if (isHighlighted || row.isActiveSearchMatch) 6.dp else 2.dp,
                         border = BorderStroke(
                             width = if (isHighlighted || row.isActiveSearchMatch) 1.6.dp else 1.dp,
                             color = bubbleBorderColor

@@ -84,7 +84,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -200,6 +199,27 @@ fun CreatorAiAssistantScreen(
     val softIndigo = MaterialTheme.colorScheme.tertiary
     val skyCyan = semantic.infoCyan
 
+    val targetAccentPrimary = when (state.selectedProvider) {
+        AiProvider.GPT_6_3 -> skyCobalt
+        AiProvider.SONNET_5_5 -> softIndigo
+        AiProvider.GEMINI_4 -> skyCyan
+    }
+    val targetAccentSecondary = when (state.selectedProvider) {
+        AiProvider.GPT_6_3 -> skyCyan
+        AiProvider.SONNET_5_5 -> semantic.warningAmber
+        AiProvider.GEMINI_4 -> skyCobalt
+    }
+    val modeAccentPrimary by animateColorAsState(
+        targetValue = targetAccentPrimary,
+        animationSpec = tween(320),
+        label = "ai_mode_accent_primary"
+    )
+    val modeAccentSecondary by animateColorAsState(
+        targetValue = targetAccentSecondary,
+        animationSpec = tween(320),
+        label = "ai_mode_accent_secondary"
+    )
+
     val canSwitchModels = remoteConfig.allowMemberAiSwitch || state.isProActive
     val canPromptLockedSwitch = remoteConfig.proConfig.isTriggerEnabled(
         ProRestrictionTrigger.AI_MODEL_SWITCH_LOCK
@@ -227,35 +247,40 @@ fun CreatorAiAssistantScreen(
             .imePadding()
             .testTag("creator_ai_screen")
     ) {
-        // Subtle ambient top atmospheric glow
+        // Mode-reactive ambient top atmospheric glow
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val glowAlpha = if (semantic.isDark) 0.09f else 0.06f
-            val r = (size.minDimension * 0.65f).coerceAtLeast(1f)
+            val glowAlpha = if (semantic.isDark) 0.13f else 0.08f
+            val r = (size.minDimension * 0.72f).coerceAtLeast(1f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        skyCobalt.copy(alpha = glowAlpha),
-                        softIndigo.copy(alpha = glowAlpha * 0.45f),
+                        modeAccentPrimary.copy(alpha = glowAlpha),
+                        modeAccentSecondary.copy(alpha = glowAlpha * 0.50f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.5f, size.height * 0.10f),
+                    center = Offset(size.width * 0.5f, size.height * 0.12f),
                     radius = r
                 ),
-                center = Offset(size.width * 0.5f, size.height * 0.10f),
+                center = Offset(size.width * 0.5f, size.height * 0.12f),
                 radius = r
             )
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Single-row clean editorial top bar with live credits / BYOK pill + Upgrade CTA
+            // Elevated editorial top bar with shadow, mode tint, compact Live voice icon & credits pill
             SingleRowEditorialAiHeader(
+                selectedProvider = state.selectedProvider,
                 activeTitle = activeTitle,
+                accentPrimary = modeAccentPrimary,
+                accentSecondary = modeAccentSecondary,
                 isGenerating = state.isGenerating,
+                isLiveVoiceActive = state.isLiveVoiceOpen,
                 hasConversation = state.messages.isNotEmpty() || state.failoverError != null,
                 usage = state.usage,
                 byokConfig = state.byokConfig,
                 isProActive = state.isProActive,
                 showProUpgradeChip = showProUpgradeFromLimit && !state.isProActive && state.byokConfig == null,
+                onOpenLiveVoice = launchLiveVoice,
                 onOpenByokSheet = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     viewModel.openByokSheet()
@@ -337,6 +362,8 @@ fun CreatorAiAssistantScreen(
                         AiCompactHeroEmptyWorkspace(
                             selectedProvider = state.selectedProvider,
                             activeModelSlug = activeModelSubtitle,
+                            accentPrimary = modeAccentPrimary,
+                            accentSecondary = modeAccentSecondary,
                             welcomeMessage = remoteConfig.aiWelcomeMessage,
                             usage = state.usage,
                             byokConfig = state.byokConfig,
@@ -455,17 +482,15 @@ fun CreatorAiAssistantScreen(
                         isGenerating = state.isGenerating,
                         cooldownRemainingSeconds = state.cooldownRemainingSeconds,
                         hasByokKey = state.byokConfig != null,
-                        isLiveVoiceActive = state.isLiveVoiceOpen,
                         canSwitchModels = canSwitchModels,
                         canPromptLockedSwitch = canPromptLockedSwitch,
-                        skyCobalt = skyCobalt,
-                        softIndigo = softIndigo,
+                        skyCobalt = modeAccentPrimary,
+                        softIndigo = modeAccentSecondary,
                         skyCyan = skyCyan,
                         onSelectProvider = { provider ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.selectProvider(provider)
                         },
-                        onOpenLiveVoice = launchLiveVoice,
                         onOpenByokSheet = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.openByokSheet()
@@ -540,13 +565,18 @@ fun CreatorAiAssistantScreen(
 
 @Composable
 private fun SingleRowEditorialAiHeader(
+    selectedProvider: AiProvider,
     activeTitle: String,
+    accentPrimary: Color,
+    accentSecondary: Color,
     isGenerating: Boolean,
+    isLiveVoiceActive: Boolean,
     hasConversation: Boolean,
     usage: AiUsageSnapshot,
     byokConfig: ByokKeyConfig?,
     isProActive: Boolean,
     showProUpgradeChip: Boolean,
+    onOpenLiveVoice: () -> Unit,
     onOpenByokSheet: () -> Unit,
     onUpgradeToPro: () -> Unit,
     onBack: () -> Unit,
@@ -554,144 +584,234 @@ private fun SingleRowEditorialAiHeader(
 ) {
     val semantic = LocalGymSemanticColors.current
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    accentPrimary.copy(alpha = 0.36f),
+                    accentSecondary.copy(alpha = 0.24f),
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
+            )
+        ),
+        tonalElevation = 4.dp,
+        shadowElevation = 10.dp
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            accentPrimary.copy(alpha = if (semantic.isDark) 0.14f else 0.08f),
+                            Color.Transparent,
+                            accentSecondary.copy(alpha = if (semantic.isDark) 0.10f else 0.05f)
+                        )
+                    )
+                )
         ) {
-            IconButton(
-                onClick = onBack,
+            Row(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("creator_ai_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            // Active model indicator + title
-            Row(
-                modifier = Modifier.weight(1f),
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isGenerating) semantic.infoCyan else semantic.activeGreen
-                        )
-                )
-                Spacer(modifier = Modifier.width(7.dp))
-                Text(
-                    text = activeTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.2).sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Credits / BYOK pill + optional inline Upgrade badge + New chat
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Surface(
-                    onClick = onOpenByokSheet,
-                    shape = CircleShape,
-                    color = when {
-                        byokConfig != null -> semantic.activeGreenContainer.copy(alpha = 0.72f)
-                        isProActive -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
-                        usage.remainingToday <= 2 -> semantic.warningAmberContainer.copy(alpha = 0.8f)
-                        else -> MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            byokConfig != null -> semantic.activeGreen.copy(alpha = 0.45f)
-                            usage.remainingToday <= 2 && !isProActive -> semantic.warningAmber.copy(alpha = 0.5f)
-                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        }
-                    ),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("ai_top_credits_pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (byokConfig != null) Icons.Rounded.Key else Icons.Rounded.AutoAwesome,
-                            contentDescription = "AI Credits and BYOK",
-                            tint = when {
-                                byokConfig != null -> semantic.activeGreen
-                                isProActive -> MaterialTheme.colorScheme.tertiary
-                                else -> MaterialTheme.colorScheme.primary
-                            },
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = when {
-                                byokConfig != null -> "BYOK"
-                                isProActive -> "Pro"
-                                else -> "${usage.remainingToday}/${usage.dailyLimit} left"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                if (showProUpgradeChip) {
-                    Surface(
-                        onClick = onUpgradeToPro,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("ai_top_upgrade_chip")
-                    ) {
-                        Text(
-                            text = "Pro",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-
                 IconButton(
-                    onClick = onNewChat,
-                    enabled = hasConversation,
+                    onClick = onBack,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .alpha(if (hasConversation) 1f else 0.35f)
-                        .testTag("creator_ai_clear_button")
+                        .testTag("creator_ai_back_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.EditNote,
-                        contentDescription = "New conversation",
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
+
+                // Active model emblem + title
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(accentPrimary, accentSecondary))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = selectedProvider.uiIcon(),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activeTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.2).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isGenerating) accentSecondary else semantic.activeGreen)
+                            )
+                            Text(
+                                text = if (isGenerating) "Thinking..." else "Ready",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Credits / BYOK pill + Upgrade + Compact Live Voice icon + New chat
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (hasConversation) {
+                        Surface(
+                            onClick = onOpenByokSheet,
+                            shape = CircleShape,
+                            color = when {
+                                byokConfig != null -> semantic.activeGreenContainer.copy(alpha = 0.72f)
+                                isProActive -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
+                                usage.remainingToday <= 2 -> semantic.warningAmberContainer.copy(alpha = 0.8f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    byokConfig != null -> semantic.activeGreen.copy(alpha = 0.45f)
+                                    usage.remainingToday <= 2 && !isProActive -> semantic.warningAmber.copy(alpha = 0.5f)
+                                    else -> accentPrimary.copy(alpha = 0.35f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("ai_top_credits_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (byokConfig != null) Icons.Rounded.Key else Icons.Rounded.AutoAwesome,
+                                    contentDescription = "AI Credits and BYOK",
+                                    tint = when {
+                                        byokConfig != null -> semantic.activeGreen
+                                        isProActive -> MaterialTheme.colorScheme.tertiary
+                                        else -> accentPrimary
+                                    },
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        byokConfig != null -> "BYOK"
+                                        isProActive -> "Pro"
+                                        else -> "${usage.remainingToday}/${usage.dailyLimit}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        if (showProUpgradeChip) {
+                            Surface(
+                                onClick = onUpgradeToPro,
+                                shape = CircleShape,
+                                color = accentPrimary,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ai_top_upgrade_chip")
+                            ) {
+                                Text(
+                                    text = "Pro",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Compact Live voice small icon in top bar
+                    IconButton(
+                        onClick = onOpenLiveVoice,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("ai_top_live_voice_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isLiveVoiceActive) {
+                                        Brush.linearGradient(listOf(accentPrimary, accentSecondary))
+                                    } else {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                accentPrimary.copy(alpha = 0.18f),
+                                                accentSecondary.copy(alpha = 0.16f)
+                                            )
+                                        )
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = "Open Live voice mode",
+                                tint = if (isLiveVoiceActive) MaterialTheme.colorScheme.onPrimary else accentPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onNewChat,
+                        enabled = hasConversation,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .alpha(if (hasConversation) 1f else 0.35f)
+                            .testTag("creator_ai_clear_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EditNote,
+                            contentDescription = "New conversation",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     }
 }
 
@@ -700,6 +820,8 @@ private fun SingleRowEditorialAiHeader(
 private fun AiCompactHeroEmptyWorkspace(
     selectedProvider: AiProvider,
     activeModelSlug: String,
+    accentPrimary: Color,
+    accentSecondary: Color,
     welcomeMessage: String,
     usage: AiUsageSnapshot,
     byokConfig: ByokKeyConfig?,
@@ -711,191 +833,243 @@ private fun AiCompactHeroEmptyWorkspace(
     onSelectStarter: (String) -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
     val cleanTitle = selectedProvider.cleanUiTitle()
 
     val transition = rememberInfiniteTransition(label = "ai_orb_pulse")
     val orbScale by transition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
+        initialValue = 0.95f,
+        targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "ai_orb_scale"
     )
+    val haloAlpha by transition.animateFloat(
+        initialValue = 0.18f,
+        targetValue = 0.34f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ai_orb_halo"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 148.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 148.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Centered ambient orb + active model title
-        Column(
-            modifier = Modifier.widthIn(max = 360.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        // Upgraded first showcase widget with shadow, gradient aura, and mode-reactive accents
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 390.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
+            border = BorderStroke(
+                1.2.dp,
+                Brush.linearGradient(
+                    listOf(
+                        accentPrimary.copy(alpha = 0.48f),
+                        accentSecondary.copy(alpha = 0.34f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                )
+            ),
+            tonalElevation = 4.dp,
+            shadowElevation = 12.dp
         ) {
             Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(64.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
                             listOf(
-                                primary.copy(alpha = 0.22f),
-                                tertiary.copy(alpha = 0.10f),
+                                accentPrimary.copy(alpha = if (semantic.isDark) 0.16f else 0.09f),
+                                accentSecondary.copy(alpha = if (semantic.isDark) 0.08f else 0.04f),
                                 Color.Transparent
                             )
                         )
                     )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .graphicsLayer {
-                            scaleX = orbScale
-                            scaleY = orbScale
-                        }
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(primary, tertiary))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = selectedProvider.uiIcon(),
-                        contentDescription = cleanTitle,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = cleanTitle,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center
-            )
-
-            Text(
-                text = welcomeMessage
-                    .takeIf { it.isNotBlank() && !it.contains("Wali", ignoreCase = true) }
-                    ?: "Workouts, nutrition targets & instant club guidance.",
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 320.dp)
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    onClick = onOpenByokSheet,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                Column(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("ai_hero_quota_chip")
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(start = 12.dp, end = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(76.dp)
                     ) {
-                        val quotaText = when {
-                            byokConfig != null -> "$cleanTitle • BYOK Active"
-                            isProActive -> "$cleanTitle • Unlimited Pro"
-                            else -> "${usage.remainingToday}/${usage.dailyLimit} free left"
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(
+                                        accentPrimary.copy(alpha = haloAlpha),
+                                        accentSecondary.copy(alpha = haloAlpha * 0.5f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
                         }
-                        Text(
-                            text = quotaText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = when {
-                                byokConfig != null -> semantic.activeGreen
-                                isProActive -> tertiary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                        InfoHintButton(
-                            title = cleanTitle,
-                            details = buildString {
-                                append("Active Model: $activeModelSlug\n")
-                                when {
-                                    byokConfig != null -> append("Running directly via your encrypted ${byokConfig.provider.displayName} key.")
-                                    isProActive -> append("Unlimited Pro quota active.")
-                                    else -> append("${usage.remainingToday} of ${usage.dailyLimit} daily free requests remaining. Tap to add a free personal key.")
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .graphicsLayer {
+                                    scaleX = orbScale
+                                    scaleY = orbScale
                                 }
-                            },
-                            testTag = "ai_quota_info_button"
-                        )
-                    }
-                }
-
-                if (showProUpgradeChip) {
-                    Surface(
-                        onClick = onUpgradeToPro,
-                        shape = CircleShape,
-                        color = primary.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, primary.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("ai_quota_upgrade_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Upgrade",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = primary
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Brush.linearGradient(listOf(accentPrimary, accentSecondary))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = selectedProvider.uiIcon(),
+                                    contentDescription = cleanTitle,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = cleanTitle,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = welcomeMessage
+                            .takeIf { it.isNotBlank() && !it.contains("Wali", ignoreCase = true) }
+                            ?: "Workouts, nutrition targets & instant club guidance.",
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 320.dp)
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = onOpenByokSheet,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, accentPrimary.copy(alpha = 0.35f)),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("ai_hero_quota_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                val quotaText = when {
+                                    byokConfig != null -> "$cleanTitle • BYOK Active"
+                                    isProActive -> "$cleanTitle • Unlimited Pro"
+                                    else -> "${usage.remainingToday}/${usage.dailyLimit} free left"
+                                }
+                                Text(
+                                    text = quotaText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = when {
+                                        byokConfig != null -> semantic.activeGreen
+                                        isProActive -> accentSecondary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                InfoHintButton(
+                                    title = cleanTitle,
+                                    details = buildString {
+                                        append("Active Model: $activeModelSlug\n")
+                                        when {
+                                            byokConfig != null -> append("Running directly via your encrypted ${byokConfig.provider.displayName} key.")
+                                            isProActive -> append("Unlimited Pro quota active.")
+                                            else -> append("${usage.remainingToday} of ${usage.dailyLimit} daily free requests remaining. Tap to add a free personal key.")
+                                        }
+                                    },
+                                    testTag = "ai_quota_info_button"
+                                )
+                            }
+                        }
+
+                        if (showProUpgradeChip) {
+                            Surface(
+                                onClick = onUpgradeToPro,
+                                shape = CircleShape,
+                                color = accentPrimary.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, accentPrimary.copy(alpha = 0.50f)),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ai_quota_upgrade_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = accentPrimary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Upgrade",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = accentPrimary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         // Inside Highlights: centered on canvas, each with a left icon anchor + centered highlight label
         if (starterPrompts.isNotEmpty()) {
             val badgeSpecs = listOf(
-                Icons.Rounded.Verified to primary,
-                Icons.Rounded.FitnessCenter to semantic.infoCyan,
-                Icons.Rounded.QrCodeScanner to tertiary,
+                Icons.Rounded.Verified to accentPrimary,
+                Icons.Rounded.FitnessCenter to accentSecondary,
+                Icons.Rounded.QrCodeScanner to MaterialTheme.colorScheme.tertiary,
                 Icons.Rounded.Restaurant to semantic.warningAmber
             )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 380.dp),
+                    .widthIn(max = 390.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 starterPrompts.take(4).forEachIndexed { idx, prompt ->
                     val (icon, tint) = badgeSpecs.getOrElse(idx) {
-                        Icons.Rounded.AutoAwesome to primary
+                        Icons.Rounded.AutoAwesome to accentPrimary
                     }
                     CenteredPromptHighlightPill(
                         prompt = prompt,
@@ -919,11 +1093,12 @@ private fun CenteredPromptHighlightPill(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+        shadowElevation = 4.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
+            .heightIn(min = 52.dp)
     ) {
         Row(
             modifier = Modifier
@@ -934,9 +1109,9 @@ private fun CenteredPromptHighlightPill(
             // Left icon anchor
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.14f)),
+                    .background(accentColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -951,7 +1126,7 @@ private fun CenteredPromptHighlightPill(
             Text(
                 text = prompt,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     lineHeight = 17.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -964,7 +1139,7 @@ private fun CenteredPromptHighlightPill(
             )
 
             // Balancing spacer so highlight text stays visually centered
-            Spacer(modifier = Modifier.size(30.dp))
+            Spacer(modifier = Modifier.size(32.dp))
         }
     }
 }
@@ -1231,14 +1406,12 @@ private fun SleekPillMessageBar(
     isGenerating: Boolean,
     cooldownRemainingSeconds: Int,
     hasByokKey: Boolean,
-    isLiveVoiceActive: Boolean,
     canSwitchModels: Boolean,
     canPromptLockedSwitch: Boolean,
     skyCobalt: Color,
     softIndigo: Color,
     skyCyan: Color,
     onSelectProvider: (AiProvider) -> Unit,
-    onOpenLiveVoice: () -> Unit,
     onOpenByokSheet: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit
@@ -1502,53 +1675,6 @@ private fun SleekPillMessageBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Compact sleek "Live" on-device voice pill button
-                    Surface(
-                        onClick = onOpenLiveVoice,
-                        shape = CircleShape,
-                        color = if (isLiveVoiceActive) {
-                            skyCobalt.copy(alpha = 0.22f)
-                        } else {
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isLiveVoiceActive) skyCobalt else skyCobalt.copy(alpha = 0.35f)
-                        ),
-                        shadowElevation = 1.dp,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("ai_composer_live_voice_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(skyCobalt, skyCyan))),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.GraphicEq,
-                                    contentDescription = "Open Live voice mode",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            }
-                            Text(
-                                text = "Live",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-
                     // Composer BYOK Key button (48.dp touch target)
                     IconButton(
                         onClick = onOpenByokSheet,

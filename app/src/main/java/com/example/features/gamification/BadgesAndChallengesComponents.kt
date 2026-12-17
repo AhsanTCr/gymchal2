@@ -8,8 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -43,7 +42,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -337,11 +335,10 @@ fun LeaderboardChallengeHeaderCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileBadgesShowcaseCard(
+fun ProfileAchievementsBarCard(
     badges: List<AchievementBadgeUi>,
-    onBadgeClick: (AchievementBadgeUi) -> Unit,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalGymSemanticColors.current
@@ -351,199 +348,120 @@ fun ProfileBadgesShowcaseCard(
     val animatedCompletion by animateFloatAsState(
         targetValue = completionFraction,
         animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-        label = "badges_completion_bar"
+        label = "badges_bar_completion"
     )
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("profile_badges_card"),
+            .minimumInteractiveComponentSize()
+            .testTag("profile_achievements_bar"),
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, PodiumGold.copy(alpha = 0.28f))
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, PodiumGold.copy(alpha = 0.38f)),
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.verticalGradient(
+                    Brush.horizontalGradient(
                         listOf(
-                            PodiumGold.copy(alpha = 0.08f),
-                            MaterialTheme.colorScheme.surface
+                            PodiumGold.copy(alpha = 0.12f),
+                            MaterialTheme.colorScheme.surface,
+                            semantic.infoCyan.copy(alpha = 0.05f)
                         )
                     )
                 )
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = PodiumGold.copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, PodiumGold.copy(alpha = 0.42f)),
+                modifier = Modifier.size(44.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = PodiumGold.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, PodiumGold.copy(alpha = 0.35f)),
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.WorkspacePremium,
-                                contentDescription = stringResource(R.string.badges_section_title),
-                                tint = PodiumGold,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = stringResource(R.string.badges_section_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (unlockedCount == badges.size && badges.isNotEmpty()) {
-                                "All club milestones unlocked"
-                            } else {
-                                "Tap any badge to track progress"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = semantic.infoCyanContainer,
-                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f))
-                ) {
-                    Text(
-                        text = "$unlockedCount/${badges.size}",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = semantic.infoCyan,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.WorkspacePremium,
+                        contentDescription = stringResource(R.string.badges_section_title),
+                        tint = PodiumGold,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            // Sleek overall achievements bar
-            LinearProgressIndicator(
-                progress = { animatedCompletion },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape),
-                color = PodiumGold,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                strokeCap = StrokeCap.Round
-            )
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                maxItemsInEachRow = 4,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                badges.forEach { badge ->
-                    val tierColor = badgeTierColor(badge.definition.tier, semantic.infoCyan)
-                    val activeAlpha = if (badge.isUnlocked) 1f else 0.68f
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.badges_section_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        modifier = Modifier
-                            .weight(1f, fill = true)
-                            .minimumInteractiveComponentSize()
-                            .alpha(activeAlpha)
-                            .testTag("badge_tile_${badge.definition.key}"),
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (badge.isUnlocked) {
-                            tierColor.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (badge.isUnlocked) tierColor.copy(alpha = 0.62f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                        ),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onBadgeClick(badge)
-                        }
+                        shape = CircleShape,
+                        color = semantic.infoCyanContainer,
+                        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f))
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (badge.isUnlocked) {
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    tierColor.copy(alpha = 0.42f),
-                                                    tierColor.copy(alpha = 0.14f)
-                                                )
-                                            )
-                                        } else {
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    MaterialTheme.colorScheme.surfaceVariant
-                                                )
-                                            )
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = badgeIconForKey(badge.definition.iconKey),
-                                    contentDescription = badge.definition.title,
-                                    tint = if (badge.isUnlocked) tierColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Text(
-                                text = badge.definition.title,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = if (badge.isUnlocked) {
-                                    tierColor.copy(alpha = 0.18f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                }
-                            ) {
-                                Text(
-                                    text = if (badge.isUnlocked) {
-                                        badge.definition.tier.label
-                                    } else {
-                                        "${badge.currentProgress}/${badge.definition.targetValue}"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (badge.isUnlocked) tierColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = "$unlockedCount/${badges.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = semantic.infoCyan,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
                     }
                 }
+
+                LinearProgressIndicator(
+                    progress = { animatedCompletion },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape),
+                    color = PodiumGold,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    strokeCap = StrokeCap.Round
+                )
+
+                Text(
+                    text = if (unlockedCount == badges.size && badges.isNotEmpty()) {
+                        "All milestones unlocked • Tap to inspect"
+                    } else {
+                        "View all ${badges.size} achievements & badges"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Open achievements and badges",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
@@ -673,14 +591,14 @@ fun BadgeDetailDialog(
     )
 }
 
-private fun badgeTierColor(tier: BadgeTier, apexCyan: Color): Color = when (tier) {
+internal fun badgeTierColor(tier: BadgeTier, apexCyan: Color): Color = when (tier) {
     BadgeTier.BRONZE -> PodiumBronze
     BadgeTier.SILVER -> PodiumSilver
     BadgeTier.GOLD -> PodiumGold
     BadgeTier.APEX -> apexCyan
 }
 
-private fun badgeIconForKey(key: BadgeIconKey): ImageVector = when (key) {
+internal fun badgeIconForKey(key: BadgeIconKey): ImageVector = when (key) {
     BadgeIconKey.FIRST_CHECK_IN -> Icons.Rounded.Bolt
     BadgeIconKey.STREAK_7,
     BadgeIconKey.STREAK_14,

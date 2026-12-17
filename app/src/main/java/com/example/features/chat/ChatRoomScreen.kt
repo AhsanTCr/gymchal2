@@ -4,13 +4,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -100,6 +108,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -775,18 +784,49 @@ private fun ChatRoomHeader(
     onOpenInfo: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val headerAccent by animateColorAsState(
+        targetValue = if (isClubLounge) MaterialTheme.colorScheme.primary else semantic.infoCyan,
+        animationSpec = tween(320),
+        label = "chat_header_accent"
+    )
+    val statusBadgeColor by animateColorAsState(
+        targetValue = when {
+            isClubLounge && loungeOnlineCount > 0 -> semantic.activeGreen
+            !isClubLounge && partnerTyping -> headerAccent
+            !isClubLounge && partnerOnline -> semantic.activeGreen
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(260),
+        label = "chat_header_status_color"
+    )
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .zIndex(2f),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
+            .zIndex(3f),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.97f),
+        shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
+        tonalElevation = 4.dp,
+        shadowElevation = 8.dp
     ) {
-        Column(modifier = Modifier.statusBarsPadding()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            headerAccent.copy(alpha = if (semantic.isDark) 0.12f else 0.07f),
+                            Color.Transparent,
+                            semantic.infoCyan.copy(alpha = if (semantic.isDark) 0.08f else 0.04f)
+                        )
+                    )
+                )
+                .statusBarsPadding()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -805,9 +845,9 @@ private fun ChatRoomHeader(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable(onClick = onOpenInfo)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
                         .testTag("chat_room_header_info"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -817,24 +857,39 @@ private fun ChatRoomHeader(
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(40.dp)
+                                border = BorderStroke(1.2.dp, headerAccent.copy(alpha = 0.45f)),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier.size(42.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier.background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                headerAccent.copy(alpha = 0.24f),
+                                                semantic.infoCyan.copy(alpha = 0.16f)
+                                            )
+                                        )
+                                    ),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Forum,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = headerAccent,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                             OnlinePulseDot(
                                 isOnline = loungeOnlineCount > 0,
-                                size = 9.dp,
-                                borderColor = MaterialTheme.colorScheme.surface
+                                size = 10.dp,
+                                borderColor = MaterialTheme.colorScheme.surfaceContainerLow
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
                             Text(
                                 text = stringResource(R.string.chat_lounge_tab),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -842,28 +897,56 @@ private fun ChatRoomHeader(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = "$loungeOnlineCount online",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = semantic.activeGreen,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            AnimatedContent(
+                                targetState = loungeOnlineCount,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + slideInVertically { it / 3 }) togetherWith
+                                        (fadeOut(tween(120)) + slideOutVertically { -it / 3 })
+                                },
+                                label = "lounge_online_count_anim"
+                            ) { count ->
+                                Text(
+                                    text = "$count online in club",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = statusBadgeColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     } else {
                         Box(contentAlignment = Alignment.BottomEnd) {
-                            MemberAvatar(
-                                fullName = partner?.memberName ?: "Club Member",
-                                avatarUri = partner?.avatarData,
-                                size = 40.dp
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                border = BorderStroke(
+                                    width = if (partnerOnline) 1.5.dp else 1.dp,
+                                    color = if (partnerOnline) {
+                                        semantic.activeGreen.copy(alpha = 0.65f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                    }
+                                ),
+                                shadowElevation = 2.dp
+                            ) {
+                                Box(modifier = Modifier.padding(2.dp)) {
+                                    MemberAvatar(
+                                        fullName = partner?.memberName ?: "Club Member",
+                                        avatarUri = partner?.avatarData,
+                                        size = 38.dp
+                                    )
+                                }
+                            }
                             OnlinePulseDot(
                                 isOnline = partnerOnline,
-                                size = 9.dp,
-                                borderColor = MaterialTheme.colorScheme.surface
+                                size = 10.dp,
+                                borderColor = MaterialTheme.colorScheme.surfaceContainerLow
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
                             Text(
                                 text = partner?.memberName ?: "Direct Message",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -871,21 +954,36 @@ private fun ChatRoomHeader(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (partnerTyping) {
-                                TypingDotsIndicator()
-                            } else {
-                                val statusText = when {
-                                    partnerOnline -> "Online"
-                                    (partner?.streakDays ?: 0) > 0 -> "${partner?.streakDays}d streak"
-                                    else -> "Offline"
+                            val partnerStatusKey = when {
+                                partnerTyping -> "typing"
+                                partnerOnline -> "online"
+                                (partner?.streakDays ?: 0) > 0 -> "streak_${partner?.streakDays}"
+                                else -> "offline"
+                            }
+                            AnimatedContent(
+                                targetState = partnerStatusKey,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + slideInVertically { it / 3 }) togetherWith
+                                        (fadeOut(tween(120)) + slideOutVertically { -it / 3 })
+                                },
+                                label = "dm_partner_status_anim"
+                            ) { key ->
+                                if (key == "typing") {
+                                    TypingDotsIndicator()
+                                } else {
+                                    val statusText = when {
+                                        key == "online" -> "Online now"
+                                        key.startsWith("streak_") -> "${partner?.streakDays}d streak"
+                                        else -> "Offline"
+                                    }
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = statusBadgeColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (partnerOnline) semantic.activeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -917,7 +1015,22 @@ private fun ChatRoomHeader(
                     )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                headerAccent.copy(alpha = 0.45f),
+                                semantic.infoCyan.copy(alpha = 0.32f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
         }
     }
 }
@@ -1049,29 +1162,68 @@ private fun ChatComposerBar(
         !isImeVisible &&
         !isInputFocused
 
-    Surface(
+    val sendScale by animateFloatAsState(
+        targetValue = if (canSend || isSending) 1f else 0.90f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "chat_send_btn_scale"
+    )
+    val emojiSpinScale by animateFloatAsState(
+        targetValue = if (showEmojiBar) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "chat_emoji_scale"
+    )
+    val pillShadow by animateDpAsState(
+        targetValue = if (isInputFocused || canSend || showEmojiBar) 12.dp else 7.dp,
+        animationSpec = tween(220),
+        label = "chat_pill_shadow"
+    )
+    val pillBorderColor by animateColorAsState(
+        targetValue = when {
+            isEditing -> semantic.warningAmber.copy(alpha = 0.72f)
+            isInputFocused || showEmojiBar || canSend -> MaterialTheme.colorScheme.primary.copy(alpha = 0.68f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
+        },
+        animationSpec = tween(220),
+        label = "chat_pill_border"
+    )
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.28f to MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
+                    1.0f to MaterialTheme.colorScheme.background
+                )
+            )
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(top = 4.dp, bottom = 6.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
             // Reply Quote Preview
-            if (replyTarget != null) {
-                ComposerBannerStrip(
-                    icon = null,
-                    accent = MaterialTheme.colorScheme.primary,
-                    title = "Replying to ${replyTarget.senderName}",
-                    subtitle = replyTarget.snippet,
-                    onClear = onClearReply
-                )
+            AnimatedVisibility(
+                visible = replyTarget != null,
+                enter = fadeIn(tween(180)) + expandVertically(),
+                exit = fadeOut(tween(140)) + shrinkVertically()
+            ) {
+                if (replyTarget != null) {
+                    ComposerBannerStrip(
+                        icon = null,
+                        accent = MaterialTheme.colorScheme.primary,
+                        title = "Replying to ${replyTarget.senderName}",
+                        subtitle = replyTarget.snippet,
+                        onClear = onClearReply
+                    )
+                }
             }
 
             // Edit Mode Preview
-            if (isEditing) {
+            AnimatedVisibility(
+                visible = isEditing,
+                enter = fadeIn(tween(180)) + expandVertically(),
+                exit = fadeOut(tween(140)) + shrinkVertically()
+            ) {
                 ComposerBannerStrip(
                     icon = Icons.Rounded.Edit,
                     accent = semantic.warningAmber,
@@ -1082,12 +1234,18 @@ private fun ChatComposerBar(
             }
 
             // Pending Photo Thumbnail
-            if (isCompressingPhoto || !pendingPhotoDataUri.isNullOrBlank()) {
+            AnimatedVisibility(
+                visible = isCompressingPhoto || !pendingPhotoDataUri.isNullOrBlank(),
+                enter = fadeIn(tween(180)) + expandVertically(),
+                exit = fadeOut(tween(140)) + shrinkVertically()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -1139,14 +1297,20 @@ private fun ChatComposerBar(
             }
 
             // Pending Today's Progress Card
-            if (!pendingWorkoutCardSummary.isNullOrBlank()) {
-                ComposerBannerStrip(
-                    icon = Icons.Rounded.FitnessCenter,
-                    accent = semantic.infoCyan,
-                    title = "Progress Card Attached",
-                    subtitle = pendingWorkoutCardSummary,
-                    onClear = onClearProgressCard
-                )
+            AnimatedVisibility(
+                visible = !pendingWorkoutCardSummary.isNullOrBlank(),
+                enter = fadeIn(tween(180)) + expandVertically(),
+                exit = fadeOut(tween(140)) + shrinkVertically()
+            ) {
+                if (!pendingWorkoutCardSummary.isNullOrBlank()) {
+                    ComposerBannerStrip(
+                        icon = Icons.Rounded.FitnessCenter,
+                        accent = semantic.infoCyan,
+                        title = "Progress Card Attached",
+                        subtitle = pendingWorkoutCardSummary,
+                        onClear = onClearProgressCard
+                    )
+                }
             }
 
             // Quick Prompts: smoothly collapse when keyboard opens or input is focused
@@ -1157,21 +1321,22 @@ private fun ChatComposerBar(
             ) {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(ClubQuickPrompts) { prompt ->
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+                            shadowElevation = 2.dp,
                             onClick = { onDraftChanged(prompt) }
                         ) {
                             Text(
                                 text = prompt,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -1185,14 +1350,19 @@ private fun ChatComposerBar(
                 exit = fadeOut() + shrinkVertically()
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                    shadowElevation = 4.dp
                 ) {
                     LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("chat_quick_emoji_bar"),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(quickEmojis) { emoji ->
@@ -1222,199 +1392,209 @@ private fun ChatComposerBar(
                 }
             }
 
-            // Compact Capsule Input Row (maximizes message viewport above keyboard)
-            Row(
+            // Elevated Floating Bottom Composer Pill
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+                border = BorderStroke(1.1.dp, pillBorderColor),
+                tonalElevation = 4.dp,
+                shadowElevation = pillShadow
             ) {
-                Box {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Box {
+                        IconButton(
+                            onClick = { showAttachMenu = true },
+                            enabled = !isEditing,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_attach_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isEditing) MaterialTheme.colorScheme.surfaceContainerHighest
+                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddCircleOutline,
+                                    contentDescription = stringResource(R.string.cd_chat_attach),
+                                    tint = if (isEditing) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showAttachMenu,
+                            onDismissRequest = { showAttachMenu = false },
+                            containerColor = semantic.modalSurface
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_gallery_photo)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PhotoLibrary,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    showAttachMenu = false
+                                    onPickGalleryPhoto()
+                                },
+                                modifier = Modifier.testTag("chat_attach_photo_option")
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_share_progress)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FitnessCenter,
+                                        contentDescription = null,
+                                        tint = semantic.infoCyan
+                                    )
+                                },
+                                onClick = {
+                                    showAttachMenu = false
+                                    onToggleProgressCard()
+                                },
+                                modifier = Modifier.testTag("chat_attach_progress_option")
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .padding(start = 4.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (draftText.isEmpty()) {
+                            Text(
+                                text = stringResource(
+                                    if (isClubLounge) R.string.chat_composer_placeholder
+                                    else R.string.chat_dm_composer_placeholder
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = draftText,
+                            onValueChange = onDraftChanged,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Send
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    if (canSend) {
+                                        showEmojiBar = false
+                                        onSubmit()
+                                    }
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { focusState ->
+                                    isInputFocused = focusState.isFocused
+                                }
+                                .testTag("chat_message_input")
+                        )
+                    }
+
                     IconButton(
-                        onClick = { showAttachMenu = true },
-                        enabled = !isEditing,
+                        onClick = { showEmojiBar = !showEmojiBar },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .testTag("chat_attach_button")
+                            .testTag("chat_emoji_toggle_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AddCircleOutline,
-                            contentDescription = stringResource(R.string.cd_chat_attach),
-                            tint = if (isEditing) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.primary
+                            imageVector = Icons.Rounded.EmojiEmotions,
+                            contentDescription = "Quick emojis",
+                            tint = if (showEmojiBar) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = emojiSpinScale
+                                    scaleY = emojiSpinScale
+                                }
                         )
                     }
-                    DropdownMenu(
-                        expanded = showAttachMenu,
-                        onDismissRequest = { showAttachMenu = false },
-                        containerColor = semantic.modalSurface
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.chat_gallery_photo)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.PhotoLibrary,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            },
-                            onClick = {
-                                showAttachMenu = false
-                                onPickGalleryPhoto()
-                            },
-                            modifier = Modifier.testTag("chat_attach_photo_option")
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.chat_share_progress)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.FitnessCenter,
-                                    contentDescription = null,
-                                    tint = semantic.infoCyan
-                                )
-                            },
-                            onClick = {
-                                showAttachMenu = false
-                                onToggleProgressCard()
-                            },
-                            modifier = Modifier.testTag("chat_attach_progress_option")
-                        )
-                    }
-                }
 
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 2.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isInputFocused || showEmojiBar) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        }
-                    )
-                ) {
-                    Row(
+                    val sendBrush = if (canSend) {
+                        Brush.linearGradient(
+                            listOf(MaterialTheme.colorScheme.primary, semantic.infoCyan)
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            )
+                        )
+                    }
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 42.dp)
-                            .padding(start = 14.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable(enabled = canSend) {
+                                showEmojiBar = false
+                                onSubmit()
+                            }
+                            .padding(2.dp)
+                            .testTag("chat_send_button"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 7.dp),
-                            contentAlignment = Alignment.CenterStart
+                                .size(40.dp)
+                                .graphicsLayer {
+                                    scaleX = sendScale
+                                    scaleY = sendScale
+                                }
+                                .clip(CircleShape)
+                                .background(sendBrush),
+                            contentAlignment = Alignment.Center
                         ) {
-                            if (draftText.isEmpty()) {
-                                Text(
-                                    text = stringResource(
-                                        if (isClubLounge) R.string.chat_composer_placeholder
-                                        else R.string.chat_dm_composer_placeholder
+                            if (isSending) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isEditing) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = stringResource(
+                                        if (isEditing) R.string.cd_chat_save_edit else R.string.cd_chat_send
                                     ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    tint = if (canSend) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                            BasicTextField(
-                                value = draftText,
-                                onValueChange = onDraftChanged,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                maxLines = 4,
-                                keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Sentences,
-                                    imeAction = ImeAction.Send
-                                ),
-                                keyboardActions = KeyboardActions(
-                                    onSend = {
-                                        if (canSend) {
-                                            showEmojiBar = false
-                                            onSubmit()
-                                        }
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onFocusChanged { focusState ->
-                                        isInputFocused = focusState.isFocused
-                                    }
-                                    .testTag("chat_message_input")
-                            )
-                        }
-                        IconButton(
-                            onClick = { showEmojiBar = !showEmojiBar },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("chat_emoji_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.EmojiEmotions,
-                                contentDescription = "Quick emojis",
-                                tint = if (showEmojiBar) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-
-                val sendBrush = if (canSend) {
-                    Brush.linearGradient(
-                        listOf(MaterialTheme.colorScheme.primary, semantic.infoCyan)
-                    )
-                } else {
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable(enabled = canSend) {
-                            showEmojiBar = false
-                            onSubmit()
-                        }
-                        .padding(2.dp)
-                        .testTag("chat_send_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(sendBrush),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isSending) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (isEditing) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = stringResource(
-                                    if (isEditing) R.string.cd_chat_save_edit else R.string.cd_chat_send
-                                ),
-                                tint = if (canSend) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp)
-                            )
                         }
                     }
                 }
@@ -1427,7 +1607,7 @@ private fun ChatComposerBar(
                     color = if (draftText.length >= 490) semantic.alertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .align(Alignment.End)
-                        .padding(end = 18.dp, bottom = 5.dp)
+                        .padding(end = 20.dp, bottom = 4.dp)
                 )
             }
         }
@@ -1445,8 +1625,10 @@ private fun ComposerBannerStrip(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f))
+            .padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {

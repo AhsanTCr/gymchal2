@@ -1,7 +1,6 @@
 package com.example.features.member
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -13,20 +12,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,20 +34,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hotel
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -81,13 +73,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.database.PromotionalOfferDoc
-import com.example.models.GymAnnouncement
 import com.example.models.MemberProfile
 import com.example.models.MembershipOverview
 import com.example.models.TodayAttendanceState
-import com.example.ui.components.InfoHintButton
-import com.example.ui.components.MembershipStatusBadge
 import com.example.ui.theme.LocalGymSemanticColors
 import kotlin.math.PI
 import kotlin.math.sin
@@ -578,531 +566,6 @@ private fun HeroPillarTile(
 }
 
 @Composable
-internal fun WeeklyRhythmStripCard(
-    days: List<RhythmDaySlot>,
-    completedCount: Int,
-    targetCount: Int,
-    onCheckInClick: () -> Unit
-) {
-    val semantic = LocalGymSemanticColors.current
-    val isDark = semantic.isDark
-    var inspectedDayKey by remember { mutableStateOf<String?>(null) }
-    val inspectedSlot = days.firstOrNull { it.dateKey == inspectedDayKey }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_weekly_rhythm_card"),
-        shape = RoundedCornerShape(22.dp),
-        color = if (isDark) Color(0xFF121C33) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (isDark) Color(0xFF243558) else MaterialTheme.colorScheme.outlineVariant
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "7-DAY RHYTHM",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = semantic.infoCyan
-                    )
-                    Text(
-                        text = "$completedCount/$targetCount sessions",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                InfoHintButton(
-                    title = "7-Day Rhythm",
-                    details = "Green shows logged check-ins (tap to inspect time). Cyan marks rest protection. Tap today's slot to check in.",
-                    testTag = "home_rhythm_info_button"
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                days.forEach { slot ->
-                    val isSelected = inspectedDayKey == slot.dateKey
-                    val (bg, border, contentColor) = when (slot.state) {
-                        RhythmDayState.COMPLETED_WORKOUT -> Triple(
-                            semantic.activeGreenContainer,
-                            semantic.activeGreen,
-                            semantic.activeGreen
-                        )
-                        RhythmDayState.REST_BRIDGE -> Triple(
-                            semantic.infoCyanContainer,
-                            semantic.infoCyan,
-                            semantic.infoCyan
-                        )
-                        RhythmDayState.TODAY_PENDING -> Triple(
-                            if (isDark) Color(0xFF172C4D) else MaterialTheme.colorScheme.primaryContainer,
-                            Color(0xFF38BDF8),
-                            Color(0xFF38BDF8)
-                        )
-                        RhythmDayState.MISSED -> Triple(
-                            if (isDark) Color(0xFF0D1424) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            if (isDark) Color(0xFF1E2B45) else MaterialTheme.colorScheme.outlineVariant,
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        )
-                        RhythmDayState.UPCOMING -> Triple(
-                            if (isDark) Color(0xFF0D1424) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            if (isDark) Color(0xFF1E2B45) else MaterialTheme.colorScheme.outlineVariant,
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("rhythm_day_${slot.dateKey}"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = bg,
-                        border = BorderStroke(if (isSelected) 1.8.dp else 1.dp, border),
-                        onClick = {
-                            when (slot.state) {
-                                RhythmDayState.TODAY_PENDING -> onCheckInClick()
-                                RhythmDayState.COMPLETED_WORKOUT,
-                                RhythmDayState.REST_BRIDGE -> {
-                                    inspectedDayKey = if (isSelected) null else slot.dateKey
-                                }
-                                else -> inspectedDayKey = null
-                            }
-                        }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = slot.dayInitial,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = contentColor
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(contentColor.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when (slot.state) {
-                                    RhythmDayState.COMPLETED_WORKOUT -> Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = slot.fullDayLabel,
-                                        tint = contentColor,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    RhythmDayState.REST_BRIDGE -> Icon(
-                                        imageVector = Icons.Rounded.Hotel,
-                                        contentDescription = slot.fullDayLabel,
-                                        tint = contentColor,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    RhythmDayState.TODAY_PENDING -> Icon(
-                                        imageVector = Icons.Rounded.QrCodeScanner,
-                                        contentDescription = "Check in today",
-                                        tint = contentColor,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    else -> Text(
-                                        text = slot.dayNumber,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = contentColor
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = inspectedSlot != null,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                inspectedSlot?.let { slot ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isDark) Color(0xFF0C1426) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = null,
-                                tint = semantic.infoCyan,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${slot.fullDayLabel} • ${slot.checkInTime.orEmpty()}",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = slot.zoneLabel.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MembershipPassStripCard(
-    memberCode: String,
-    membership: MembershipOverview,
-    onManageMembership: () -> Unit
-) {
-    val semantic = LocalGymSemanticColors.current
-    val isDark = semantic.isDark
-    var expanded by remember { mutableStateOf(false) }
-    val daysRemaining = membership.currentCycle.daysRemaining.coerceAtLeast(0)
-    val totalDays = membership.currentCycle.totalDaysInCycle.coerceAtLeast(1)
-    val daysFraction = (daysRemaining.toFloat() / totalDays).coerceIn(0.06f, 1f)
-    val animatedFraction by animateFloatAsState(
-        targetValue = daysFraction,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "pass_days_ring"
-    )
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .testTag("home_membership_pass_card"),
-        shape = RoundedCornerShape(22.dp),
-        color = if (isDark) Color(0xFF121C33) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (isDark) Color(0xFF243558) else MaterialTheme.colorScheme.outlineVariant
-        ),
-        onClick = { expanded = !expanded }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier.size(48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = 4.dp.toPx()
-                        val inset = stroke / 2f
-                        drawArc(
-                            color = if (isDark) Color(0xFF213152) else Color(0xFFD6E4FF),
-                            startAngle = 0f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = Size(size.width - stroke, size.height - stroke),
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = semantic.activeGreen,
-                            startAngle = -90f,
-                            sweepAngle = animatedFraction * 360f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = Size(size.width - stroke, size.height - stroke),
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                    }
-                    Text(
-                        text = "${daysRemaining}d",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CreditCard,
-                            contentDescription = null,
-                            tint = semantic.infoCyan,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = membership.planName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = "Renews ${membership.nextRenewalDate}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                MembershipStatusBadge(status = membership.status)
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = "Toggle pass details",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HorizontalDivider(
-                        color = if (isDark) Color(0xFF213152) else MaterialTheme.colorScheme.outlineVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(
-                                text = "PASS ID",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = memberCode,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "BILLING WINDOW",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${membership.currentCycle.startDate} – ${membership.currentCycle.endDate}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = semantic.infoCyanContainer,
-                        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.45f)),
-                        onClick = onManageMembership
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Manage Pass",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = semantic.infoCyan
-                            )
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = semantic.infoCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ClubPulseSpotlightCard(
-    announcement: GymAnnouncement?,
-    activeOffer: PromotionalOfferDoc?,
-    onOpenAnnouncements: () -> Unit
-) {
-    val semantic = LocalGymSemanticColors.current
-    val isDark = semantic.isDark
-    val cardAccent = semantic.warningAmber
-    val border = if (isDark) Color(0xFF473A20) else Color(0xFFF0D9A3)
-    val arrowBg = if (isDark) Color(0xFF332914) else Color(0xFFFEF3C7)
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .testTag("home_latest_announcement_card"),
-        shape = RoundedCornerShape(22.dp),
-        color = if (isDark) Color(0xFF121C33) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, border),
-        onClick = onOpenAnnouncements
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFFF59E0B)))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Campaign,
-                            contentDescription = "Club Pulse",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "Club Pulse Spotlight",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (announcement != null) {
-                            Text(
-                                text = "${announcement.category.label} • ${announcement.dateLabel}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cardAccent
-                            )
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(arrowBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = "Open Club Announcements",
-                        tint = cardAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            if (activeOffer != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = semantic.infoCyanContainer,
-                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalOffer,
-                            contentDescription = null,
-                            tint = semantic.infoCyan,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "${activeOffer.badgeText}: ${activeOffer.title}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            if (announcement != null) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                Text(
-                    text = announcement.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = announcement.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else {
-                Text(
-                    text = "Club events & notices.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun HeroModePill(
     label: String,
     selected: Boolean,
@@ -1206,38 +669,281 @@ private fun KineticDialRing(
 }
 
 @Composable
-private fun TelemetryCell(
-    label: String,
-    value: String,
+internal fun WeeklyRhythmStripCard(
+    days: List<RhythmDaySlot>,
+    completedCount: Int,
+    targetCount: Int,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
+    if (days.isEmpty()) return
+    val semantic = LocalGymSemanticColors.current
+    val haptic = LocalHapticFeedback.current
 
-@Composable
-private fun TelemetryDivider() {
-    Box(
-        modifier = Modifier
-            .size(width = 1.dp, height = 24.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant)
-    )
+    val defaultIndex = remember(days) {
+        val todayIdx = days.indexOfFirst { it.state == RhythmDayState.TODAY_PENDING }
+        val completedIdx = days.indexOfLast { it.state == RhythmDayState.COMPLETED_WORKOUT }
+        when {
+            todayIdx >= 0 -> todayIdx
+            completedIdx >= 0 -> completedIdx
+            else -> 0
+        }
+    }
+    var selectedDateKey by remember(days) {
+        mutableStateOf(days.getOrNull(defaultIndex)?.dateKey ?: days.first().dateKey)
+    }
+    val selectedDay = days.firstOrNull { it.dateKey == selectedDateKey } ?: days[defaultIndex]
+    val progressRatio = (completedCount.toFloat() / targetCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_weekly_rhythm_card"),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(
+                listOf(
+                    semantic.infoCyan.copy(alpha = 0.35f),
+                    MaterialTheme.colorScheme.outlineVariant,
+                    semantic.activeGreen.copy(alpha = 0.35f)
+                )
+            )
+        ),
+        tonalElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = semantic.infoCyanContainer,
+                        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f))
+                    ) {
+                        Box(
+                            modifier = Modifier.size(36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = semantic.infoCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "7-Day Rhythm",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Mon – Sun Training Cadence",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = if (completedCount >= targetCount) semantic.activeGreenContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        1.dp,
+                        if (completedCount >= targetCount) {
+                            semantic.activeGreen.copy(alpha = 0.5f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                    )
+                ) {
+                    Text(
+                        text = "$completedCount / $targetCount days",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (completedCount >= targetCount) semantic.activeGreen else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { progressRatio.coerceAtLeast(0.04f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(CircleShape),
+                color = if (completedCount >= targetCount) semantic.activeGreen else semantic.infoCyan,
+                trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                days.forEach { slot ->
+                    val isSelected = slot.dateKey == selectedDay.dateKey
+                    val (bgColor, borderColor, badgeTint) = when (slot.state) {
+                        RhythmDayState.COMPLETED_WORKOUT -> Triple(
+                            semantic.activeGreenContainer,
+                            semantic.activeGreen,
+                            semantic.activeGreen
+                        )
+                        RhythmDayState.REST_BRIDGE -> Triple(
+                            semantic.infoCyanContainer.copy(alpha = 0.6f),
+                            semantic.infoCyan.copy(alpha = 0.6f),
+                            semantic.infoCyan
+                        )
+                        RhythmDayState.TODAY_PENDING -> Triple(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.primary
+                        )
+                        RhythmDayState.MISSED -> Triple(
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        )
+                        RhythmDayState.UPCOMING -> Triple(
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedDateKey = slot.dateKey
+                            }
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = slot.dayInitial,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        Surface(
+                            modifier = Modifier.size(30.dp),
+                            shape = CircleShape,
+                            color = bgColor,
+                            border = BorderStroke(if (isSelected) 1.8.dp else 1.dp, borderColor)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                when (slot.state) {
+                                    RhythmDayState.COMPLETED_WORKOUT -> Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "${slot.fullDayLabel} checked in",
+                                        tint = badgeTint,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    RhythmDayState.REST_BRIDGE -> Icon(
+                                        imageVector = Icons.Rounded.Hotel,
+                                        contentDescription = "${slot.fullDayLabel} rest bridge",
+                                        tint = badgeTint,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    RhythmDayState.TODAY_PENDING -> Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = "${slot.fullDayLabel} pending check-in",
+                                        tint = badgeTint,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    else -> Text(
+                                        text = slot.dayNumber,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = badgeTint,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            AnimatedContent(
+                targetState = selectedDay,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                label = "rhythm_day_detail"
+            ) { day ->
+                val detailText = when (day.state) {
+                    RhythmDayState.COMPLETED_WORKOUT -> buildString {
+                        append("Checked in")
+                        if (!day.checkInTime.isNullOrBlank()) append(" at ${day.checkInTime}")
+                        if (!day.zoneLabel.isNullOrBlank()) append(" • ${day.zoneLabel}")
+                    }
+                    RhythmDayState.REST_BRIDGE -> "Recovery rest day (streak preserved)"
+                    RhythmDayState.TODAY_PENDING -> "Today • Scan Entrance QR to lock in"
+                    RhythmDayState.MISSED -> "No studio check-in recorded"
+                    RhythmDayState.UPCOMING -> "Upcoming session day"
+                }
+                val detailAccent = when (day.state) {
+                    RhythmDayState.COMPLETED_WORKOUT -> semantic.activeGreen
+                    RhythmDayState.REST_BRIDGE -> semantic.infoCyan
+                    RhythmDayState.TODAY_PENDING -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${day.fullDayLabel} ${day.dayNumber}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = detailAccent,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = detailText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.padding(start = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

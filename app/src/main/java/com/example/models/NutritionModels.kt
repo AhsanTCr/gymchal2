@@ -45,12 +45,6 @@ enum class NutritionGoalPreset(
     MUSCLE_GAIN("Muscle Gain", "190g • 7 meals • 10 cups", 190, 7, 10)
 }
 
-data class NutritionTargets(
-    val proteinGoalGrams: Int,
-    val dailyFoodTarget: Int,
-    val waterGoalGlasses: Int
-)
-
 data class NutritionChartPoint(
     val label: String,
     val proteinGrams: Int,

@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -93,7 +94,8 @@ private data class ChatContextStreams(
     val todayLog: DailyFoodLogDoc?,
     val remoteConfig: RemoteControlConfig,
     val isStudioUnlocked: Boolean,
-    val activeStories: List<ClubStoryDoc> = emptyList()
+    val activeStories: List<ClubStoryDoc> = emptyList(),
+    val storyViewersByStoryId: Map<String, List<StoryViewerUi>> = emptyMap()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -106,6 +108,7 @@ class MemberChatViewModel(
 
     private val sessionStartMillis = System.currentTimeMillis()
     private val seenToastMessageIds = mutableSetOf<String>()
+    private val recordedViewedStoryIds = mutableSetOf<String>()
     private val seenThreadUpdateTimes = mutableMapOf<String, Long>()
     private var initialSnapshotsPrimed = false
 
@@ -191,11 +194,39 @@ class MemberChatViewModel(
             }
         }
 
+    private val myStoriesViewersFlow = repository.observeActiveClubStories()
+        .catch { emit(emptyList()) }
+        .flatMapLatest { stories ->
+            val myStoryIds = stories
+                .filter { it.authorUid == currentUserId && it.id.isNotBlank() }
+                .map { it.id }
+            if (myStoryIds.isEmpty()) {
+                flowOf(emptyMap<String, List<StoryViewerUi>>())
+            } else {
+                val perStoryFlows = myStoryIds.map { sid ->
+                    repository.observeStoryViewers(sid)
+                        .map { viewerDocs ->
+                            sid to viewerDocs.map { doc ->
+                                StoryViewerUi(
+                                    viewerUid = doc.viewerUid,
+                                    viewerName = doc.viewerName.ifBlank { "Club Member" },
+                                    viewerAvatarData = doc.viewerAvatarData,
+                                    viewedAtMillis = doc.viewedAt?.toDate()?.time ?: 0L
+                                )
+                            }
+                        }
+                        .catch { emit(sid to emptyList()) }
+                }
+                combine(perStoryFlows) { pairs -> pairs.toMap() }
+            }
+        }
+
     private val studioAndStoriesFlow = combine(
         DeveloperControlStore.state,
-        repository.observeActiveClubStories().catch { emit(emptyList()) }
-    ) { studioState, stories ->
-        studioState to stories
+        repository.observeActiveClubStories().catch { emit(emptyList()) },
+        myStoriesViewersFlow
+    ) { studioState, stories, storyViewers ->
+        Triple(studioState, stories, storyViewers)
     }
 
     private val contextStreams = combine(
@@ -204,7 +235,7 @@ class MemberChatViewModel(
         attendanceAndTodayFlow,
         todayFoodFlow,
         studioAndStoriesFlow
-    ) { presenceList, settings, (streak, checkedToday), todayLog, (studioState, stories) ->
+    ) { presenceList, settings, (streak, checkedToday), todayLog, (studioState, stories, storyViewers) ->
         ChatContextStreams(
             presenceList = presenceList,
             settings = settings,
@@ -213,7 +244,8 @@ class MemberChatViewModel(
             todayLog = todayLog,
             remoteConfig = studioState.effectiveConfig,
             isStudioUnlocked = studioState.isPinUnlockedSession,
-            activeStories = stories
+            activeStories = stories,
+            storyViewersByStoryId = storyViewers
         )
     }
 
@@ -511,6 +543,7 @@ class MemberChatViewModel(
             isLoading = false,
             currentUserId = currentUserId,
             currentUserName = profileName,
+            currentUserAvatarData = social.profile?.avatarData,
             currentStreakDays = ctx.streakDays,
             todayCheckedIn = ctx.todayCheckedIn,
             todayProteinGrams = todayProtein,
@@ -600,7 +633,8 @@ class MemberChatViewModel(
                             isAuthorSubscribed = doc.authorUid in subscribedSet,
                             isMine = doc.authorUid == currentUserId,
                             createdAtMillis = doc.createdAt?.toDate()?.time ?: nowMs,
-                            expiresAtMillis = doc.expiresAt?.toDate()?.time ?: (nowMs + StoryRankingEngine.STORY_TTL_MILLIS)
+                            expiresAtMillis = doc.expiresAt?.toDate()?.time ?: (nowMs + StoryRankingEngine.STORY_TTL_MILLIS),
+                            viewers = ctx.storyViewersByStoryId[doc.id].orEmpty()
                         )
                     }
                 StoryRankingEngine.rankStories(
@@ -855,6 +889,39 @@ class MemberChatViewModel(
                 isOnline = thread.partnerIsOnline
             )
         )
+    }
+
+    fun markAllNotificationsRead() {
+        val snapshot = uiState.value
+        val now = System.currentTimeMillis()
+        val newestLounge = maxOf(
+            now,
+            snapshot.loungeMessages.lastOrNull()?.timestampMillis ?: 0L
+        )
+        localPrefs?.setLoungeLastReadMillis(newestLounge)
+        val unreadThreads = snapshot.directThreads.filter { it.unreadCount > 0 }
+        val readUpdates = unreadThreads.associate { it.threadId to newestLounge }
+
+        uiControl.update {
+            it.copy(
+                loungeLastReadMillis = newestLounge,
+                dmReadOverrides = it.dmReadOverrides + readUpdates,
+                inAppToast = null
+            )
+        }
+        appContext?.let { ctx ->
+            NotificationHelper.clearChatNotification(ctx, ChatDomainUtils.ROOM_CLUB_LOUNGE)
+            unreadThreads.forEach { thread ->
+                NotificationHelper.clearChatNotification(ctx, thread.threadId)
+            }
+        }
+        if (unreadThreads.isNotEmpty()) {
+            viewModelScope.launch {
+                unreadThreads.forEach { thread ->
+                    runCatching { repository.markDirectThreadRead(thread.threadId) }
+                }
+            }
+        }
     }
 
     fun closeActiveRoom() {
@@ -1467,6 +1534,20 @@ class MemberChatViewModel(
         }
     }
 
+    fun recordStoryView(story: RankedClubStoryUi) {
+        if (story.isMine || story.storyId.isBlank() || story.authorUid == currentUserId) return
+        if (!recordedViewedStoryIds.add(story.storyId)) return
+        val snapshot = uiState.value
+        viewModelScope.launch {
+            repository.recordStoryView(
+                storyId = story.storyId,
+                storyAuthorUid = story.authorUid,
+                viewerName = snapshot.currentUserName,
+                viewerAvatarData = snapshot.currentUserAvatarData
+            )
+        }
+    }
+
     fun uploadCameraStory(
         videoFile: java.io.File,
         durationSeconds: Int,
@@ -1475,8 +1556,8 @@ class MemberChatViewModel(
     ) {
         if (uiControl.value.isUploadingStory) return
         val snapshot = uiState.value
-        val profileAvatar = snapshot.availableMembers
-            .firstOrNull { it.userId == currentUserId }?.avatarData
+        val profileAvatar = snapshot.currentUserAvatarData
+            ?: snapshot.availableMembers.firstOrNull { it.userId == currentUserId }?.avatarData
         uiControl.update { it.copy(isUploadingStory = true, storyStatusMessage = null, errorMessage = null) }
         viewModelScope.launch {
             val result = withContext(kotlinx.coroutines.Dispatchers.IO) {

@@ -56,10 +56,6 @@ class AuthViewModel(
     private val _registerState = MutableStateFlow(RegisterUiState())
     val registerState: StateFlow<RegisterUiState> = _registerState.asStateFlow()
 
-    fun selectLoginRole(role: UserRole) {
-        _loginState.update { it.copy(selectedRole = role, infoMessage = null, errorMessage = null) }
-    }
-
     fun signInWithGoogle(context: Context, onAuthenticated: () -> Unit = {}) {
         if (_loginState.value.isSigningIn) return
         _loginState.update { it.copy(isSigningIn = true, errorMessage = null, infoMessage = null) }

@@ -103,6 +103,7 @@ class MemberFirestoreRepository(
     )
     private val guestUnlockedBadgesFlow = MutableStateFlow<List<UnlockedBadgeDoc>>(emptyList())
     private val guestClubStoriesFlow = MutableStateFlow<List<ClubStoryDoc>>(emptyList())
+    private val guestStoryViewersFlow = MutableStateFlow<Map<String, List<ClubStoryViewerDoc>>>(emptyMap())
     private val guestStoryFiles = mutableMapOf<String, ByteArray>()
 
     private fun requireDb(): FirebaseFirestore {
@@ -2238,10 +2239,104 @@ class MemberFirestoreRepository(
         }
     }
 
+    fun observeStoryViewers(storyId: String): Flow<List<ClubStoryViewerDoc>> {
+        val cleanStoryId = storyId.trim()
+        if (cleanStoryId.isBlank()) return flowOf(emptyList())
+        val path = "${DatabaseConfig.Collections.CLUB_STORIES}/$cleanStoryId/${DatabaseConfig.Collections.STORY_VIEWERS}"
+        return flow {
+            if (isPausedGuestSession) {
+                emitAll(
+                    guestStoryViewersFlow.map { all ->
+                        all[cleanStoryId].orEmpty().sortedByDescending { it.viewedAt?.toDate()?.time ?: 0L }
+                    }
+                )
+                return@flow
+            }
+            val firestore = db
+            if (firestore == null) {
+                emit(emptyList())
+                return@flow
+            }
+            requireUserId()
+            emitAll(
+                firestore.collection(DatabaseConfig.Collections.CLUB_STORIES)
+                    .document(cleanStoryId)
+                    .collection(DatabaseConfig.Collections.STORY_VIEWERS)
+                    .orderBy("viewedAt", Query.Direction.DESCENDING)
+                    .limit(100)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(ClubStoryViewerDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    }
+                    .handleSnapshotErrors(OperationType.LIST, path, null)
+            )
+        }
+    }
+
+    suspend fun recordStoryView(
+        storyId: String,
+        storyAuthorUid: String,
+        viewerName: String,
+        viewerAvatarData: String?
+    ): Result<Unit> {
+        val cleanStoryId = storyId.trim()
+        val cleanAuthorUid = storyAuthorUid.trim()
+        if (cleanStoryId.isBlank() || cleanAuthorUid.isBlank()) return Result.success(Unit)
+        val safeViewerName = viewerName.trim().ifBlank { "Club Member" }.take(80)
+        val safeAvatar = viewerAvatarData?.takeIf { it.isNotBlank() }?.take(120_000)
+
+        if (isPausedGuestSession) {
+            if (cleanAuthorUid == AppConfig.PREVIEW_GUEST_UID) return Result.success(Unit)
+            val viewerDoc = ClubStoryViewerDoc(
+                id = AppConfig.PREVIEW_GUEST_UID,
+                viewerUid = AppConfig.PREVIEW_GUEST_UID,
+                storyId = cleanStoryId,
+                storyAuthorUid = cleanAuthorUid,
+                viewerName = safeViewerName,
+                viewerAvatarData = safeAvatar,
+                viewedAt = Timestamp.now()
+            )
+            guestStoryViewersFlow.update { current ->
+                val list = current[cleanStoryId].orEmpty()
+                    .filterNot { it.viewerUid == AppConfig.PREVIEW_GUEST_UID }
+                current + (cleanStoryId to (listOf(viewerDoc) + list))
+            }
+            return Result.success(Unit)
+        }
+
+        val uid = requireUserId()
+        if (uid == cleanAuthorUid) return Result.success(Unit)
+        val path = "${DatabaseConfig.Collections.CLUB_STORIES}/$cleanStoryId/${DatabaseConfig.Collections.STORY_VIEWERS}/$uid"
+        return try {
+            val firestore = requireDb()
+            val viewerDoc = ClubStoryViewerDoc(
+                id = uid,
+                viewerUid = uid,
+                storyId = cleanStoryId,
+                storyAuthorUid = cleanAuthorUid,
+                viewerName = safeViewerName,
+                viewerAvatarData = safeAvatar
+            )
+            firestore.collection(DatabaseConfig.Collections.CLUB_STORIES)
+                .document(cleanStoryId)
+                .collection(DatabaseConfig.Collections.STORY_VIEWERS)
+                .document(uid)
+                .set(viewerDoc.toWriteMap())
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path) { auth }
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteClubStory(storyId: String): Result<Unit> {
         if (isPausedGuestSession) {
             guestStoryFiles.remove(storyId)
             guestClubStoriesFlow.update { list -> list.filterNot { it.id == storyId } }
+            guestStoryViewersFlow.update { it - storyId }
             return Result.success(Unit)
         }
         val path = "${DatabaseConfig.Collections.CLUB_STORIES}/$storyId"
@@ -2252,8 +2347,12 @@ class MemberFirestoreRepository(
             val chunkSnap = runCatching {
                 storyRef.collection(DatabaseConfig.Collections.STORY_CHUNKS).get().await()
             }.getOrNull()
+            val viewerSnap = runCatching {
+                storyRef.collection(DatabaseConfig.Collections.STORY_VIEWERS).get().await()
+            }.getOrNull()
             val batch = firestore.batch()
             chunkSnap?.documents?.forEach { batch.delete(it.reference) }
+            viewerSnap?.documents?.forEach { batch.delete(it.reference) }
             batch.delete(storyRef)
             batch.commit().await()
             Result.success(Unit)
@@ -2273,6 +2372,7 @@ class MemberFirestoreRepository(
             guestSettingsFlow.value = null
             guestUnlockedBadgesFlow.value = emptyList()
             guestClubStoriesFlow.value = emptyList()
+            guestStoryViewersFlow.value = emptyMap()
             return Result.success(Unit)
         }
         val firestore = db ?: return Result.success(Unit)
