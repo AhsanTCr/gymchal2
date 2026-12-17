@@ -27,6 +27,8 @@ import com.example.navigation.AppRoutes
 import com.example.remote.BannerPlacement
 import com.example.remote.DeveloperControlStore
 import com.example.remote.DeveloperStudioState
+import com.example.remote.FeatureIntroConfig
+import com.example.remote.FeatureIntroTarget
 import com.example.remote.OverlayLayerConfig
 import com.example.remote.OverlayLinkButton
 import com.example.remote.OverlayLinkType
@@ -1326,6 +1328,236 @@ class GymArchitectureTest {
                 studioPassword = ""
             )
         )
+    }
+
+    @Test
+    fun `network capability evaluator distinguishes validated unvalidated usable captive portal and disconnected`() {
+        assertEquals(
+            com.example.utils.NetworkAssessment.VALIDATED_ONLINE,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(
+                com.example.utils.CapabilitySnapshot(
+                    hasInternet = true,
+                    isValidated = true,
+                    isNotSuspended = true,
+                    isCaptivePortal = false,
+                    hasUsableTransport = true
+                )
+            )
+        )
+        assertEquals(
+            com.example.utils.NetworkAssessment.UNVALIDATED_USABLE,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(
+                com.example.utils.CapabilitySnapshot(
+                    hasInternet = true,
+                    isValidated = false,
+                    isNotSuspended = true,
+                    isCaptivePortal = false,
+                    hasUsableTransport = true
+                )
+            )
+        )
+        assertEquals(
+            com.example.utils.NetworkAssessment.DISCONNECTED,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(
+                com.example.utils.CapabilitySnapshot(
+                    hasInternet = true,
+                    isValidated = false,
+                    isNotSuspended = true,
+                    isCaptivePortal = true,
+                    hasUsableTransport = true
+                )
+            )
+        )
+        assertEquals(
+            com.example.utils.NetworkAssessment.DISCONNECTED,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(
+                com.example.utils.CapabilitySnapshot(
+                    hasInternet = true,
+                    isValidated = true,
+                    isNotSuspended = false,
+                    isCaptivePortal = false,
+                    hasUsableTransport = true
+                )
+            )
+        )
+        assertEquals(
+            com.example.utils.NetworkAssessment.DISCONNECTED,
+            com.example.utils.NetworkConnectivityHelper.evaluateCapabilities(null)
+        )
+    }
+
+    @Test
+    fun `feature intro config roundtrips highlights target screen and clears on factory normal reset`() {
+        val intro = FeatureIntroConfig(
+            enabled = true,
+            campaignId = "intro_ai_v2",
+            badgeLabel = "NEW",
+            title = "Meet Redesigned Ask AI & Chats",
+            subtitle = "Faster coaching and top member story rings.",
+            highlights = listOf(
+                "GPT 6.3 toggle right inside composer",
+                "Top story rings & Club Lounge bar",
+                "Cleaner direct chats",
+                "Extra 4th highlight trimmed"
+            ),
+            ctaLabel = "Explore Now",
+            targetScreen = FeatureIntroTarget.AI.id,
+            accentHex = "#10B981",
+            showNavBadge = true
+        )
+
+        assertTrue(intro.isReadyToShow())
+        assertEquals(3, intro.resolvedHighlights().size)
+        assertEquals(FeatureIntroTarget.AI, intro.resolvedTarget())
+        assertEquals(AppRoutes.ROUTE_CREATOR_AI, intro.resolvedTarget().route)
+        assertEquals(AppRoutes.ROUTE_MEMBER_CHAT, intro.resolvedTarget().bottomTabRoute)
+
+        val remote = RemoteControlConfig(
+            featureIntro = intro,
+            developerPasswordlessWhenVerified = false
+        )
+        val parsed = RemoteControlConfig.fromMap(remote.toFirestoreMap("ahaan.pc.in@gmail.com"))
+        assertTrue(parsed.featureIntro.enabled)
+        assertEquals("intro_ai_v2", parsed.featureIntro.campaignId)
+        assertEquals("NEW", parsed.featureIntro.badgeLabel)
+        assertEquals("Meet Redesigned Ask AI & Chats", parsed.featureIntro.title)
+        assertEquals(3, parsed.featureIntro.resolvedHighlights().size)
+        assertEquals(FeatureIntroTarget.AI, parsed.featureIntro.resolvedTarget())
+        assertEquals("#10B981", parsed.featureIntro.accentHex)
+        assertTrue(parsed.featureIntro.showNavBadge)
+        assertFalse(parsed.developerPasswordlessWhenVerified)
+
+        val clean = RemoteControlConfig.factoryNormalDefaults()
+        assertFalse(clean.featureIntro.enabled)
+        assertFalse(clean.featureIntro.isReadyToShow())
+        assertTrue(clean.developerPasswordlessWhenVerified)
+    }
+
+    @Test
+    fun `verified owner gmail bypasses studio pin only when verified and enabled`() {
+        assertTrue(
+            DeveloperControlStore.canOpenStudioWithoutPin(
+                email = "ahaan.pc.in@gmail.com",
+                isEmailVerified = true,
+                passwordlessEnabled = true
+            )
+        )
+        assertTrue(
+            DeveloperControlStore.canOpenStudioWithoutPin(
+                email = " Ahaan.PC.In@Gmail.com ",
+                isEmailVerified = true,
+                passwordlessEnabled = true
+            )
+        )
+        assertFalse(
+            DeveloperControlStore.canOpenStudioWithoutPin(
+                email = "ahaan.pc.in@gmail.com",
+                isEmailVerified = false,
+                passwordlessEnabled = true
+            )
+        )
+        assertFalse(
+            DeveloperControlStore.canOpenStudioWithoutPin(
+                email = "ahaan.pc.in@gmail.com",
+                isEmailVerified = true,
+                passwordlessEnabled = false
+            )
+        )
+        assertFalse(
+            DeveloperControlStore.canOpenStudioWithoutPin(
+                email = "member@gmail.com",
+                isEmailVerified = true,
+                passwordlessEnabled = true
+            )
+        )
+        assertFalse(
+            DeveloperControlStore.canOpenStudioWithoutPin(
+                email = null,
+                isEmailVerified = true,
+                passwordlessEnabled = true
+            )
+        )
+    }
+
+    @Test
+    fun `popup and two part upgrade configs roundtrip full studio controls and trigger cause copy`() {
+        val customPopup = SinglePopupConfig(
+            id = "promo_spring",
+            enabled = true,
+            showHeaderRow = false,
+            eyebrowLabel = "LIMITED PASS",
+            title = "Spring Pass",
+            message = "Save 20% this week.",
+            primaryButtonLabel = "Claim Offer",
+            primaryButtonUrl = "https://example.com/offer",
+            dismissButtonLabel = "Not Now",
+            whatsAppPrefillMessage = "Hi, I want the Spring Pass!",
+            dismissOnOutsideTap = true,
+            delaySeconds = 4,
+            closeUnlockSeconds = 2,
+            cooldownHours = 12,
+            maxImpressions = 25
+        )
+        val pro = ProUpgradeConfig(
+            enabled = true,
+            twoPartModeEnabled = true,
+            stageOneAutoAdvanceSeconds = 3,
+            stageOneBadgeLabel = "LIMIT REACHED",
+            stageOneButtonLabel = "Continue to Pro",
+            stageOneDismissLabel = "Later",
+            stageOneFallbackTitle = "Pro Needed",
+            stageOneFallbackMessage = "Opening plans shortly.",
+            paymentSectionTitle = "Pay Instantly",
+            maybeLaterLabel = "Close",
+            dismissOnOutsideTap = false,
+            triggerCustomTitles = mapOf(
+                ProRestrictionTrigger.AI_DAILY_LIMIT.key to "Daily AI Messages Used Up"
+            ),
+            triggerCustomMessages = mapOf(
+                ProRestrictionTrigger.AI_DAILY_LIMIT.key to "You reached 15/15 prompts today. Pro unlocks unlimited AI."
+            ),
+            paymentProofAccentHex = "#3B82F6",
+            paymentProofSecondaryLabel = "Chat Admin",
+            paymentProofDismissLabel = "Skip",
+            paymentProofProPrefill = "Here is my Pro receipt.",
+            paymentProofDonatePrefill = "Here is my Donate receipt."
+        )
+
+        val cfg = RemoteControlConfig(
+            customPopups = listOf(customPopup),
+            proConfig = pro
+        )
+        val reparsed = RemoteControlConfig.fromMap(cfg.toFirestoreMap("ahaan.pc.in@gmail.com"))
+
+        val reparsedPopup = reparsed.findPopupById("promo_spring")!!
+        assertFalse(reparsedPopup.showHeaderRow)
+        assertEquals("LIMITED PASS", reparsedPopup.eyebrowLabel)
+        assertEquals("Not Now", reparsedPopup.dismissButtonLabel)
+        assertEquals("Hi, I want the Spring Pass!", reparsedPopup.whatsAppPrefillMessage)
+        assertTrue(reparsedPopup.dismissOnOutsideTap)
+
+        val reparsedPro = reparsed.proConfig
+        assertTrue(reparsedPro.twoPartModeEnabled)
+        assertEquals(3, reparsedPro.stageOneAutoAdvanceSeconds)
+        assertEquals("LIMIT REACHED", reparsedPro.stageOneBadgeLabel)
+        assertEquals("Continue to Pro", reparsedPro.stageOneButtonLabel)
+        assertEquals("Pay Instantly", reparsedPro.paymentSectionTitle)
+        assertFalse(reparsedPro.dismissOnOutsideTap)
+        assertEquals(
+            "Daily AI Messages Used Up",
+            reparsedPro.resolvedTriggerTitle(ProRestrictionTrigger.AI_DAILY_LIMIT)
+        )
+        assertEquals(
+            "You reached 15/15 prompts today. Pro unlocks unlimited AI.",
+            reparsedPro.resolvedTriggerMessage(ProRestrictionTrigger.AI_DAILY_LIMIT)
+        )
+        assertEquals(
+            ProRestrictionTrigger.CHAT_READ_ONLY.defaultReasonTitle,
+            reparsedPro.resolvedTriggerTitle(ProRestrictionTrigger.CHAT_READ_ONLY)
+        )
+        assertEquals("#3B82F6", reparsedPro.paymentProofAccentHex)
+        assertEquals("Chat Admin", reparsedPro.paymentProofSecondaryLabel)
+        assertEquals("Skip", reparsedPro.paymentProofDismissLabel)
     }
 }
 

@@ -7,6 +7,13 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -24,10 +32,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Verified
@@ -37,6 +47,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -44,9 +55,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -60,6 +76,7 @@ import com.example.features.profile.buildWhatsAppUrl
 import com.example.features.profile.copyTextToClipboard
 import com.example.features.profile.openExternalLink
 import com.example.ui.theme.LocalGymSemanticColors
+import kotlinx.coroutines.delay
 
 @Composable
 fun ProUpgradePopupDialog(
@@ -88,9 +105,45 @@ fun ProUpgradePopupDialog(
 
     val perks = remember(proConfig.perks) { proConfig.resolvedPerks() }
     val reasonTitle = request.customReasonTitle?.takeIf { it.isNotBlank() }
-        ?: request.trigger?.defaultReasonTitle
+        ?: request.trigger?.let { proConfig.resolvedTriggerTitle(it) }
+        ?: proConfig.stageOneFallbackTitle.ifBlank { "Pro Access Required" }
     val reasonMessage = request.customReasonMessage?.takeIf { it.isNotBlank() }
-        ?: request.trigger?.defaultReasonMessage
+        ?: request.trigger?.let { proConfig.resolvedTriggerMessage(it) }
+        ?: proConfig.stageOneFallbackMessage.ifBlank {
+            "This feature uses GymChal Pro benefits. Continue to view Pro options."
+        }
+
+    val startInStageOne = proConfig.twoPartModeEnabled
+    val autoAdvanceSeconds = proConfig.stageOneAutoAdvanceSeconds.coerceIn(0, 15)
+
+    var currentStage by remember(request, startInStageOne) {
+        mutableIntStateOf(if (startInStageOne) 1 else 2)
+    }
+    var stageOneSecondsLeft by remember(request, autoAdvanceSeconds, startInStageOne) {
+        mutableIntStateOf(autoAdvanceSeconds)
+    }
+
+    LaunchedEffect(request, currentStage, autoAdvanceSeconds, startInStageOne) {
+        if (currentStage == 1 && autoAdvanceSeconds > 0) {
+            stageOneSecondsLeft = autoAdvanceSeconds
+            while (stageOneSecondsLeft > 0) {
+                delay(1000L)
+                stageOneSecondsLeft -= 1
+            }
+            currentStage = 2
+        }
+    }
+
+    val countdownFraction by animateFloatAsState(
+        targetValue = if (autoAdvanceSeconds <= 0) {
+            1f
+        } else {
+            ((autoAdvanceSeconds - stageOneSecondsLeft).toFloat() / autoAdvanceSeconds.toFloat())
+                .coerceIn(0f, 1f)
+        },
+        animationSpec = tween(durationMillis = 420),
+        label = "pro_stage_one_progress"
+    )
 
     val hasPaymentSlots =
         (proConfig.showJazzCash && remoteConfig.jazzCashNumber.isNotBlank()) ||
@@ -101,7 +154,10 @@ fun ProUpgradePopupDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = proConfig.dismissOnOutsideTap
+        )
     ) {
         Surface(
             modifier = Modifier
@@ -114,288 +170,474 @@ fun ProUpgradePopupDialog(
             border = BorderStroke(1.2.dp, accent.copy(alpha = 0.55f)),
             tonalElevation = 10.dp
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            AnimatedContent(
+                targetState = currentStage,
+                transitionSpec = {
+                    (fadeIn(tween(240)) + scaleIn(initialScale = 0.96f, animationSpec = tween(240)))
+                        .togetherWith(fadeOut(tween(160)))
+                },
+                label = "pro_two_stage_transition"
+            ) { stage ->
+                if (stage == 1) {
+                    // PART 1: Cause / Limit Notice + Tap or Auto-Open after >3s
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp)
+                            .testTag("pro_upgrade_stage_one"),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = accent.copy(alpha = 0.16f),
-                            modifier = Modifier.size(44.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WorkspacePremium,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = accent.copy(alpha = 0.16f)
+                                    color = accent.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(44.dp)
                                 ) {
-                                    Text(
-                                        text = proConfig.badgeLabel.ifBlank { "GYMCHAL PRO" },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = accent,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                                if (proConfig.priceTag.isNotBlank()) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = semantic.activeGreenContainer
-                                    ) {
-                                        Text(
-                                            text = proConfig.priceTag,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = semantic.activeGreen,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LockClock,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
                                 }
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = accent.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = proConfig.stageOneBadgeLabel.ifBlank { "LIMIT NOTICE" },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = accent,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = reasonTitle,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
-                            Text(
-                                text = proConfig.title.ifBlank { "Upgrade to Pro" },
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
 
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("pro_upgrade_close_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close Pro upgrade dialog"
-                        )
-                    }
-                }
-
-                if (!reasonTitle.isNullOrBlank() || !reasonMessage.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = accent.copy(alpha = 0.10f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pro_upgrade_reason_card")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            if (!reasonTitle.isNullOrBlank()) {
-                                Text(
-                                    text = reasonTitle,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = accent
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pro_upgrade_close_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close Pro limit notice"
                                 )
                             }
-                            if (!reasonMessage.isNullOrBlank()) {
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = accent.copy(alpha = 0.09f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pro_upgrade_reason_card")
+                        ) {
+                            Text(
+                                text = reasonMessage,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+
+                        if (autoAdvanceSeconds > 0) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("pro_upgrade_stage_one_countdown")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Opening Pro options automatically...",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = accent.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "${stageOneSecondsLeft.coerceAtLeast(1)}s",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = accent,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                LinearProgressIndicator(
+                                    progress = { countdownFraction },
+                                    color = accent,
+                                    trackColor = accent.copy(alpha = 0.18f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentStage = 2
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("pro_upgrade_stage_one_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Text(
+                                text = proConfig.stageOneButtonLabel.ifBlank { "Unlock Pro Plans" },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        if (proConfig.stageOneDismissLabel.isNotBlank() || request.isPreviewFromStudio) {
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("pro_upgrade_stage_one_dismiss")
+                            ) {
                                 Text(
-                                    text = reasonMessage,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = if (request.isPreviewFromStudio) {
+                                        "Close Preview"
+                                    } else {
+                                        proConfig.stageOneDismissLabel
+                                    },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
-                }
-
-                if (proConfig.subtitle.isNotBlank()) {
-                    Text(
-                        text = proConfig.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                if (perks.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                } else {
+                    // PART 2: Full Pro Plans, Perks, Payment & Upgrade CTA
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pro_upgrade_perks_card")
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp)
+                            .testTag("pro_upgrade_stage_two"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Verified,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = proConfig.perksHeader.ifBlank { "What's Included in Pro" },
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
-                            perks.forEachIndexed { idx, perk ->
-                                Row(
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("pro_perk_item_$idx")
+                                Surface(
+                                    shape = CircleShape,
+                                    color = accent.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(44.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = semantic.activeGreen,
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .size(16.dp)
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WorkspacePremium,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                    }
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = accent.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = proConfig.badgeLabel.ifBlank { "GYMCHAL PRO" },
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = accent,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        if (proConfig.priceTag.isNotBlank()) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = semantic.activeGreenContainer
+                                            ) {
+                                                Text(
+                                                    text = proConfig.priceTag,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = semantic.activeGreen,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        text = perk,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
+                                        text = proConfig.title.ifBlank { "Upgrade to Pro" },
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
+
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pro_upgrade_close_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close Pro upgrade dialog"
+                                )
+                            }
+                        }
+
+                        if (reasonTitle.isNotBlank() && (!startInStageOne || request.trigger != null)) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = accent.copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("pro_upgrade_reason_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = reasonTitle,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = accent
+                                    )
+                                    if (!startInStageOne && reasonMessage.isNotBlank()) {
+                                        Text(
+                                            text = reasonMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (proConfig.subtitle.isNotBlank()) {
+                            Text(
+                                text = proConfig.subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (perks.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("pro_upgrade_perks_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Verified,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = proConfig.perksHeader.ifBlank { "What's Included in Pro" },
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+
+                                    perks.forEachIndexed { idx, perk ->
+                                        Row(
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("pro_perk_item_$idx")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = semantic.activeGreen,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(16.dp)
+                                            )
+                                            Text(
+                                                text = perk,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (hasPaymentSlots) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            if (proConfig.paymentSectionTitle.isNotBlank()) {
+                                Text(
+                                    text = proConfig.paymentSectionTitle,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            PaymentMethodsList(
+                                remoteConfig = remoteConfig,
+                                onCopyValue = { label, value ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    recordProIntent()
+                                    DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                        context = context,
+                                        event = PopupTelemetryEvent.DONATE_CTA_TAP,
+                                        detailLabel = "Pro Payment Copied: $label"
+                                    )
+                                    copyTextToClipboard(context, label, value)
+                                },
+                                onOpenUrl = { url ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    recordProIntent()
+                                    DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                        context = context,
+                                        event = if (url.contains("wa.me", true)) {
+                                            PopupTelemetryEvent.WHATSAPP_CTA_TAP
+                                        } else {
+                                            PopupTelemetryEvent.SUPPORT_LINK_TAP
+                                        },
+                                        detailLabel = "Pro Upgrade Link"
+                                    )
+                                    openExternalLink(context, url)
+                                },
+                                showJazzCash = proConfig.showJazzCash,
+                                showEasyPaisa = proConfig.showEasyPaisa,
+                                showUpi = proConfig.showUpi,
+                                showWhatsApp = proConfig.showWhatsApp,
+                                showSupportLink = proConfig.showSupportLink
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                recordProIntent()
+                                val targetUrl = when {
+                                    remoteConfig.whatsAppNumber.isNotBlank() ->
+                                        buildWhatsAppUrlWithPrefill(
+                                            remoteConfig.whatsAppNumber,
+                                            proConfig.whatsAppPrefillMessage
+                                        )
+                                    remoteConfig.supportLink.isNotBlank() -> remoteConfig.supportLink
+                                    else -> ""
+                                }
+                                if (targetUrl.isNotBlank()) {
+                                    DeveloperAnalyticsRepository.recordPopupEventAsync(
+                                        context = context,
+                                        event = PopupTelemetryEvent.WHATSAPP_CTA_TAP,
+                                        detailLabel = "Tapped ${proConfig.ctaLabel.ifBlank { "Upgrade to Pro" }}"
+                                    )
+                                    openExternalLink(context, targetUrl)
+                                    onDismiss()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "Send payment via the details above and message your club admin to activate Pro.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("pro_upgrade_cta_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = proConfig.ctaLabel.ifBlank { "Upgrade to Pro" },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("pro_upgrade_later_button")
+                        ) {
+                            Text(
+                                text = if (request.isPreviewFromStudio) {
+                                    "Close Preview"
+                                } else {
+                                    proConfig.maybeLaterLabel.ifBlank { "Maybe Later" }
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-                }
-
-                if (hasPaymentSlots) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(
-                        text = "Payment & Direct Support",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    PaymentMethodsList(
-                        remoteConfig = remoteConfig,
-                        onCopyValue = { label, value ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            recordProIntent()
-                            DeveloperAnalyticsRepository.recordPopupEventAsync(
-                                context = context,
-                                event = PopupTelemetryEvent.DONATE_CTA_TAP,
-                                detailLabel = "Pro Payment Copied: $label"
-                            )
-                            copyTextToClipboard(context, label, value)
-                        },
-                        onOpenUrl = { url ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            recordProIntent()
-                            DeveloperAnalyticsRepository.recordPopupEventAsync(
-                                context = context,
-                                event = if (url.contains("wa.me", true)) {
-                                    PopupTelemetryEvent.WHATSAPP_CTA_TAP
-                                } else {
-                                    PopupTelemetryEvent.SUPPORT_LINK_TAP
-                                },
-                                detailLabel = "Pro Upgrade Link"
-                            )
-                            openExternalLink(context, url)
-                        },
-                        showJazzCash = proConfig.showJazzCash,
-                        showEasyPaisa = proConfig.showEasyPaisa,
-                        showUpi = proConfig.showUpi,
-                        showWhatsApp = proConfig.showWhatsApp,
-                        showSupportLink = proConfig.showSupportLink
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        recordProIntent()
-                        val targetUrl = when {
-                            remoteConfig.whatsAppNumber.isNotBlank() ->
-                                buildWhatsAppUrlWithPrefill(
-                                    remoteConfig.whatsAppNumber,
-                                    proConfig.whatsAppPrefillMessage
-                                )
-                            remoteConfig.supportLink.isNotBlank() -> remoteConfig.supportLink
-                            else -> ""
-                        }
-                        if (targetUrl.isNotBlank()) {
-                            DeveloperAnalyticsRepository.recordPopupEventAsync(
-                                context = context,
-                                event = PopupTelemetryEvent.WHATSAPP_CTA_TAP,
-                                detailLabel = "Tapped ${proConfig.ctaLabel.ifBlank { "Upgrade to Pro" }}"
-                            )
-                            openExternalLink(context, targetUrl)
-                            onDismiss()
-                        } else {
-                            Toast.makeText(
-                                context,
-                                "Send payment via the details above and message your club admin to activate Pro.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("pro_upgrade_cta_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = proConfig.ctaLabel.ifBlank { "Upgrade to Pro" },
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("pro_upgrade_later_button")
-                ) {
-                    Text(
-                        text = if (request.isPreviewFromStudio) "Close Preview" else "Maybe Later",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
@@ -406,17 +648,25 @@ fun ProUpgradePopupDialog(
 fun PaymentProofFollowUpDialog(
     source: PaymentFollowUpSource,
     remoteConfig: RemoteControlConfig,
+    isPreviewFromStudio: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val semantic = LocalGymSemanticColors.current
     val proConfig = remoteConfig.proConfig
+    val accent = remember(proConfig.paymentProofAccentHex) {
+        parseHexColorOrNull(proConfig.paymentProofAccentHex)
+    } ?: semantic.activeGreen
     val sourceLabel = if (source == PaymentFollowUpSource.PRO) "Pro Upgrade" else "Creator Donate"
     val prefillText = if (source == PaymentFollowUpSource.PRO) {
-        "Assalam-o-Alaikum! Here is my GymChal Pro payment screenshot."
+        proConfig.paymentProofProPrefill.ifBlank {
+            "Assalam-o-Alaikum! Here is my GymChal Pro payment screenshot."
+        }
     } else {
-        "Assalam-o-Alaikum! Here is my GymChal Donate payment screenshot."
+        proConfig.paymentProofDonatePrefill.ifBlank {
+            "Assalam-o-Alaikum! Here is my GymChal Donate payment screenshot."
+        }
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -443,7 +693,7 @@ fun PaymentProofFollowUpDialog(
                 .testTag("payment_proof_followup_dialog"),
             shape = RoundedCornerShape(24.dp),
             color = semantic.modalSurface,
-            border = BorderStroke(1.2.dp, semantic.activeGreen.copy(alpha = 0.45f)),
+            border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f)),
             tonalElevation = 10.dp
         ) {
             Column(
@@ -462,14 +712,14 @@ fun PaymentProofFollowUpDialog(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = semantic.activeGreenContainer,
+                            color = accent.copy(alpha = 0.16f),
                             modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.ReceiptLong,
                                     contentDescription = null,
-                                    tint = semantic.activeGreen,
+                                    tint = accent,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
@@ -478,7 +728,7 @@ fun PaymentProofFollowUpDialog(
                             Text(
                                 text = sourceLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = semantic.activeGreen
+                                color = accent
                             )
                             Text(
                                 text = proConfig.paymentProofPromptTitle.ifBlank { "Have you paid?" },
@@ -522,7 +772,7 @@ fun PaymentProofFollowUpDialog(
                         .testTag("payment_proof_send_picture_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = semantic.activeGreen,
+                        containerColor = accent,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
@@ -538,7 +788,7 @@ fun PaymentProofFollowUpDialog(
                     )
                 }
 
-                if (remoteConfig.whatsAppNumber.isNotBlank()) {
+                if (remoteConfig.whatsAppNumber.isNotBlank() && proConfig.paymentProofSecondaryLabel.isNotBlank()) {
                     OutlinedButton(
                         onClick = {
                             openExternalLink(
@@ -559,7 +809,7 @@ fun PaymentProofFollowUpDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text("Open WhatsApp Chat")
+                        Text(proConfig.paymentProofSecondaryLabel)
                     }
                 }
 
@@ -571,7 +821,11 @@ fun PaymentProofFollowUpDialog(
                         .testTag("payment_proof_dismiss_button")
                 ) {
                     Text(
-                        text = "Not Now",
+                        text = if (isPreviewFromStudio) {
+                            "Close Preview"
+                        } else {
+                            proConfig.paymentProofDismissLabel.ifBlank { "Not Now" }
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

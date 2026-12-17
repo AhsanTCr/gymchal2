@@ -2,6 +2,7 @@ package com.example.features.announcements
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,9 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.MovieCreation
-import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -43,23 +43,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.models.AnnouncementCategory
 import com.example.models.GymAnnouncement
 import com.example.ui.components.ApexSubScreenTopBar
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InfoHintButton
 import com.example.ui.theme.LocalGymSemanticColors
-
-enum class RingActivityTab(val label: String) {
-    ANNOUNCEMENTS("Announcements"),
-    STORIES("Missed Stories"),
-    CHATS("Chats"),
-    WHATS_NEW("What's New")
-}
+import com.example.utils.ImageCompressionUtils
 
 @Composable
 fun AnnouncementsScreen(
@@ -69,9 +69,7 @@ fun AnnouncementsScreen(
 ) {
     BackHandler { onNavigateBack() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var selectedTab by remember { mutableStateOf(RingActivityTab.ANNOUNCEMENTS) }
     var selectedAnnouncement by remember { mutableStateOf<GymAnnouncement?>(null) }
-    val semantic = LocalGymSemanticColors.current
 
     Box(
         modifier = modifier
@@ -86,177 +84,72 @@ fun AnnouncementsScreen(
                 .widthIn(max = 680.dp)
         ) {
             ApexSubScreenTopBar(
-                title = "Ring Activity & Updates",
-                subtitle = "Missed stories, chats, announcements & what's new",
+                title = "Announcements",
+                subtitle = null,
                 onBackClick = onNavigateBack,
                 trailingContent = {
                     InfoHintButton(
-                        title = "Ring Activity Feed",
-                        details = "View all recent club announcements, missed stories, active chat threads, and release updates in one place.",
-                        testTag = "ring_activity_info_button"
+                        title = "Club Announcements",
+                        details = "Club competitions, events, and important gym notices appear here.",
+                        testTag = "announcements_info_button"
                     )
                 }
             )
 
-            // Tabs Selector
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                RingActivityTab.entries.forEach { tab ->
+                AnnouncementCategory.entries.forEach { cat ->
                     FilterChip(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        modifier = Modifier.testTag("ring_tab_${tab.name.lowercase()}"),
-                        label = { Text(tab.label) }
+                        selected = state.selectedFilter == cat,
+                        onClick = { viewModel.selectFilter(cat) },
+                        modifier = Modifier.testTag("announcement_filter_${cat.name.lowercase()}"),
+                        label = { Text(cat.label) }
                     )
                 }
             }
 
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                when (selectedTab) {
-                    RingActivityTab.ANNOUNCEMENTS -> {
-                        if (state.isLoading) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 32.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator()
-                                }
-                            }
-                        } else if (state.filteredAnnouncements.isEmpty()) {
-                            item {
-                                EmptyStateView(
-                                    icon = Icons.Rounded.Campaign,
-                                    title = "No Announcements",
-                                    subtitle = "Club events and notices appear here."
-                                )
-                            }
-                        } else {
-                            items(state.filteredAnnouncements, key = { it.id }) { item ->
-                                AnnouncementCard(
-                                    announcement = item,
-                                    onClick = { selectedAnnouncement = item }
-                                )
-                            }
+                if (state.isLoading) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
                         }
                     }
-
-                    RingActivityTab.STORIES -> {
-                        item {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = semantic.infoCyanContainer,
-                                border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MovieCreation,
-                                        contentDescription = null,
-                                        tint = semantic.infoCyan,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "Missed Stories & Highlights",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Check out recent workout reels, transformation updates, and club media stories.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                } else if (!state.errorMessage.isNullOrBlank()) {
+                    item {
+                        EmptyStateView(
+                            icon = Icons.Rounded.Campaign,
+                            title = "Announcements Unavailable",
+                            subtitle = state.errorMessage.orEmpty()
+                        )
                     }
-
-                    RingActivityTab.CHATS -> {
-                        item {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = semantic.activeGreenContainer,
-                                border = BorderStroke(1.dp, semantic.activeGreen.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChatBubbleOutline,
-                                        contentDescription = null,
-                                        tint = semantic.activeGreen,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "Active Club Chats & Direct Messages",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Join conversations in Club Lounge or catch up on direct chats with gym partners.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                } else if (state.filteredAnnouncements.isEmpty()) {
+                    item {
+                        EmptyStateView(
+                            icon = Icons.Rounded.Campaign,
+                            title = "No Announcements",
+                            subtitle = "Club events and notices appear here."
+                        )
                     }
-
-                    RingActivityTab.WHATS_NEW -> {
-                        item {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = semantic.warningAmberContainer,
-                                border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SystemUpdate,
-                                        contentDescription = null,
-                                        tint = semantic.warningAmber,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "What's New in GymChal v1.5",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Multi-provider AI fallback engine, BYOK key support, enhanced offline resilience, and smoother club synchronization.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                } else {
+                    items(state.filteredAnnouncements, key = { it.id }) { item ->
+                        AnnouncementCard(
+                            announcement = item,
+                            onClick = { selectedAnnouncement = item }
+                        )
                     }
                 }
                 item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -265,100 +158,190 @@ fun AnnouncementsScreen(
     }
 
     selectedAnnouncement?.let { item ->
-        AnnouncementDetailDialog(
-            announcement = item,
-            onDismiss = { selectedAnnouncement = null }
+        AlertDialog(
+            onDismissRequest = { selectedAnnouncement = null },
+            title = { Text(item.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AnnouncementBannerImage(
+                        bannerDrawableRes = item.bannerDrawableRes,
+                        bannerImageData = item.bannerImageData,
+                        height = 130.dp,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                    )
+                    Text(
+                        text = "${item.category.label} • ${item.dateLabel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = item.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedAnnouncement = null }) {
+                    Text("Close")
+                }
+            }
         )
     }
 }
 
 @Composable
-fun AnnouncementCard(
+private fun AnnouncementCard(
     announcement: GymAnnouncement,
     onClick: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
-    val accent = when (announcement.category) {
-        AnnouncementCategory.EVENT -> semantic.infoCyan
-        AnnouncementCategory.IMPORTANT -> semantic.warningAmber
-        AnnouncementCategory.COMPETITION -> semantic.activeGreen
-        else -> semantic.infoCyan
-    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("announcement_card_${announcement.id}"),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (announcement.isImportant) 1.5.dp else 1.dp,
+            color = if (announcement.isImportant) semantic.alertCoral.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
         onClick = onClick
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column {
+            AnnouncementBannerImage(
+                bannerDrawableRes = announcement.bannerDrawableRes,
+                bannerImageData = announcement.bannerImageData,
+                height = 156.dp
+            )
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = accent.copy(alpha = 0.15f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (announcement.isImportant) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = semantic.alertCoralContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PriorityHigh,
+                                        contentDescription = "Important",
+                                        tint = semantic.alertCoral,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "IMPORTANT",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = semantic.alertCoral
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (announcement.category == AnnouncementCategory.COMPETITION) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.EmojiEvents,
+                                        contentDescription = null,
+                                        tint = semantic.warningAmber,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                                Text(
+                                    text = announcement.category.label.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
                     Text(
-                        text = announcement.category.label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = accent,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        text = announcement.dateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
                 Text(
-                    text = announcement.dateLabel,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = announcement.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Text(
+                    text = announcement.description,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                if (!announcement.ctaLabel.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = announcement.ctaLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
             }
-            Text(
-                text = announcement.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = announcement.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3
-            )
         }
     }
 }
 
 @Composable
-fun AnnouncementDetailDialog(
-    announcement: GymAnnouncement,
-    onDismiss: () -> Unit
+private fun AnnouncementBannerImage(
+    bannerDrawableRes: Int?,
+    bannerImageData: String?,
+    height: Dp,
+    modifier: Modifier = Modifier
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(announcement.title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = announcement.dateLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = announcement.description,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
+    val decoded = remember(bannerImageData) {
+        bannerImageData?.let { ImageCompressionUtils.decodeBase64DataUri(it)?.asImageBitmap() }
+    }
+    when {
+        decoded != null -> {
+            Image(
+                bitmap = decoded,
+                contentDescription = stringResource(R.string.cd_announcement_image),
+                contentScale = ContentScale.Crop,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .height(height)
+            )
         }
-    )
+        bannerDrawableRes != null -> {
+            Image(
+                painter = painterResource(id = bannerDrawableRes),
+                contentDescription = stringResource(R.string.cd_announcement_image),
+                contentScale = ContentScale.Crop,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .height(height)
+            )
+        }
+    }
 }

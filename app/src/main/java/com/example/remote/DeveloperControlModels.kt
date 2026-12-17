@@ -164,6 +164,12 @@ data class RemoteControlConfig(
     val proConfig: ProUpgradeConfig = ProUpgradeConfig(),
     val proMemberUserIds: List<String> = emptyList(),
 
+    // One-Time Google-style Feature Spotlight / What's New Intro
+    val featureIntro: FeatureIntroConfig = FeatureIntroConfig(),
+
+    // Passwordless Developer Studio access when owner Gmail is verified
+    val developerPasswordlessWhenVerified: Boolean = true,
+
     // Sync metadata
     val updatedByEmail: String = "",
     val updatedAtMs: Long = 0L
@@ -316,6 +322,8 @@ data class RemoteControlConfig(
         put("broadcastSoundEnabled", broadcastSoundEnabled)
         put("proConfig", proConfig.toMap())
         put("proMemberUserIds", proMemberUserIds.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(500))
+        put("featureIntro", featureIntro.toMap())
+        put("developerPasswordlessWhenVerified", developerPasswordlessWhenVerified)
         put("updatedByEmail", publisherEmail)
         put("updatedAtMs", System.currentTimeMillis())
         put("updatedAt", FieldValue.serverTimestamp())
@@ -338,7 +346,8 @@ data class RemoteControlConfig(
                     enabledTriggerKeys = emptyList(),
                     paymentProofFollowUpEnabled = false
                 ),
-                proMemberUserIds = emptyList()
+                proMemberUserIds = emptyList(),
+                featureIntro = FeatureIntroConfig(enabled = false)
             )
         }
 
@@ -579,6 +588,9 @@ data class RemoteControlConfig(
                 broadcastSoundEnabled = (map["broadcastSoundEnabled"] as? Boolean) ?: defaults.broadcastSoundEnabled,
                 proConfig = ProUpgradeConfig.fromMap(map["proConfig"] as? Map<String, Any?>),
                 proMemberUserIds = parsedProMemberIds,
+                featureIntro = FeatureIntroConfig.fromMap(map["featureIntro"] as? Map<String, Any?>),
+                developerPasswordlessWhenVerified = (map["developerPasswordlessWhenVerified"] as? Boolean)
+                    ?: defaults.developerPasswordlessWhenVerified,
                 updatedByEmail = (map["updatedByEmail"] as? String).orEmpty(),
                 updatedAtMs = updatedAtMs
             )
@@ -595,8 +607,11 @@ data class DeveloperStudioState(
     val publishFeedback: String? = null,
     val isPinUnlockedSession: Boolean = false,
     val activeTimedPopupId: String? = null,
+    val isTimedPopupPreviewFromStudio: Boolean = false,
     val popupShownThisSession: Boolean = false,
-    val activeProUpgradeRequest: ProUpgradeRequest? = null
+    val activeProUpgradeRequest: ProUpgradeRequest? = null,
+    val isFeatureIntroPreviewActive: Boolean = false,
+    val isPaymentProofPreviewActive: Boolean = false
 ) {
     val effectiveConfig: RemoteControlConfig
         get() = localPreviewConfig ?: liveConfig

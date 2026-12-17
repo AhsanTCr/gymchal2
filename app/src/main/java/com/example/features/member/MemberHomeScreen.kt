@@ -376,7 +376,17 @@ fun MemberHomeScreen(
                     )
                 }
 
-
+                // 2. 7-Day Rhythm Strip with Tap-to-Check-In & Inline History Inspection
+                if (!remoteConfig.homeHideWeeklyRhythm && state.weeklyRhythmDays.isNotEmpty()) {
+                    item {
+                        WeeklyRhythmStripCard(
+                            days = state.weeklyRhythmDays,
+                            completedCount = state.weeklyCompletedCount,
+                            targetCount = state.weeklyTargetCount,
+                            onCheckInClick = onNavigateToQrAttendance
+                        )
+                    }
+                }
 
                 // 2b. Active Weekly Challenge Card
                 state.weeklyChallenge?.let { challenge ->
@@ -404,7 +414,16 @@ fun MemberHomeScreen(
                     )
                 }
 
-
+                // 4. Club Pulse Spotlight
+                if (!remoteConfig.homeHideClubSpotlight) {
+                    item {
+                        ClubPulseSpotlightCard(
+                            announcement = state.latestAnnouncement,
+                            activeOffer = state.activeOffer,
+                            onOpenAnnouncements = onNavigateToAnnouncements
+                        )
+                    }
+                }
             }
         }
         }

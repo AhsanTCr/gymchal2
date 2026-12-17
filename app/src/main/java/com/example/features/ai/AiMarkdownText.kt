@@ -255,20 +255,29 @@ fun AiRichMarkdownText(
 ) {
     val context = LocalContext.current
     val primaryColor = MaterialTheme.colorScheme.primary
-    val codeBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    val codeBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
     val blocks = remember(markdown) { AiMarkdownParser.parseBlocks(markdown) }
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         blocks.forEach { block ->
             when (block) {
                 is MarkdownBlock.Heading -> {
                     val textStyle = when (block.level) {
-                        1 -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
-                        2 -> MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                        else -> MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        1 -> MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 23.sp
+                        )
+                        2 -> MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 21.sp
+                        )
+                        else -> MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 19.sp
+                        )
                     }
                     val formatted = remember(block.text, primaryColor) {
                         AiMarkdownParser.formatInlineAnnotated(block.text, primaryColor, codeBg)
@@ -277,7 +286,7 @@ fun AiRichMarkdownText(
                         text = formatted,
                         style = textStyle,
                         color = if (block.level <= 2) MaterialTheme.colorScheme.onSurface else primaryColor,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = 4.dp)
                     )
                 }
 
@@ -288,15 +297,15 @@ fun AiRichMarkdownText(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                             modifier = Modifier
                                 .padding(top = 2.dp)
-                                .size(22.dp)
+                                .size(23.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
@@ -308,7 +317,10 @@ fun AiRichMarkdownText(
                         }
                         Text(
                             text = formatted,
-                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 14.5.sp,
+                                lineHeight = 22.sp
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
@@ -322,20 +334,23 @@ fun AiRichMarkdownText(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 4.dp),
+                            .padding(start = 6.dp),
                         verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .padding(top = 8.dp)
+                                .padding(top = 9.dp)
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
                         )
                         Text(
                             text = formatted,
-                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 14.5.sp,
+                                lineHeight = 22.sp
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
@@ -347,18 +362,19 @@ fun AiRichMarkdownText(
                         AiMarkdownParser.formatInlineAnnotated(block.text, primaryColor, codeBg)
                     }
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
                                     .width(3.dp)
-                                    .size(width = 3.dp, height = 20.dp)
+                                    .size(width = 3.dp, height = 22.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary)
                             )
@@ -367,6 +383,7 @@ fun AiRichMarkdownText(
                                 text = formatted,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontStyle = FontStyle.Italic,
+                                    fontSize = 14.sp,
                                     lineHeight = 21.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -378,17 +395,17 @@ fun AiRichMarkdownText(
 
                 is MarkdownBlock.CodeBlock -> {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -404,7 +421,7 @@ fun AiRichMarkdownText(
                                         imageVector = Icons.Rounded.ContentCopy,
                                         contentDescription = "Copy block",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -412,13 +429,13 @@ fun AiRichMarkdownText(
                                 text = block.code,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    lineHeight = 18.sp
+                                    lineHeight = 19.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState())
-                                    .padding(12.dp)
+                                    .padding(14.dp)
                             )
                         }
                     }
@@ -430,7 +447,10 @@ fun AiRichMarkdownText(
                     }
                     Text(
                         text = formatted,
-                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 14.5.sp,
+                            lineHeight = 22.5.sp
+                        ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }

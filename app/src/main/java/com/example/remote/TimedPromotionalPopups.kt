@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +78,7 @@ import kotlinx.coroutines.delay
 fun TimedPromotionalPopupDialog(
     popup: SinglePopupConfig,
     remoteConfig: RemoteControlConfig,
+    isPreviewFromStudio: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -84,7 +86,7 @@ fun TimedPromotionalPopupDialog(
     val isDonate = popup.id == "donate"
     val currentUid = remember(context) { safeFirebaseAuth(context)?.currentUser?.uid.orEmpty() }
     val recordDonateIntentIfNeeded: () -> Unit = {
-        if (isDonate && currentUid.isNotBlank()) {
+        if (isDonate && !isPreviewFromStudio && currentUid.isNotBlank()) {
             PaymentProofFollowUpPrefs.recordPaymentIntent(context, currentUid, PaymentFollowUpSource.DONATE)
         }
     }
@@ -96,19 +98,21 @@ fun TimedPromotionalPopupDialog(
         semantic.infoCyan
     }
 
-    var secondsLeft by remember(popup.id, totalLockSec, popup.campaignVersion) {
+    var secondsLeft by remember(popup.id, totalLockSec, popup.campaignVersion, isPreviewFromStudio) {
         mutableIntStateOf(totalLockSec)
     }
 
-    LaunchedEffect(popup.id, popup.campaignVersion) {
-        DeveloperAnalyticsRepository.recordPopupEventAsync(
-            context = context,
-            event = if (isDonate) PopupTelemetryEvent.DONATE_IMPRESSION else PopupTelemetryEvent.TELL_US_IMPRESSION,
-            detailLabel = "Viewed Popup: ${popup.title.ifBlank { popup.id }}"
-        )
+    LaunchedEffect(popup.id, popup.campaignVersion, isPreviewFromStudio) {
+        if (!isPreviewFromStudio) {
+            DeveloperAnalyticsRepository.recordPopupEventAsync(
+                context = context,
+                event = if (isDonate) PopupTelemetryEvent.DONATE_IMPRESSION else PopupTelemetryEvent.TELL_US_IMPRESSION,
+                detailLabel = "Viewed Popup: ${popup.title.ifBlank { popup.id }}"
+            )
+        }
     }
 
-    LaunchedEffect(popup.id, totalLockSec, popup.campaignVersion) {
+    LaunchedEffect(popup.id, totalLockSec, popup.campaignVersion, isPreviewFromStudio) {
         secondsLeft = totalLockSec
         while (secondsLeft > 0) {
             delay(1000L)
@@ -124,22 +128,29 @@ fun TimedPromotionalPopupDialog(
     )
 
     val handleDismissWithTelemetry: () -> Unit = {
-        DeveloperAnalyticsRepository.recordPopupEventAsync(
-            context = context,
-            event = PopupTelemetryEvent.POPUP_DISMISS,
-            detailLabel = "Closed Popup: ${popup.title.ifBlank { popup.id }}"
-        )
+        if (!isPreviewFromStudio) {
+            DeveloperAnalyticsRepository.recordPopupEventAsync(
+                context = context,
+                event = PopupTelemetryEvent.POPUP_DISMISS,
+                detailLabel = "Closed Popup: ${popup.title.ifBlank { popup.id }}"
+            )
+        }
         onDismiss()
     }
 
     val hasImage = popup.imageUrl.isNotBlank()
     val isImageOnly = hasImage && popup.imageOnlyNoButtons
+    val resolvedEyebrow = when {
+        popup.eyebrowLabel.trim().equals("NONE", ignoreCase = true) -> ""
+        popup.eyebrowLabel.isNotBlank() -> popup.eyebrowLabel.trim()
+        else -> "${remoteConfig.creatorName} • ${remoteConfig.creatorHandle}"
+    }
 
     Dialog(
         onDismissRequest = { if (closeUnlocked) handleDismissWithTelemetry() },
         properties = DialogProperties(
-            dismissOnBackPress = closeUnlocked,
-            dismissOnClickOutside = false
+            dismissOnBackPress = closeUnlocked || isPreviewFromStudio,
+            dismissOnClickOutside = (closeUnlocked && popup.dismissOnOutsideTap)
         )
     ) {
         Surface(
@@ -196,27 +207,31 @@ fun TimedPromotionalPopupDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = resolvedAccent.copy(alpha = 0.16f),
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isDonate) Icons.Rounded.Favorite else Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = resolvedAccent,
-                                        modifier = Modifier.size(21.dp)
-                                    )
+                            if (popup.showHeaderRow) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = resolvedAccent.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(42.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isDonate) Icons.Rounded.Favorite else Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = resolvedAccent,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
                                 }
                             }
 
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "${remoteConfig.creatorName} • ${remoteConfig.creatorHandle}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = resolvedAccent
-                                )
+                                if (popup.showHeaderRow && resolvedEyebrow.isNotBlank()) {
+                                    Text(
+                                        text = resolvedEyebrow,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = resolvedAccent
+                                    )
+                                }
                                 if (popup.title.isNotBlank() && (!hasImage || popup.showTextWithImage)) {
                                     Text(
                                         text = popup.title,
@@ -304,7 +319,12 @@ fun TimedPromotionalPopupDialog(
                     if (popup.primaryButtonLabel.isNotBlank()) {
                         val primaryTarget = popup.primaryButtonUrl.trim().ifBlank {
                             remoteConfig.supportLink.trim().ifBlank {
-                                if (remoteConfig.whatsAppNumber.isNotBlank()) buildWhatsAppUrl(remoteConfig.whatsAppNumber) else ""
+                                if (remoteConfig.whatsAppNumber.isNotBlank()) {
+                                    buildWhatsAppUrlWithPrefill(
+                                        remoteConfig.whatsAppNumber,
+                                        popup.whatsAppPrefillMessage
+                                    )
+                                } else ""
                             }
                         }
                         if (primaryTarget.isNotBlank()) {
@@ -374,7 +394,10 @@ fun TimedPromotionalPopupDialog(
                             enabledExtraLinks.forEach { link ->
                                 val resolvedUrl = link.url.trim().ifBlank {
                                     when (link.type) {
-                                        OverlayLinkType.WHATSAPP -> buildWhatsAppUrl(remoteConfig.whatsAppNumber)
+                                        OverlayLinkType.WHATSAPP -> buildWhatsAppUrlWithPrefill(
+                                            remoteConfig.whatsAppNumber,
+                                            popup.whatsAppPrefillMessage
+                                        )
                                         OverlayLinkType.GITHUB -> remoteConfig.githubUrl
                                         OverlayLinkType.INSTAGRAM -> remoteConfig.instagramUrl
                                         OverlayLinkType.CUSTOM -> ""
@@ -412,6 +435,26 @@ fun TimedPromotionalPopupDialog(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    if (popup.dismissButtonLabel.isNotBlank() || isPreviewFromStudio) {
+                        TextButton(
+                            onClick = { if (closeUnlocked || isPreviewFromStudio) handleDismissWithTelemetry() },
+                            enabled = closeUnlocked || isPreviewFromStudio,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("timed_popup_bottom_dismiss")
+                        ) {
+                            Text(
+                                text = when {
+                                    isPreviewFromStudio && popup.dismissButtonLabel.isBlank() -> "Close Preview"
+                                    closeUnlocked -> popup.dismissButtonLabel.ifBlank { "Close Preview" }
+                                    else -> "${popup.dismissButtonLabel} (${secondsLeft}s)"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
