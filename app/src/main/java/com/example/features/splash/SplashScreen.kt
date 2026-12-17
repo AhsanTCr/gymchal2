@@ -17,7 +17,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +24,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -34,7 +35,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.config.AppConfig
 import com.example.ui.theme.LocalGymSemanticColors
@@ -80,8 +81,9 @@ private data class SplashRipple(
 )
 
 /**
- * Unified launch screen synchronizing orbital entrance animations with concurrent session/profile
- * hydration so the app enters Home/Login seamlessly with zero post-splash loading spinner.
+ * Flagship studio launch screen that hydrates backend dashboard & session state
+ * concurrently while playing a refined entrance animation, so entering Home is immediate
+ * with zero secondary loading spinner.
  */
 @Composable
 fun SplashScreen(
@@ -90,32 +92,33 @@ fun SplashScreen(
     modifier: Modifier = Modifier
 ) {
     var progress by remember { mutableFloatStateOf(0f) }
-    var stageLabel by remember { mutableStateOf("Initializing GymCore") }
+    var stageLabel by remember { mutableStateOf("Preparing your studio") }
     val readyState by rememberUpdatedState(isReadyToAdvance)
 
     LaunchedEffect(Unit) {
-        val minDurationMs = 3300L
-        val maxWaitMs = 7800L
-        val stepDelayMs = 32L
+        val minDurationMs = 1950L
+        val maxWaitMs = 5600L
+        val stepDelayMs = 28L
         val start = System.currentTimeMillis()
         while (true) {
             val elapsed = System.currentTimeMillis() - start
             val baseFraction = (elapsed.toFloat() / minDurationMs.toFloat()).coerceIn(0f, 1f)
             if (elapsed < minDurationMs) {
-                progress = baseFraction * 0.94f
+                progress = (baseFraction * 0.88f).coerceIn(0.06f, 0.88f)
                 stageLabel = when {
-                    baseFraction < 0.34f -> "Initializing GymCore"
-                    baseFraction < 0.72f -> "Syncing Club Telemetry"
-                    else -> "Preparing Workspace"
+                    baseFraction < 0.42f -> "Preparing your studio"
+                    else -> "Syncing club telemetry"
                 }
             } else if (readyState || elapsed >= maxWaitMs) {
                 progress = 1f
-                stageLabel = "Launching Studio"
-                delay(140L)
+                stageLabel = "Welcome back"
+                delay(150L)
                 break
             } else {
-                progress = 0.96f
-                stageLabel = "Syncing Member Session"
+                val extraFraction = ((elapsed - minDurationMs).toFloat() / (maxWaitMs - minDurationMs).toFloat())
+                    .coerceIn(0f, 1f)
+                progress = 0.88f + (extraFraction * 0.09f)
+                stageLabel = "Loading live dashboard"
             }
             delay(stepDelayMs)
         }
@@ -145,27 +148,25 @@ fun ClearLoadingScreen(
     val haptic = LocalHapticFeedback.current
     val primary = if (useStudioDarkBackdrop) Color(0xFF3B82F6) else MaterialTheme.colorScheme.primary
     val cyan = if (useStudioDarkBackdrop) Color(0xFF38BDF8) else semantic.infoCyan
-    val bgTop = if (useStudioDarkBackdrop) Color(0xFF070C18) else MaterialTheme.colorScheme.background
-    val bgMid = if (useStudioDarkBackdrop) Color(0xFF0D1730) else MaterialTheme.colorScheme.surface
-    val bgBottom = if (useStudioDarkBackdrop) Color(0xFF060A14) else MaterialTheme.colorScheme.background
-    val textColor = if (useStudioDarkBackdrop) Color(0xFFF1F5F9) else MaterialTheme.colorScheme.onBackground
+    val bgTop = if (useStudioDarkBackdrop) Color(0xFF040814) else MaterialTheme.colorScheme.background
+    val bgMid = if (useStudioDarkBackdrop) Color(0xFF0B1429) else MaterialTheme.colorScheme.surface
+    val bgBottom = if (useStudioDarkBackdrop) Color(0xFF050812) else MaterialTheme.colorScheme.background
+    val textColor = if (useStudioDarkBackdrop) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onBackground
+    val mutedInk = if (useStudioDarkBackdrop) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurfaceVariant
 
     var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        visible = true
-    }
+    LaunchedEffect(Unit) { visible = true }
 
     val ripples = remember { mutableStateListOf<SplashRipple>() }
     var rippleFrameTimeMs by remember { mutableLongStateOf(0L) }
     var emblemTapBoost by remember { mutableStateOf(false) }
-    var lastDragEmitMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(interactiveSplashMode, ripples.size) {
         if (!interactiveSplashMode || ripples.isEmpty()) return@LaunchedEffect
         while (ripples.isNotEmpty()) {
             withFrameMillis { frameMs ->
                 rippleFrameTimeMs = frameMs
-                ripples.removeAll { frameMs - it.startTimeMs > 880L }
+                ripples.removeAll { frameMs - it.startTimeMs > 820L }
             }
         }
     }
@@ -179,16 +180,16 @@ fun ClearLoadingScreen(
 
     val entryScale by animateFloatAsState(
         targetValue = when {
-            !visible -> 0.78f
-            emblemTapBoost -> 1.07f
+            !visible -> 0.88f
+            emblemTapBoost -> 1.04f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = 320f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 280f),
         label = "clear_loading_scale"
     )
     val entryAlpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "clear_loading_alpha"
     )
 
@@ -197,62 +198,32 @@ fun ClearLoadingScreen(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "outer_orbit_angle"
     )
-    val innerOrbitAngle by infiniteTransition.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "inner_orbit_angle"
-    )
     val haloBreath by infiniteTransition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.12f,
+        initialValue = 0.92f,
+        targetValue = 1.08f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "halo_breath"
     )
-    val dotPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "dot_phase"
-    )
 
     val interactivePointerModifier = if (interactiveSplashMode) {
-        Modifier
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val now = android.os.SystemClock.uptimeMillis()
-                    rippleFrameTimeMs = now
-                    ripples.add(SplashRipple(center = offset, startTimeMs = now))
-                    if (ripples.size > 12) ripples.removeAt(0)
-                    emblemTapBoost = true
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
+        Modifier.pointerInput(Unit) {
+            detectTapGestures { offset ->
+                val now = android.os.SystemClock.uptimeMillis()
+                rippleFrameTimeMs = now
+                ripples.add(SplashRipple(center = offset, startTimeMs = now))
+                if (ripples.size > 10) ripples.removeAt(0)
+                emblemTapBoost = true
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
-            .pointerInput(Unit) {
-                detectDragGestures { change, _ ->
-                    val now = android.os.SystemClock.uptimeMillis()
-                    if (now - lastDragEmitMs >= 90L) {
-                        lastDragEmitMs = now
-                        rippleFrameTimeMs = now
-                        ripples.add(SplashRipple(center = change.position, startTimeMs = now))
-                        if (ripples.size > 14) ripples.removeAt(0)
-                    }
-                }
-            }
+        }
     } else {
         Modifier
     }
@@ -260,47 +231,56 @@ fun ClearLoadingScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(colors = listOf(bgTop, bgMid, bgBottom))
-            )
+            .background(Brush.verticalGradient(colors = listOf(bgTop, bgMid, bgBottom)))
             .then(interactivePointerModifier)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
+        // Architectural ambient radial aura + crisp geometric rings
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val splashRadius = (size.minDimension * 0.46f * haloBreath).coerceAtLeast(1f)
+            val center = Offset(size.width * 0.5f, size.height * 0.47f)
+            val glowRadius = (size.minDimension * 0.48f * haloBreath).coerceAtLeast(1f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primary.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.24f else 0.14f),
-                        cyan.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.11f else 0.05f),
+                        primary.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.22f else 0.12f),
+                        cyan.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.08f else 0.04f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.5f, size.height * 0.5f),
-                    radius = splashRadius
+                    center = center,
+                    radius = glowRadius
                 ),
-                center = Offset(size.width * 0.5f, size.height * 0.5f),
-                radius = splashRadius
+                center = center,
+                radius = glowRadius
+            )
+
+            // Fine subtle architectural rings framing the brand lockup
+            val baseRing = size.minDimension * 0.29f
+            drawCircle(
+                color = cyan.copy(alpha = 0.06f),
+                radius = baseRing,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = primary.copy(alpha = 0.05f),
+                radius = baseRing * 1.45f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
             )
 
             if (interactiveSplashMode) {
                 val frameNow = rippleFrameTimeMs
                 ripples.forEach { ripple ->
                     val age = (frameNow - ripple.startTimeMs).coerceAtLeast(0L)
-                    val t = (age / 880f).coerceIn(0f, 1f)
-                    val alpha = (1f - t) * 0.65f
-                    val radius = (18.dp.toPx()) + (t * 140.dp.toPx())
+                    val t = (age / 820f).coerceIn(0f, 1f)
+                    val alpha = (1f - t) * 0.45f
+                    val radius = (16.dp.toPx()) + (t * 116.dp.toPx())
                     drawCircle(
                         color = cyan.copy(alpha = alpha),
                         radius = radius,
                         center = ripple.center,
-                        style = Stroke(width = (3.dp.toPx() * (1f - t * 0.6f)).coerceAtLeast(1.dp.toPx()))
-                    )
-                    drawCircle(
-                        color = primary.copy(alpha = alpha * 0.55f),
-                        radius = radius * 0.62f,
-                        center = ripple.center,
-                        style = Stroke(width = 1.5.dp.toPx())
+                        style = Stroke(width = (2.dp.toPx() * (1f - t * 0.5f)).coerceAtLeast(1.dp.toPx()))
                     )
                 }
             }
@@ -314,57 +294,48 @@ fun ClearLoadingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            // Precision Brand Emblem with Refined Single Luminous Sweep Ring
             Box(
-                modifier = Modifier.size(128.dp),
+                modifier = Modifier.size(120.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawCircle(
-                        color = primary.copy(alpha = 0.16f),
-                        style = Stroke(width = 2.dp.toPx())
+                        color = primary.copy(alpha = 0.14f),
+                        style = Stroke(width = 1.5.dp.toPx())
                     )
                     rotate(degrees = outerOrbitAngle) {
                         drawArc(
                             brush = Brush.sweepGradient(
                                 0.0f to Color.Transparent,
-                                0.55f to primary.copy(alpha = 0.30f),
-                                0.85f to cyan,
-                                1.0f to primary
+                                0.60f to Color.Transparent,
+                                0.86f to primary.copy(alpha = 0.65f),
+                                1.0f to cyan
                             ),
                             startAngle = 0f,
-                            sweepAngle = 215f,
+                            sweepAngle = 360f,
                             useCenter = false,
-                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-                    rotate(degrees = innerOrbitAngle) {
-                        val inset = 9.dp.toPx()
-                        drawArc(
-                            color = cyan.copy(alpha = 0.55f),
-                            startAngle = 30f,
-                            sweepAngle = 110f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = androidx.compose.ui.geometry.Size(
-                                (size.width - inset * 2f).coerceAtLeast(1f),
-                                (size.height - inset * 2f).coerceAtLeast(1f)
-                            ),
-                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
                 }
 
                 Surface(
                     modifier = Modifier
-                        .size(86.dp)
+                        .size(88.dp)
                         .border(
-                            1.5.dp,
-                            cyan.copy(alpha = 0.48f),
-                            RoundedCornerShape(24.dp)
+                            width = 1.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    cyan.copy(alpha = 0.55f),
+                                    primary.copy(alpha = 0.25f)
+                                )
+                            ),
+                            shape = RoundedCornerShape(24.dp)
                         ),
                     shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 10.dp,
-                    color = Color(0xFF0B1222)
+                    shadowElevation = 14.dp,
+                    color = Color(0xFF0B1325)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_app_icon),
@@ -377,91 +348,104 @@ fun ClearLoadingScreen(
                 }
             }
 
-            if (!statusLabel.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(22.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // Bold Luxury Wordmark + Performance Club Kicker
+            Text(
+                text = stringResource(R.string.app_name).uppercase(),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 4.sp
+                ),
+                color = textColor
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.app_tagline),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 2.sp
+                ),
+                color = cyan.copy(alpha = 0.88f)
+            )
+
+            if (splashProgress != null) {
+                Spacer(modifier = Modifier.height(26.dp))
+                val animatedProgress by animateFloatAsState(
+                    targetValue = splashProgress.coerceIn(0f, 1f),
+                    animationSpec = tween(durationMillis = 120, easing = LinearEasing),
+                    label = "splash_progress_fill"
+                )
+                Box(
+                    modifier = Modifier
+                        .width(196.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(primary.copy(alpha = 0.16f))
                 ) {
-                    AnimatedContent(
-                        targetState = statusLabel,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                        label = "splash_stage_label"
-                    ) { label ->
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = textColor.copy(alpha = 0.90f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (idx in 0 until 3) {
-                            val dist = kotlin.math.abs(dotPhase - idx)
-                            val dotAlpha = (1f - dist.coerceAtMost(1f)).coerceIn(0.28f, 1f)
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(cyan.copy(alpha = dotAlpha))
-                            )
-                        }
-                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(animatedProgress)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(primary, cyan)))
+                    )
                 }
             }
 
-            if (splashProgress != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                LinearProgressIndicator(
-                    progress = { splashProgress.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .width(204.dp)
-                        .height(4.dp)
-                        .clip(CircleShape),
-                    color = cyan,
-                    trackColor = primary.copy(alpha = 0.20f)
-                )
-                if (interactiveSplashMode) {
-                    Spacer(modifier = Modifier.height(10.dp))
+            if (!statusLabel.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                AnimatedContent(
+                    targetState = statusLabel,
+                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+                    label = "splash_stage_label"
+                ) { label ->
                     Text(
-                        text = "Tap anywhere to pulse",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cyan.copy(alpha = 0.72f)
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.4.sp
+                        ),
+                        color = mutedInk
                     )
                 }
             }
         }
 
         if (showCreatorBranding) {
-            Surface(
-                shape = CircleShape,
-                color = Color(0xFF0C152B).copy(alpha = 0.78f),
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 22.dp)
+                    .padding(bottom = 24.dp)
                     .alpha(entryAlpha)
-                    .border(
-                        width = 1.dp,
-                        color = cyan.copy(alpha = 0.28f),
-                        shape = CircleShape
-                    )
-                    .testTag("splash_creator_branding")
+                    .testTag("splash_creator_branding"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(cyan.copy(alpha = 0.85f))
+                    )
                     Text(
                         text = "${AppConfig.CREATOR_NAME} • ${AppConfig.CREATOR_HANDLE}",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFE2E8F0)
-                    )
-                    Text(
-                        text = AppConfig.CREATOR_TAGLINE,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cyan.copy(alpha = 0.88f)
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp
+                        ),
+                        color = textColor.copy(alpha = 0.86f)
                     )
                 }
+                Text(
+                    text = AppConfig.CREATOR_TAGLINE,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mutedInk.copy(alpha = 0.78f)
+                )
             }
         }
     }

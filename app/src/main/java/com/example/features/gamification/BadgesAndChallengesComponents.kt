@@ -81,27 +81,32 @@ fun WeeklyChallengeCard(
         label = "weekly_challenge_progress"
     )
     val accent = if (challenge.isCompleted) semantic.activeGreen else semantic.warningAmber
-    val container = if (challenge.isCompleted) {
-        semantic.activeGreenContainer.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
+    val cardGradient = Brush.horizontalGradient(
+        colors = listOf(
+            accent.copy(alpha = if (challenge.isCompleted) 0.18f else 0.12f),
+            MaterialTheme.colorScheme.surface
+        )
+    )
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("weekly_challenge_card"),
         shape = RoundedCornerShape(22.dp),
-        color = container,
-        border = BorderStroke(1.2.dp, accent.copy(alpha = if (challenge.isCompleted) 0.65f else 0.35f)),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.2.dp, accent.copy(alpha = if (challenge.isCompleted) 0.6f else 0.38f)),
+        tonalElevation = 1.dp,
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         }
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(cardGradient)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -109,27 +114,32 @@ fun WeeklyChallengeCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
-                        shape = CircleShape,
-                        color = accent.copy(alpha = 0.16f)
+                        shape = RoundedCornerShape(14.dp),
+                        color = accent.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Icon(
-                            imageVector = if (challenge.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.EmojiEvents,
-                            contentDescription = stringResource(R.string.weekly_challenge_title),
-                            tint = accent,
-                            modifier = Modifier
-                                .padding(6.dp)
-                                .size(18.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (challenge.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.EmojiEvents,
+                                contentDescription = stringResource(R.string.weekly_challenge_title),
+                                tint = accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${stringResource(R.string.weekly_challenge_title).uppercase()} • ${challenge.weekLabel.uppercase()}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = accent
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = challenge.title,
@@ -140,16 +150,19 @@ fun WeeklyChallengeCard(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = accent.copy(alpha = 0.14f),
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.16f),
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
                 ) {
                     Text(
                         text = if (challenge.isCompleted) "DONE" else "${challenge.daysRemaining}d left",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = accent,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -168,18 +181,26 @@ fun WeeklyChallengeCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = challenge.rewardBadgeTitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = challenge.rewardBadgeTitle,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "${challenge.currentValue}/${challenge.targetValue}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = accent
                     )
                 }
@@ -207,59 +228,111 @@ fun LeaderboardChallengeHeaderCard(
 ) {
     val semantic = LocalGymSemanticColors.current
     val accent = if (challenge.isCompleted) semantic.activeGreen else semantic.infoCyan
+    val animatedProgress by animateFloatAsState(
+        targetValue = challenge.progressFraction,
+        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        label = "leaderboard_challenge_progress"
+    )
+    val barBrush = Brush.horizontalGradient(
+        colors = listOf(
+            accent.copy(alpha = 0.14f),
+            MaterialTheme.colorScheme.surface,
+            PodiumGold.copy(alpha = 0.10f)
+        )
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("leaderboard_weekly_challenge_summary"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f))
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(barBrush)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = accent.copy(alpha = 0.14f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.MilitaryTech,
-                    contentDescription = stringResource(R.string.weekly_challenge_title),
-                    tint = accent,
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .size(22.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = accent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.MilitaryTech,
+                            contentDescription = stringResource(R.string.weekly_challenge_title),
+                            tint = accent,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "${challenge.weekLabel.uppercase()} • ${challenge.title}",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${challenge.currentValue}/${challenge.targetValue} done • ${challenge.daysRemaining}d remaining",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = PodiumGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, PodiumGold.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = null,
+                            tint = PodiumGold,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "$unlockedCount/$totalBadgesCount",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = PodiumGold
+                        )
+                    }
+                }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "${challenge.weekLabel.uppercase()} • ${challenge.title}",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Progress: ${challenge.currentValue}/${challenge.targetValue} • ${challenge.daysRemaining}d remaining",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = semantic.warningAmberContainer
-            ) {
-                Text(
-                    text = "$unlockedCount/$totalBadgesCount Badges",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = semantic.warningAmber,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                )
-            }
+
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape),
+                color = accent,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                strokeCap = StrokeCap.Round
+            )
         }
     }
 }
@@ -274,6 +347,12 @@ fun ProfileBadgesShowcaseCard(
     val semantic = LocalGymSemanticColors.current
     val haptic = LocalHapticFeedback.current
     val unlockedCount = badges.count { it.isUnlocked }
+    val completionFraction = if (badges.isEmpty()) 0f else unlockedCount.toFloat() / badges.size.toFloat()
+    val animatedCompletion by animateFloatAsState(
+        targetValue = completionFraction,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "badges_completion_bar"
+    )
 
     Surface(
         modifier = modifier
@@ -281,10 +360,20 @@ fun ProfileBadgesShowcaseCard(
             .testTag("profile_badges_card"),
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+        border = BorderStroke(1.dp, PodiumGold.copy(alpha = 0.28f))
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            PodiumGold.copy(alpha = 0.08f),
+                            MaterialTheme.colorScheme.surface
+                        )
+                    )
+                )
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -294,32 +383,68 @@ fun ProfileBadgesShowcaseCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WorkspacePremium,
-                        contentDescription = stringResource(R.string.badges_section_title),
-                        tint = PodiumGold,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.badges_section_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = PodiumGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, PodiumGold.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.WorkspacePremium,
+                                contentDescription = stringResource(R.string.badges_section_title),
+                                tint = PodiumGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = stringResource(R.string.badges_section_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (unlockedCount == badges.size && badges.isNotEmpty()) {
+                                "All club milestones unlocked"
+                            } else {
+                                "Tap any badge to track progress"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = semantic.infoCyanContainer
+                    shape = CircleShape,
+                    color = semantic.infoCyanContainer,
+                    border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f))
                 ) {
                     Text(
-                        text = "$unlockedCount / ${badges.size} Earned",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        text = "$unlockedCount/${badges.size}",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = semantic.infoCyan,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                     )
                 }
             }
+
+            // Sleek overall achievements bar
+            LinearProgressIndicator(
+                progress = { animatedCompletion },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape),
+                color = PodiumGold,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                strokeCap = StrokeCap.Round
+            )
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -329,7 +454,7 @@ fun ProfileBadgesShowcaseCard(
             ) {
                 badges.forEach { badge ->
                     val tierColor = badgeTierColor(badge.definition.tier, semantic.infoCyan)
-                    val activeAlpha = if (badge.isUnlocked) 1f else 0.45f
+                    val activeAlpha = if (badge.isUnlocked) 1f else 0.68f
                     Surface(
                         modifier = Modifier
                             .weight(1f, fill = true)
@@ -340,11 +465,12 @@ fun ProfileBadgesShowcaseCard(
                         color = if (badge.isUnlocked) {
                             tierColor.copy(alpha = 0.14f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            MaterialTheme.colorScheme.surfaceContainerLow
                         },
                         border = BorderStroke(
                             1.dp,
-                            if (badge.isUnlocked) tierColor.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+                            if (badge.isUnlocked) tierColor.copy(alpha = 0.62f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                         ),
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -358,20 +484,20 @@ fun ProfileBadgesShowcaseCard(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (badge.isUnlocked) {
                                             Brush.linearGradient(
                                                 listOf(
-                                                    tierColor.copy(alpha = 0.35f),
-                                                    tierColor.copy(alpha = 0.15f)
+                                                    tierColor.copy(alpha = 0.42f),
+                                                    tierColor.copy(alpha = 0.14f)
                                                 )
                                             )
                                         } else {
                                             Brush.linearGradient(
                                                 listOf(
-                                                    MaterialTheme.colorScheme.surfaceVariant,
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh,
                                                     MaterialTheme.colorScheme.surfaceVariant
                                                 )
                                             )
@@ -394,16 +520,26 @@ fun ProfileBadgesShowcaseCard(
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
                             )
-                            Text(
-                                text = if (badge.isUnlocked) {
-                                    badge.definition.tier.label
+                            Surface(
+                                shape = CircleShape,
+                                color = if (badge.isUnlocked) {
+                                    tierColor.copy(alpha = 0.18f)
                                 } else {
-                                    "${badge.currentProgress}/${badge.definition.targetValue}"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (badge.isUnlocked) tierColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                }
+                            ) {
+                                Text(
+                                    text = if (badge.isUnlocked) {
+                                        badge.definition.tier.label
+                                    } else {
+                                        "${badge.currentProgress}/${badge.definition.targetValue}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (badge.isUnlocked) tierColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                     }
                 }

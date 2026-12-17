@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
@@ -34,8 +35,8 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,6 +61,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.remote.BannerPlacement
@@ -203,12 +205,12 @@ fun ChatsHubScreen(
                 }
             }
 
-            // Four Cleanly Placed Pillars: Stories -> Club Lounge -> Ask AI -> Direct Messages
+            // Cleanly Placed Pillars: Stories -> Club Lounge -> Direct Messages (+ Floating AI & + FABs)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 152.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (remoteConfig.chatLoungeOverride.resolvedText().isNotBlank() ||
@@ -230,7 +232,7 @@ fun ChatsHubScreen(
                     }
                 }
 
-                // 1. Stories Bar (no All/Following toggle)
+                // 1. Stories Bar
                 item(key = "pillar_stories_bar") {
                     TopStoriesBarCard(
                         stories = state.rankedStories,
@@ -244,7 +246,7 @@ fun ChatsHubScreen(
                     )
                 }
 
-                // 2. Club Lounge Bar
+                // 2. Club Lounge Featured Bar
                 item(key = "pillar_club_lounge") {
                     ClubLoungeFeaturedBar(
                         onlineCount = state.loungeOnlineCount,
@@ -257,39 +259,67 @@ fun ChatsHubScreen(
                     )
                 }
 
-                // 3. Ask AI Bar
-                if (remoteConfig.aiAssistantEnabled) {
-                    item(key = "pillar_ask_ai") {
-                        AskAiCompanionBar(
-                            defaultProviderKey = remoteConfig.resolvedDefaultAiProvider(),
-                            onClick = onOpenCreatorAi
-                        )
-                    }
-                }
-
-                // 4. Direct Messages Header Bar with clean '+' add button + dynamic thread list below
+                // 3. Direct Messages Section Bar & Thread List
                 item(key = "pillar_dm_header") {
                     DirectMessagesHeaderBar(
-                        threadCount = state.directThreads.size,
-                        onNewChatClick = { showMemberPicker = true }
+                        threadCount = state.directThreads.size
                     )
                 }
 
                 if (state.isLoading && state.directThreads.isEmpty()) {
                     item(key = "pillar_dm_loading") {
-                        Box(
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center
+                                .height(72.dp)
+                        ) {}
+                    }
+                } else if (state.directThreads.isEmpty()) {
+                    item(key = "pillar_dm_empty") {
+                        Surface(
+                            onClick = { showMemberPicker = true },
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Start a Direct Chat",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Tap here or the + button to message a club member.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
-                } else if (state.directThreads.isNotEmpty()) {
+                } else {
                     items(
                         items = state.directThreads,
                         key = { "dm_thread_${it.partnerUid}" }
@@ -300,6 +330,44 @@ fun ChatsHubScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // Stacked Floating Buttons: Compact AI Icon Orb above Floating + Button
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (remoteConfig.aiAssistantEnabled) {
+                FloatingAiOrbButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenCreatorAi()
+                    }
+                )
+            }
+
+            FloatingActionButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    showMemberPicker = true
+                },
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                modifier = Modifier
+                    .size(56.dp)
+                    .testTag("chat_new_dm_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.cd_chat_new_dm),
+                    modifier = Modifier.size(26.dp)
+                )
             }
         }
     }
@@ -825,96 +893,64 @@ private fun ClubLoungeFeaturedBar(
 }
 
 @Composable
-private fun AskAiCompanionBar(
-    defaultProviderKey: String,
+private fun FloatingAiOrbButton(
     onClick: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
-    val engineLabel = if (defaultProviderKey == "GROQ") "GPT 6.3" else "OpenRouter"
-    val accentBrush = Brush.horizontalGradient(
+    val orbBrush = Brush.linearGradient(
         colors = listOf(
-            semantic.infoCyanContainer.copy(alpha = 0.55f),
-            MaterialTheme.colorScheme.surface
+            semantic.infoCyan,
+            MaterialTheme.colorScheme.primary
         )
     )
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .testTag("chat_hub_ask_ai_button"),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.30f))
+    Box(
+        contentAlignment = Alignment.TopEnd
     ) {
-        Row(
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.6.dp, orbBrush),
             modifier = Modifier
-                .fillMaxWidth()
-                .background(accentBrush)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .size(50.dp)
+                .testTag("chat_hub_ask_ai_button")
         ) {
-            Surface(
-                shape = CircleShape,
-                color = semantic.infoCyan.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.35f)),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Ask AI",
-                        tint = semantic.infoCyan,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Text(
-                        text = "Ask AI",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = engineLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = semantic.infoCyan,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            maxLines = 1,
-                            softWrap = false
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                semantic.infoCyan.copy(alpha = 0.22f),
+                                Color.Transparent
+                            )
                         )
-                    }
-                }
-                Text(
-                    text = "Workouts, nutrition & instant club guidance",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = "Ask AI",
+                    tint = semantic.infoCyan,
+                    modifier = Modifier.size(22.dp)
                 )
             }
-
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "Open AI chat",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
+        }
+        Surface(
+            shape = CircleShape,
+            color = semantic.infoCyan,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.background),
+            modifier = Modifier.offset(x = 2.dp, y = (-2).dp)
+        ) {
+            Text(
+                text = "AI",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
             )
         }
     }
@@ -922,59 +958,50 @@ private fun AskAiCompanionBar(
 
 @Composable
 private fun DirectMessagesHeaderBar(
-    threadCount: Int,
-    onNewChatClick: () -> Unit
+    threadCount: Int
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val semantic = LocalGymSemanticColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = stringResource(R.string.chat_dm_tab),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (threadCount > 0) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Text(
-                        text = "$threadCount",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_dm_tab),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (threadCount > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = semantic.infoCyanContainer
+                    ) {
+                        Text(
+                            text = "$threadCount",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = semantic.infoCyan,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
-        }
-
-        // Clean + button (48dp touch target)
-        Surface(
-            onClick = onNewChatClick,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(40.dp)
-                .testTag("chat_new_dm_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.cd_chat_new_dm),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Text(
+                text = "1-to-1 private",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

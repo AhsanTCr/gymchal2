@@ -212,6 +212,17 @@ fun ApexPulseAppNavHost(
         }
     }.collectAsStateWithLifecycle(initialValue = ProfileGateState.Loading)
 
+    // Pre-warm HomeDashboardViewModel concurrently while SplashScreen animates so Home enters populated
+    val prewarmedHomeViewModel: HomeDashboardViewModel? = if (currentUid != null) {
+        viewModel(
+            key = "home_$currentUid",
+            factory = viewModelFactory { initializer { HomeDashboardViewModel(repository, currentUid) } }
+        )
+    } else {
+        null
+    }
+    val prewarmedHomeState = prewarmedHomeViewModel?.uiState?.collectAsStateWithLifecycle()?.value
+
     AnimatedContent(
         targetState = splashFinished,
         transitionSpec = { AppMotionSpecs.rootStageTransform(forward = targetState) },
@@ -222,7 +233,11 @@ fun ApexPulseAppNavHost(
             val readyToAdvance = if (currentUid == null) {
                 silentAuthSettled
             } else {
-                gateState !is ProfileGateState.Loading
+                val gateResolved = gateState !is ProfileGateState.Loading
+                val needsDashboard = (gateState as? ProfileGateState.Resolved)?.profile != null
+                val dashboardWarmed = !needsDashboard ||
+                    (prewarmedHomeState != null && (!prewarmedHomeState.isLoading || prewarmedHomeState.member != null))
+                gateResolved && dashboardWarmed
             }
             SplashScreen(
                 isReadyToAdvance = readyToAdvance,
@@ -368,6 +383,7 @@ fun ApexPulseAppNavHost(
                                     // [ARCHIVED: Admin Portal] isBackendAdminAuthorized = resolvedAdmin
                                     repository = repository,
                                     authViewModel = authViewModel,
+                                    prewarmedHomeViewModel = prewarmedHomeViewModel.takeIf { currentUid == activeUid },
                                     currentThemeMode = currentThemeMode,
                                     onChangeThemeMode = onChangeThemeMode,
                                     pendingChatDeepLink = pendingChatDeepLink,
@@ -390,6 +406,7 @@ private fun AuthenticatedMemberNavShell(
     repository: MemberFirestoreRepository,
     // [ARCHIVED: Admin Portal] adminRepository: AdminFirestoreRepository,
     authViewModel: AuthViewModel,
+    prewarmedHomeViewModel: HomeDashboardViewModel? = null,
     onPreviewSignOut: (() -> Unit)? = null,
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
@@ -480,7 +497,7 @@ private fun AuthenticatedMemberNavShell(
     }
 
     // Authenticated ViewModels strictly scoped to the verified Google user UID
-    val homeViewModel: HomeDashboardViewModel = viewModel(
+    val homeViewModel: HomeDashboardViewModel = prewarmedHomeViewModel ?: viewModel(
         key = "home_$uid",
         factory = viewModelFactory { initializer { HomeDashboardViewModel(repository, uid) } }
     )
@@ -1139,7 +1156,13 @@ private fun AuthenticatedMemberNavShell(
                 )
             }
 
-            composable(route = AppRoutes.ROUTE_ANNOUNCEMENTS) {
+            composable(
+                route = AppRoutes.ROUTE_ANNOUNCEMENTS,
+                enterTransition = { AppMotionSpecs.ringHubEnter() },
+                exitTransition = { AppMotionSpecs.pushExit() },
+                popEnterTransition = { AppMotionSpecs.popEnter() },
+                popExitTransition = { AppMotionSpecs.ringHubExit() }
+            ) {
                 AnnouncementsScreen(
                     viewModel = announcementsViewModel,
                     onNavigateBack = { navController.popBackStack() },
@@ -1175,7 +1198,13 @@ private fun AuthenticatedMemberNavShell(
                 )
             }
 
-            composable(route = AppRoutes.ROUTE_CREATOR_AI) {
+            composable(
+                route = AppRoutes.ROUTE_CREATOR_AI,
+                enterTransition = { AppMotionSpecs.aiOrbEnter() },
+                exitTransition = { AppMotionSpecs.pushExit() },
+                popEnterTransition = { AppMotionSpecs.popEnter() },
+                popExitTransition = { AppMotionSpecs.aiOrbExit() }
+            ) {
                 if (effectiveConfig.aiAssistantEnabled || isProMember) {
                     CreatorAiAssistantScreen(
                         viewModel = creatorAiViewModel,
