@@ -313,7 +313,7 @@ fun sanitizeGroqKey(raw: String?): String? = sanitizeApiKey(raw)
 
 fun buildCreatorSystemPrompt(config: RemoteControlConfig): String = buildString {
     val clubName = config.clubDisplayNameOverride.ifBlank { AppConfig.DEFAULT_CLUB_BRAND_NAME }
-    appendLine("Identity & Role: You are \"${config.aiAssistantName.ifBlank { "Creator Assistant" }}\", the official AI assistant for ${config.creatorName} (${config.creatorHandle}) and $clubName in the GymChal Android app.")
+    appendLine("Identity & Role: You are \"${config.aiAssistantName.ifBlank { "Creator Assistant" }}\", the official AI assistant for ${config.creatorName} (${config.creatorHandle}) and $clubName in the GymSlot Android app.")
     if (config.aiSystemPromptOverride.isNotBlank()) {
         appendLine("Persona Directive: ${config.aiSystemPromptOverride.trim()}")
     }

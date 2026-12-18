@@ -75,7 +75,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import coil.ImageLoader
+import com.example.utils.AppMediaConfig
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 // [ARCHIVED: Admin Portal] Moved to archived/admin_portal/
@@ -322,7 +322,8 @@ fun ApexPulseAppNavHost(
                         when (stage) {
                             "loading" -> {
                                 ClearLoadingScreen(
-                                    statusLabel = "Signing in",
+                                    statusLabel = "Loading account...",
+                                    useStudioDarkBackdrop = true,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -702,7 +703,7 @@ private fun AuthenticatedMemberNavShell(
                 context = appContext,
                 channelId = resolvedChannel,
                 notificationId = bcId.hashCode(),
-                title = title.ifBlank { "GymChal Announcement" },
+                title = title.ifBlank { "GymSlot Announcement" },
                 body = body,
                 priority = if (effectiveConfig.broadcastSoundEnabled) {
                     NotificationCompat.PRIORITY_HIGH
@@ -734,7 +735,7 @@ private fun AuthenticatedMemberNavShell(
             async(Dispatchers.IO) {
                 withTimeoutOrNull(20_000L) {
                     runCatching {
-                        val loader = ImageLoader(appContext)
+                        val loader = AppMediaConfig.getImageLoader(appContext)
                         val request = ImageRequest.Builder(appContext)
                             .data(candidate.imageUrl.trim())
                             .allowHardware(false)
@@ -1120,7 +1121,7 @@ private fun AuthenticatedMemberNavShell(
                     } else {
                         FeaturePausedPlaceholder(
                             title = "QR Check-In Paused",
-                            subtitle = "Front-desk QR check-in is temporarily paused.",
+                            subtitle = "Entrance QR check-in is temporarily paused.",
                             onAction = { navController.popBackStack() }
                         )
                     }

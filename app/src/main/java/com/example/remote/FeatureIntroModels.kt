@@ -27,7 +27,7 @@ data class FeatureIntroConfig(
     val enabled: Boolean = false,
     val campaignId: String = "v1",
     val badgeLabel: String = "NEW",
-    val title: String = "What's New in GymChal",
+    val title: String = "What's New in GymSlot",
     val subtitle: String = "We polished the experience so you can train, chat, and track faster.",
     val highlights: List<String> = listOf(
         "Redesigned Chats with top member Stories & Lounge",

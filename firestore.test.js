@@ -1379,3 +1379,123 @@ test("API Security Alerts: signed-in caller creates validated alert; only Develo
   await assertSucceeds(devOwnerDb.collection("api_security_alerts").doc("alert_1").update({ resolved: true }));
   await assertSucceeds(devOwnerDb.collection("api_security_alerts").doc("alert_1").delete());
 });
+
+test("Developer Studio owner can remove member from ranks and permanently delete member Firestore account", async () => {
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }));
+  const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }));
+  const unverifiedOwnerDb = getDb(
+    testEnv.authenticatedContext("dev_unverified", {
+      email: "ahaan.pc.in@gmail.com",
+      email_verified: false,
+    })
+  );
+  const devOwnerDb = getDb(
+    testEnv.authenticatedContext("dev_owner_1", {
+      email: "ahaan.pc.in@gmail.com",
+      email_verified: true,
+    })
+  );
+
+  // Seed Bob profile, subcollections, leaderboard stats, presence, popup_telemetry, and referral
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      memberCode: "GS-7711",
+      fullName: "Bob Builder",
+      email: "bob@test.com",
+      role: "MEMBER",
+      joinedDate: "Dec 1, 2026",
+      referralCode: "GSBOB1",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("memberships").doc("current").set({
+      userId: BOB_UID,
+      planName: "GymSlot All-Access Pro",
+      monthlyFeeUsd: 49,
+      membershipStartDate: "Dec 1, 2026",
+      cycleStartDate: "Dec 1, 2026",
+      cycleEndDate: "Dec 31, 2026",
+      nextRenewalDate: "Jan 1, 2027",
+      status: "ACTIVE",
+      autoRenewEnabled: true,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("badges").doc("streak_3").set({
+      userId: BOB_UID,
+      badgeKey: "streak_3",
+      tier: "BRONZE",
+      unlockedDateLabel: "Dec 15, 2026",
+      unlockedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("leaderboard_stats").doc(BOB_UID).set({
+      userId: BOB_UID,
+      memberName: "Bob Builder",
+      currentStreakDays: 4,
+      longestStreakDays: 6,
+      monthlyVisits: 8,
+      weeklyTargetMetWeeks: 2,
+      healthyHabitsScore: 78,
+      verifiedReferralsCount: 0,
+      isMonthlyWinner: false,
+      monthKey: "2026-12",
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("presence").doc(BOB_UID).set({
+      userId: BOB_UID,
+      isOnline: true,
+      lastActiveAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("popup_telemetry").doc(BOB_UID).set({
+      userId: BOB_UID,
+      memberName: "Bob Builder",
+      donateImpressions: 1,
+      tellUsImpressions: 0,
+      totalPopupTaps: 1,
+      donateCtaTaps: 0,
+      whatsAppCtaTaps: 0,
+      supportLinkTaps: 0,
+      dismissTaps: 1,
+      lastActionLabel: "Dismiss",
+      lastInteractedAtMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("referrals").doc(`ref_${BOB_UID}`).set({
+      referrerCode: "GSALICE1",
+      referredUserId: BOB_UID,
+      referredName: "Bob Builder",
+      status: "PENDING_VERIFICATION",
+      isVerified: false,
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // Regular member and unverified owner CANNOT remove Bob's rank or delete Bob's account
+  await assertFails(aliceDb.collection("leaderboard_stats").doc(BOB_UID).delete());
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).delete());
+  await assertFails(unverifiedOwnerDb.collection("leaderboard_stats").doc(BOB_UID).delete());
+  await assertFails(unverifiedOwnerDb.collection("users").doc(BOB_UID).delete());
+
+  // Verified Developer Studio owner can remove Bob from ranks and wipe Bob's account + subcollections
+  await assertSucceeds(devOwnerDb.collection("leaderboard_stats").doc(BOB_UID).delete());
+  await assertSucceeds(devOwnerDb.collection("users").doc(BOB_UID).collection("memberships").doc("current").delete());
+  await assertSucceeds(devOwnerDb.collection("users").doc(BOB_UID).collection("badges").doc("streak_3").delete());
+  await assertSucceeds(devOwnerDb.collection("presence").doc(BOB_UID).delete());
+  await assertSucceeds(devOwnerDb.collection("popup_telemetry").doc(BOB_UID).delete());
+  await assertSucceeds(devOwnerDb.collection("referrals").doc(`ref_${BOB_UID}`).delete());
+  await assertSucceeds(devOwnerDb.collection("users").doc(BOB_UID).delete());
+});
+

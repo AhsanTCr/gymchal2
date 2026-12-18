@@ -32,11 +32,8 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,9 +75,6 @@ fun QrAttendanceScreen(
     val semantic = LocalGymSemanticColors.current
     val context = LocalContext.current
 
-    var showManualCodeDialog by remember { mutableStateOf(false) }
-    var manualPayloadInput by remember { mutableStateOf(state.expectedEntranceCode) }
-
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -115,7 +109,7 @@ fun QrAttendanceScreen(
                 trailingContent = {
                     InfoHintButton(
                         title = "Gym Check-In",
-                        details = "Scan the entrance QR code at reception or enter the daily desk code (${state.expectedEntranceCode}) to log your visit.",
+                        details = "Point your camera at the official GymSlot entrance QR code to record your visit.",
                         testTag = "qr_info_button"
                     )
                 }
@@ -215,44 +209,22 @@ fun QrAttendanceScreen(
                 }
             }
 
-            // QR Scanner Viewfinder
+            // Live CameraX ML Kit QR Scanner Viewfinder
             item {
                 QrScannerViewfinder(
                     hasCameraPermission = hasCameraPermission,
                     isConfirmed = state.scanState is QrScanUiState.Confirmed ||
                         state.todayStatus == TodayAttendanceState.CHECKED_IN,
                     isProcessingScan = state.scanState is QrScanUiState.ScanningEntranceQr,
-                    entranceCode = state.expectedEntranceCode,
+                    isPausedForError = state.scanState is QrScanUiState.Error,
+                    isQrEnabled = state.isQrEnabled,
                     onRequestCameraPermission = {
                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     },
-                    onScanLiveEntranceQr = {
-                        viewModel.scanLiveReceptionQr(context)
+                    onQrCodeDetected = { rawPayload ->
+                        viewModel.verifyAndSubmitQr(context, rawPayload)
                     }
                 )
-            }
-
-            // Manual Desk Code Fallback
-            if (state.allowStaticFallback && state.isQrEnabled) {
-                item {
-                    OutlinedButton(
-                        onClick = {
-                            manualPayloadInput = state.expectedEntranceCode
-                            showManualCodeDialog = true
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("qr_manual_code_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.QrCode2,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text("Enter Desk Code")
-                    }
-                }
             }
 
             // Scan Error Card
@@ -290,8 +262,11 @@ fun QrAttendanceScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            TextButton(onClick = { viewModel.resetScanState() }) {
-                                Text("Dismiss")
+                            TextButton(
+                                onClick = { viewModel.resetScanState() },
+                                modifier = Modifier.testTag("qr_retry_scan_button")
+                            ) {
+                                Text("Scan Again")
                             }
                         }
                     }
@@ -359,39 +334,6 @@ fun QrAttendanceScreen(
             }
         }
         }
-    }
-
-    if (showManualCodeDialog) {
-        AlertDialog(
-            onDismissRequest = { showManualCodeDialog = false },
-            title = { Text("Desk Code") },
-            text = {
-                OutlinedTextField(
-                    value = manualPayloadInput,
-                    onValueChange = { manualPayloadInput = it },
-                    singleLine = true,
-                    label = { Text("Entrance Code") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("qr_manual_payload_input")
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.verifyAndSubmitQr(context, manualPayloadInput)
-                        showManualCodeDialog = false
-                    }
-                ) {
-                    Text("Verify")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showManualCodeDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 }
 

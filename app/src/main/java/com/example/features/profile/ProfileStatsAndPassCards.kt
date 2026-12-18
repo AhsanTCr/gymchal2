@@ -141,7 +141,7 @@ fun MembershipPassStripCard(
                     MembershipStatus.EXPIRED -> "Expired Pass"
                     MembershipStatus.PAYMENT_OVERDUE -> "Payment Due"
                 }
-                val shortPlan = membership.planName.removePrefix("GymChal ").ifBlank { membership.planName }
+                val shortPlan = membership.planName.removePrefix("GymSlot ").removePrefix("GymChal ").ifBlank { membership.planName }
 
                 Column(
                     modifier = Modifier.weight(1f),

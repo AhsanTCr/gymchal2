@@ -49,7 +49,7 @@ object GitHubReleaseChecker {
     private val downloadHrefRegex = Regex("""href\s*=\s*["']([^"']*?/releases/download/[^"']+)["']""", RegexOption.IGNORE_CASE)
     private val htmlTagRegex = Regex("""<[^>]+>""")
 
-    private const val WEB_USER_AGENT = "GymChal-Android/1.0"
+    private const val WEB_USER_AGENT = "GymSlot-Android/1.0"
 
     private data class CachedEntry(
         val release: GitHubReleaseResult,
@@ -87,7 +87,7 @@ object GitHubReleaseChecker {
         val apiResp = executeHttpGet(
             endpoint = latestEndpoint,
             accept = "application/vnd.github+json",
-            userAgent = "GymChal-Android-Updater",
+            userAgent = "GymSlot-Android-Updater",
             ifNoneMatch = cached?.etag,
             extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
         )
@@ -106,7 +106,7 @@ object GitHubReleaseChecker {
             val listResp = executeHttpGet(
                 endpoint = listEndpoint,
                 accept = "application/vnd.github+json",
-                userAgent = "GymChal-Android-Updater",
+                userAgent = "GymSlot-Android-Updater",
                 extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
             )
             if (listResp.code in 200..299 && !listResp.body.isNullOrBlank()) {
@@ -598,7 +598,7 @@ object GitHubReleaseChecker {
         val resp = executeHttpGet(
             endpoint = url,
             accept = "text/plain,*/*",
-            userAgent = "GymChal-Android-Updater"
+            userAgent = "GymSlot-Android-Updater"
         )
         val text = resp.body
         if (resp.code !in 200..299 || text.isNullOrBlank()) return null
@@ -686,7 +686,7 @@ object GitHubReleaseChecker {
         return apkAssets.maxByOrNull { asset ->
             val nameLower = asset.name.lowercase()
             var score = 0
-            if (nameLower.contains("gymchal")) score += 100
+            if (nameLower.contains("gymslot") || nameLower.contains("gymchal")) score += 100
             if (nameLower.contains("release")) score += 30
             if (nameLower.contains("signed")) score += 10
             if (nameLower.contains("debug")) score -= 60

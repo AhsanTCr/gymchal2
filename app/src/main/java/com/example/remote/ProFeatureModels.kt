@@ -71,18 +71,18 @@ data class ProUpgradeConfig(
     val stageOneButtonLabel: String = "Unlock Pro Plans",
     val stageOneDismissLabel: String = "Not Now",
     val stageOneFallbackTitle: String = "Pro Access Required",
-    val stageOneFallbackMessage: String = "This action uses GymChal Pro benefits. Continuing to Upgrade options.",
+    val stageOneFallbackMessage: String = "This action uses GymSlot Pro benefits. Continuing to Upgrade options.",
     // Part 2: Main Upgrade Plans View
-    val badgeLabel: String = "GYMCHAL PRO",
+    val badgeLabel: String = "GYMSLOT PRO",
     val title: String = "Upgrade to Pro",
-    val subtitle: String = "Unlock priority AI, unrestricted chat tools, and early access across GymChal.",
+    val subtitle: String = "Unlock priority AI, unrestricted chat tools, and early access across GymSlot.",
     val perksHeader: String = "What's Included in Pro",
     val perks: List<String> = DEFAULT_PERKS,
     val priceTag: String = "",
     val paymentSectionTitle: String = "Payment & Direct Support",
     val ctaLabel: String = "Upgrade to Pro",
     val maybeLaterLabel: String = "Maybe Later",
-    val whatsAppPrefillMessage: String = "Assalam-o-Alaikum! I want to upgrade to GymChal Pro.",
+    val whatsAppPrefillMessage: String = "Assalam-o-Alaikum! I want to upgrade to GymSlot Pro.",
     val accentHex: String = "#F59E0B",
     val dismissOnOutsideTap: Boolean = true,
     val showJazzCash: Boolean = true,
@@ -101,8 +101,8 @@ data class ProUpgradeConfig(
     val paymentProofButtonLabel: String = "Send Picture on WhatsApp",
     val paymentProofSecondaryLabel: String = "Open WhatsApp Chat",
     val paymentProofDismissLabel: String = "Not Now",
-    val paymentProofProPrefill: String = "Assalam-o-Alaikum! Here is my GymChal Pro payment screenshot.",
-    val paymentProofDonatePrefill: String = "Assalam-o-Alaikum! Here is my GymChal Donate payment screenshot."
+    val paymentProofProPrefill: String = "Assalam-o-Alaikum! Here is my GymSlot Pro payment screenshot.",
+    val paymentProofDonatePrefill: String = "Assalam-o-Alaikum! Here is my GymSlot Donate payment screenshot."
 ) {
     fun isTriggerEnabled(trigger: ProRestrictionTrigger): Boolean =
         enabled && enabledTriggerKeys.any { it.equals(trigger.key, ignoreCase = true) }

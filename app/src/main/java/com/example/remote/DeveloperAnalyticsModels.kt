@@ -64,3 +64,16 @@ data class DeveloperStudioAnalytics(
     val memberRows: List<MemberGymAnalyticsRow> = emptyList(),
     val recentPopupActors: List<PopupTelemetryRecord> = emptyList()
 )
+
+data class StudioMemberSummary(
+    val userId: String,
+    val memberName: String,
+    val handle: String = "",
+    val email: String = "",
+    val memberCode: String = "",
+    val isInRanks: Boolean = false,
+    val currentStreakDays: Int = 0,
+    val monthlyVisits: Int = 0,
+    val isOnline: Boolean = false
+)
+

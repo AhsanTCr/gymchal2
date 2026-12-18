@@ -15,6 +15,7 @@ import com.example.database.toFriendlyFirestoreMessage
 import com.example.features.ai.ApiSecurityAlertDoc
 import com.example.updater.AppUpdateManager
 import com.example.utils.NetworkConnectivityHelper
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
@@ -25,10 +26,12 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -386,6 +389,253 @@ object DeveloperControlStore {
                     .sortedBy { it.memberName.lowercase() }
             }
             .catch { emit(emptyList()) }
+    }
+
+    /**
+     * Live member directory merging `users`, `leaderboard_stats`, and `presence`
+     * so members remain visible in Developer Studio even after removal from Ranks.
+     */
+    fun observeAllMembersForStudio(context: Context): Flow<List<StudioMemberSummary>> {
+        val appContext = context.applicationContext
+        val firestore = safeFirebaseFirestore(appContext) ?: return flowOf(emptyList())
+        if (safeFirebaseAuth(appContext)?.currentUser == null) return flowOf(emptyList())
+
+        return callbackFlow {
+            var userDocs = emptyList<DocumentSnapshot>()
+            var leaderboardDocs = emptyList<LeaderboardStatDoc>()
+            var onlineUids = emptySet<String>()
+
+            fun emitMerged() {
+                val usersByUid = userDocs.associateBy { doc ->
+                    doc.getString("userId")?.takeIf { it.isNotBlank() } ?: doc.id
+                }
+                val lbByUid = leaderboardDocs.associateBy { it.userId }
+                val allUids = (usersByUid.keys + lbByUid.keys).distinct()
+                val merged = allUids.map { uid ->
+                    val userDoc = usersByUid[uid]
+                    val lb = lbByUid[uid]
+                    val resolvedName = userDoc?.getString("fullName")?.trim()?.takeIf { it.isNotBlank() }
+                        ?: lb?.memberName?.trim()?.takeIf { it.isNotBlank() }
+                        ?: "Member"
+                    val resolvedHandle = userDoc?.getString("handle")?.trim()?.takeIf { it.isNotBlank() }
+                        ?: lb?.handle?.trim().orEmpty()
+                    StudioMemberSummary(
+                        userId = uid,
+                        memberName = resolvedName,
+                        handle = resolvedHandle,
+                        email = userDoc?.getString("email").orEmpty(),
+                        memberCode = userDoc?.getString("memberCode").orEmpty(),
+                        isInRanks = lb != null,
+                        currentStreakDays = (lb?.currentStreakDays ?: 0L).toInt(),
+                        monthlyVisits = (lb?.monthlyVisits ?: 0L).toInt(),
+                        isOnline = uid in onlineUids
+                    )
+                }.sortedWith(
+                    compareByDescending<StudioMemberSummary> { it.isOnline }
+                        .thenByDescending { it.isInRanks }
+                        .thenBy { it.memberName.lowercase() }
+                )
+                trySend(merged)
+            }
+
+            val regs = mutableListOf<ListenerRegistration>()
+            regs += firestore.collection("users")
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null) {
+                        userDocs = snap.documents
+                        emitMerged()
+                    }
+                }
+            regs += firestore.collection("leaderboard_stats")
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null) {
+                        leaderboardDocs = snap.toObjects(LeaderboardStatDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                        emitMerged()
+                    }
+                }
+            regs += firestore.collection(DatabaseConfig.Collections.PRESENCE)
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null) {
+                        onlineUids = snap.documents.mapNotNull { doc ->
+                            val uid = doc.getString("userId")?.takeIf { it.isNotBlank() } ?: doc.id
+                            if (doc.getBoolean("isOnline") == true) uid else null
+                        }.toSet()
+                        emitMerged()
+                    }
+                }
+
+            awaitClose {
+                regs.forEach { runCatching { it.remove() } }
+            }
+        }
+    }
+
+    fun removeMemberFromRanksAsDeveloper(
+        context: Context,
+        targetUserId: String,
+        targetName: String,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
+            onComplete(false, "Offline — Connect to the internet to remove a member from ranks.")
+            return
+        }
+        if (!canPublishToGlobalCloud(appContext)) {
+            onComplete(false, "Only ${AppConfig.DEVELOPER_AUTHORIZED_EMAIL} can remove members from ranks.")
+            return
+        }
+        val cleanUid = targetUserId.trim()
+        if (cleanUid.isBlank()) {
+            onComplete(false, "Invalid member ID.")
+            return
+        }
+        val firestore = safeFirebaseFirestore(appContext) ?: run {
+            onComplete(false, "Firestore is not initialized.")
+            return
+        }
+        scope.launch {
+            try {
+                firestore.collection("leaderboard_stats")
+                    .document(cleanUid)
+                    .delete()
+                    .await()
+                val label = targetName.trim().ifBlank { cleanUid.take(10) }
+                onComplete(true, "Removed $label from Ranks & Leaderboard.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onComplete(false, toStudioWriteErrorMessage(appContext, e, "Failed to remove member from ranks."))
+            }
+        }
+    }
+
+    fun deleteMemberAccountAsDeveloper(
+        context: Context,
+        targetUserId: String,
+        targetName: String,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        if (!NetworkConnectivityHelper.isConnectedToInternet(appContext)) {
+            onComplete(false, "Offline — Connect to the internet to delete an account.")
+            return
+        }
+        if (!canPublishToGlobalCloud(appContext)) {
+            onComplete(false, "Only ${AppConfig.DEVELOPER_AUTHORIZED_EMAIL} can delete member accounts.")
+            return
+        }
+        val auth = safeFirebaseAuth(appContext)
+        val cleanUid = targetUserId.trim()
+        if (cleanUid.isBlank()) {
+            onComplete(false, "Invalid member ID.")
+            return
+        }
+        if (auth?.currentUser?.uid == cleanUid) {
+            onComplete(false, "Cannot delete your own active Developer account from here.")
+            return
+        }
+        val firestore = safeFirebaseFirestore(appContext) ?: run {
+            onComplete(false, "Firestore is not initialized.")
+            return
+        }
+        scope.launch {
+            try {
+                val userRef = firestore.collection("users").document(cleanUid)
+                val subcollections = listOf(
+                    "memberships",
+                    "payment_requests",
+                    "payments",
+                    "attendance",
+                    "food_logs",
+                    "settings",
+                    "badges"
+                )
+                for (sub in subcollections) {
+                    val docs = runCatching { userRef.collection(sub).get().await().documents }.getOrDefault(emptyList())
+                    docs.chunked(300).forEach { chunk ->
+                        val batch = firestore.batch()
+                        chunk.forEach { batch.delete(it.reference) }
+                        batch.commit().await()
+                    }
+                }
+
+                // Clean up user's 24h stories and nested chunk/viewer subcollections
+                val stories = runCatching {
+                    firestore.collection(DatabaseConfig.Collections.CLUB_STORIES)
+                        .whereEqualTo("authorUid", cleanUid)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+                for (storyDoc in stories) {
+                    val chunks = runCatching {
+                        storyDoc.reference.collection("chunks").get().await().documents
+                    }.getOrDefault(emptyList())
+                    chunks.chunked(300).forEach { chunkList ->
+                        val batch = firestore.batch()
+                        chunkList.forEach { batch.delete(it.reference) }
+                        batch.commit().await()
+                    }
+                    val viewers = runCatching {
+                        storyDoc.reference.collection("viewers").get().await().documents
+                    }.getOrDefault(emptyList())
+                    viewers.chunked(300).forEach { viewerList ->
+                        val batch = firestore.batch()
+                        viewerList.forEach { batch.delete(it.reference) }
+                        batch.commit().await()
+                    }
+                    runCatching { storyDoc.reference.delete().await() }
+                }
+
+                // Clean up leaderboard rank, live presence, popup telemetry, and referral docs
+                runCatching {
+                    firestore.collection("leaderboard_stats").document(cleanUid).delete().await()
+                }
+                runCatching {
+                    firestore.collection(DatabaseConfig.Collections.PRESENCE).document(cleanUid).delete().await()
+                }
+                runCatching {
+                    firestore.collection("popup_telemetry").document(cleanUid).delete().await()
+                }
+                val referralDocs = runCatching {
+                    firestore.collection("referrals")
+                        .whereEqualTo("referredUserId", cleanUid)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+                referralDocs.forEach { refDoc -> runCatching { refDoc.reference.delete().await() } }
+                runCatching {
+                    firestore.collection("referrals").document("ref_$cleanUid").delete().await()
+                }
+
+                // Finally remove the root user profile document
+                userRef.delete().await()
+
+                // Strip removed userId from remote blocklist / Pro lists if present
+                val currentCfg = _state.value.liveConfig
+                if (cleanUid in currentCfg.blockedChatUserIds || cleanUid in currentCfg.proMemberUserIds) {
+                    val cleanedConfig = currentCfg.copy(
+                        blockedChatUserIds = currentCfg.blockedChatUserIds - cleanUid,
+                        proMemberUserIds = currentCfg.proMemberUserIds - cleanUid
+                    )
+                    val email = auth?.currentUser?.email.orEmpty()
+                    runCatching {
+                        firestore.document(AppConfig.REMOTE_CONTROL_DOC_PATH)
+                            .set(cleanedConfig.toFirestoreMap(email))
+                            .await()
+                    }
+                }
+
+                val label = targetName.trim().ifBlank { cleanUid.take(10) }
+                onComplete(true, "Deleted $label's Firestore account, ranks, attendance, and logs.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onComplete(false, toStudioWriteErrorMessage(appContext, e, "Failed to delete member account."))
+            }
+        }
     }
 
     fun deleteClubMessageAsDeveloper(

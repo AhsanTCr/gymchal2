@@ -90,7 +90,7 @@ data class OverlayLinkButton(
 data class OverlayLayerConfig(
     val enabled: Boolean = false,
     val title: String = "Scheduled Maintenance",
-    val message: String = "We are upgrading GymChal servers right now. Please check back shortly.",
+    val message: String = "We are upgrading GymSlot servers right now. Please check back shortly.",
     val accentHex: String = "#0EA5E9",
     val scheduleStartMs: Long = 0L,
     val scheduleEndMs: Long = 0L,

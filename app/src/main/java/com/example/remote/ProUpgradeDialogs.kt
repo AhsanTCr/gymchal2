@@ -110,7 +110,7 @@ fun ProUpgradePopupDialog(
     val reasonMessage = request.customReasonMessage?.takeIf { it.isNotBlank() }
         ?: request.trigger?.let { proConfig.resolvedTriggerMessage(it) }
         ?: proConfig.stageOneFallbackMessage.ifBlank {
-            "This feature uses GymChal Pro benefits. Continue to view Pro options."
+            "This feature uses GymSlot Pro benefits. Continue to view Pro options."
         }
 
     val startInStageOne = proConfig.twoPartModeEnabled
@@ -391,7 +391,7 @@ fun ProUpgradePopupDialog(
                                             color = accent.copy(alpha = 0.16f)
                                         ) {
                                             Text(
-                                                text = proConfig.badgeLabel.ifBlank { "GYMCHAL PRO" },
+                                                text = proConfig.badgeLabel.ifBlank { "GYMSLOT PRO" },
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                                 color = accent,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -661,11 +661,11 @@ fun PaymentProofFollowUpDialog(
     val sourceLabel = if (source == PaymentFollowUpSource.PRO) "Pro Upgrade" else "Creator Donate"
     val prefillText = if (source == PaymentFollowUpSource.PRO) {
         proConfig.paymentProofProPrefill.ifBlank {
-            "Assalam-o-Alaikum! Here is my GymChal Pro payment screenshot."
+            "Assalam-o-Alaikum! Here is my GymSlot Pro payment screenshot."
         }
     } else {
         proConfig.paymentProofDonatePrefill.ifBlank {
-            "Assalam-o-Alaikum! Here is my GymChal Donate payment screenshot."
+            "Assalam-o-Alaikum! Here is my GymSlot Donate payment screenshot."
         }
     }
 

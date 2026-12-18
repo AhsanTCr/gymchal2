@@ -55,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.config.AppConfig
 import com.example.database.ClubChatMessageDoc
-import com.example.database.LeaderboardStatDoc
 import com.example.ui.theme.LocalGymSemanticColors
 import com.example.updater.AppUpdateManager
 import com.example.updater.AppUpdateManagerState
@@ -315,12 +314,14 @@ private fun ScreenOverrideEditorCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StudioChatModerationPane(
     context: Context,
     draft: RemoteControlConfig,
     clubMessages: List<ClubChatMessageDoc>,
-    clubMembers: List<LeaderboardStatDoc>,
+    studioMembers: List<StudioMemberSummary>,
+    currentOwnerUid: String,
     isCloudPublishAuthorized: Boolean,
     onUpdateDraft: (RemoteControlConfig) -> Unit,
     onPublishImmediate: (RemoteControlConfig) -> Unit,
@@ -330,6 +331,8 @@ internal fun StudioChatModerationPane(
     var memberQuery by remember { mutableStateOf("") }
     var manualBlockUid by remember { mutableStateOf("") }
     var confirmClearAll by remember { mutableStateOf(false) }
+    var memberPendingRankRemoval by remember { mutableStateOf<StudioMemberSummary?>(null) }
+    var memberPendingAccountDelete by remember { mutableStateOf<StudioMemberSummary?>(null) }
 
     StudioSectionCard(
         title = "Club Lounge Moderation",
@@ -490,7 +493,8 @@ internal fun StudioChatModerationPane(
     }
 
     StudioSectionCard(
-        title = "Global Chat Blocklist (${draft.blockedChatUserIds.size} blocked)"
+        title = "Member Directory, Ranks & Accounts (${studioMembers.size})",
+        subtitle = "Block chat, remove a member from leaderboard ranks, or permanently delete a member's cloud data"
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -526,69 +530,153 @@ internal fun StudioChatModerationPane(
         OutlinedTextField(
             value = memberQuery,
             onValueChange = { memberQuery = it },
-            label = { Text("Search Club Members") },
+            label = { Text("Search Members by Name, @handle, Email, or UID") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
 
-        val filteredMembers = remember(clubMembers, memberQuery) {
+        val filteredMembers = remember(studioMembers, memberQuery) {
             val q = memberQuery.trim().lowercase()
-            if (q.isBlank()) clubMembers.take(25)
-            else clubMembers.filter {
+            if (q.isBlank()) studioMembers.take(30)
+            else studioMembers.filter {
                 it.memberName.lowercase().contains(q) ||
-                    it.handle.orEmpty().lowercase().contains(q) ||
+                    it.handle.lowercase().contains(q) ||
+                    it.email.lowercase().contains(q) ||
+                    it.memberCode.lowercase().contains(q) ||
                     it.userId.lowercase().contains(q)
-            }.take(25)
+            }.take(30)
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (filteredMembers.isEmpty()) {
+            Text(
+                text = "No matching members found.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             filteredMembers.forEach { member ->
                 val blocked = member.userId in draft.blockedChatUserIds
+                val isSelf = member.userId == currentOwnerUid
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = member.memberName.ifBlank { "Club Member" },
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = buildString {
-                                    if (!member.handle.isNullOrBlank()) append("@${member.handle} • ")
-                                    append(member.userId.take(14))
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val next = if (blocked) {
-                                    draft.blockedChatUserIds - member.userId
-                                } else {
-                                    (draft.blockedChatUserIds + member.userId).distinct()
-                                }
-                                val updated = draft.copy(blockedChatUserIds = next)
-                                onUpdateDraft(updated)
-                                onPublishImmediate(updated)
-                            },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = if (blocked) semantic.activeGreen else semantic.alertCoral
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(if (blocked) "Unblock" else "Block Chat")
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = member.memberName.ifBlank { "Club Member" },
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (member.handle.isNotBlank()) append("@${member.handle} • ")
+                                        if (member.email.isNotBlank()) append("${member.email} • ")
+                                        append(member.userId.take(12))
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (member.isOnline) {
+                                    Surface(shape = CircleShape, color = semantic.activeGreenContainer) {
+                                        Text(
+                                            text = "LIVE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = semantic.activeGreen,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (member.isInRanks) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (member.isInRanks) "Ranked • ${member.currentStreakDays}d" else "No Rank",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (member.isInRanks) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val next = if (blocked) {
+                                        draft.blockedChatUserIds - member.userId
+                                    } else {
+                                        (draft.blockedChatUserIds + member.userId).distinct()
+                                    }
+                                    val updated = draft.copy(blockedChatUserIds = next)
+                                    onUpdateDraft(updated)
+                                    onPublishImmediate(updated)
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = if (blocked) semantic.activeGreen else semantic.warningAmber
+                                )
+                            ) {
+                                Text(if (blocked) "Unblock Chat" else "Block Chat")
+                            }
+
+                            OutlinedButton(
+                                onClick = { memberPendingRankRemoval = member },
+                                enabled = member.isInRanks && isCloudPublishAuthorized,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("dev_studio_remove_rank_${member.userId}"),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = semantic.warningAmber
+                                )
+                            ) {
+                                Text(if (member.isInRanks) "Remove Rank" else "Removed")
+                            }
+
+                            OutlinedButton(
+                                onClick = { memberPendingAccountDelete = member },
+                                enabled = !isSelf && isCloudPublishAuthorized,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("dev_studio_delete_account_${member.userId}"),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = semantic.alertCoral
+                                )
+                            ) {
+                                Text(if (isSelf) "Current Owner" else "Delete Account")
+                            }
                         }
                     }
                 }
@@ -619,6 +707,78 @@ internal fun StudioChatModerationPane(
             },
             dismissButton = {
                 TextButton(onClick = { confirmClearAll = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    memberPendingRankRemoval?.let { target ->
+        AlertDialog(
+            onDismissRequest = { memberPendingRankRemoval = null },
+            title = { Text("Remove ${target.memberName} from Ranks?") },
+            text = {
+                Text("This deletes ${target.memberName}'s leaderboard entry right away so they no longer appear in club rankings. Their account stays intact.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        memberPendingRankRemoval = null
+                        DeveloperControlStore.removeMemberFromRanksAsDeveloper(
+                            context = context,
+                            targetUserId = target.userId,
+                            targetName = target.memberName
+                        ) { _, feedback ->
+                            onFeedback(feedback)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = semantic.warningAmber,
+                        contentColor = Color.Black
+                    )
+                ) {
+                    Text("Remove from Ranks")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { memberPendingRankRemoval = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    memberPendingAccountDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { memberPendingAccountDelete = null },
+            title = { Text("Delete ${target.memberName}'s Account?") },
+            text = {
+                Text(
+                    "This permanently wipes ${target.memberName}'s cloud profile, ranks, check-ins, nutrition logs, memberships, stories, and presence records, and cannot be undone."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        memberPendingAccountDelete = null
+                        DeveloperControlStore.deleteMemberAccountAsDeveloper(
+                            context = context,
+                            targetUserId = target.userId,
+                            targetName = target.memberName
+                        ) { _, feedback ->
+                            onFeedback(feedback)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = semantic.alertCoral,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Delete Account")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { memberPendingAccountDelete = null }) {
                     Text("Cancel")
                 }
             }
@@ -733,7 +893,7 @@ internal fun StudioUpdatesAndJsonPane(
                 OutlinedButton(
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("GymChal Config", jsonText))
+                        cm?.setPrimaryClip(ClipData.newPlainText("GymSlot Config", jsonText))
                         Toast.makeText(context, "JSON copied", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.weight(1f)
@@ -855,7 +1015,7 @@ internal fun StudioBroadcastPane(
                         context = context,
                         channelId = channel,
                         notificationId = 7777,
-                        title = draft.broadcastNotificationTitle.ifBlank { "GymChal Announcement" },
+                        title = draft.broadcastNotificationTitle.ifBlank { "GymSlot Announcement" },
                         body = draft.broadcastNotificationBody.ifBlank { "New club update available." },
                         playSound = draft.broadcastSoundEnabled
                     )

@@ -7,14 +7,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.example.hooks.rememberThemeController
 import com.example.navigation.ApexPulseAppNavHost
 import com.example.remote.DeveloperControlStore
 import com.example.remote.StudioAccentPreset
 import com.example.ui.theme.ApexPulseTheme
 import com.example.ui.theme.AppThemeMode
+import com.example.utils.AppMediaConfig
 import com.example.utils.NotificationHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 data class ChatDeepLink(
     val roomId: String,
@@ -30,6 +34,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AppMediaConfig.install(applicationContext)
+        lifecycleScope.launch(Dispatchers.IO) {
+            AppMediaConfig.pruneRuntimeMediaCaches(applicationContext)
+        }
         parseChatDeepLink(intent)
 
         setContent {

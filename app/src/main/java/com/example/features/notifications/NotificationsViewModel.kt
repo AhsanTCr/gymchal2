@@ -101,7 +101,7 @@ class NotificationsViewModel(
         val delivered = NotificationHelper.showReminderNotification(
             context = context,
             notificationId = 2099,
-            title = "GymChal Daily Reminder",
+            title = "GymSlot Daily Reminder",
             body = "Scan entrance QR at reception and lock in today's protein target."
         )
         _statusMessage.value = if (delivered) {
@@ -129,7 +129,7 @@ class NotificationsViewModel(
             val expiryNotifiedKey = "expiry_last_day"
             if (store.getString(expiryNotifiedKey, null) != todayKey) {
                 val msg = if (daysRemaining <= 0) {
-                    "Your GymChal pass needs renewal to keep entrance QR active."
+                    "Your GymSlot pass needs renewal to keep entrance QR active."
                 } else {
                     "Only ${daysRemaining}d left on your membership pass."
                 }

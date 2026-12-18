@@ -61,10 +61,10 @@ class MemberFirestoreRepository(
             UserProfileDoc(
                 id = AppConfig.PREVIEW_GUEST_UID,
                 userId = AppConfig.PREVIEW_GUEST_UID,
-                memberCode = "GP-PREVIEW",
-                fullName = "GymChal Member",
+                memberCode = "GS-PREVIEW",
+                fullName = "GymSlot Member",
                 phone = null,
-                email = "member@gymimpulse.fit",
+                email = "member@gymslot.fit",
                 avatarData = null,
                 role = "MEMBER",
                 joinedDate = joined,
@@ -2113,6 +2113,7 @@ class MemberFirestoreRepository(
         }
         val targetFile = java.io.File(cacheDir, "${storyId.take(64)}.mp4")
         if (targetFile.exists() && targetFile.length() > 0L) {
+            runCatching { targetFile.setLastModified(System.currentTimeMillis()) }
             return Result.success(targetFile)
         }
 
@@ -2120,6 +2121,7 @@ class MemberFirestoreRepository(
             val bytes = guestStoryFiles[storyId]
                 ?: return Result.failure(IllegalStateException("Story video not cached."))
             targetFile.writeBytes(bytes)
+            com.example.utils.AppMediaConfig.enforceDirectoryMaxBytes(cacheDir)
             return Result.success(targetFile)
         }
 
@@ -2141,6 +2143,7 @@ class MemberFirestoreRepository(
             val joined = chunks.joinToString(separator = "") { it.data }
             val bytes = android.util.Base64.decode(joined, android.util.Base64.DEFAULT)
             targetFile.writeBytes(bytes)
+            com.example.utils.AppMediaConfig.enforceDirectoryMaxBytes(cacheDir)
             Result.success(targetFile)
         } catch (e: CancellationException) {
             throw e

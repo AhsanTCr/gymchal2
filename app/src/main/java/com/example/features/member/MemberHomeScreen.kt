@@ -285,7 +285,7 @@ fun MemberHomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.SystemUpdate,
-                                    contentDescription = "GymChal Update",
+                                    contentDescription = "GymSlot Update",
                                     tint = semantic.infoCyan,
                                     modifier = Modifier.size(22.dp)
                                 )

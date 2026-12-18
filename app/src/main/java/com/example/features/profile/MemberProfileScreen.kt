@@ -158,7 +158,7 @@ fun MemberProfileScreen(
     val copyReferralToClipboard = {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(
-            ClipData.newPlainText("GymChal Referral", state.referralCode)
+            ClipData.newPlainText("GymSlot Referral", state.referralCode)
         )
         Toast.makeText(context, "Referral code copied", Toast.LENGTH_SHORT).show()
     }

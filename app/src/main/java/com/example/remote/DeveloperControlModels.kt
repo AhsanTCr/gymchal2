@@ -8,13 +8,13 @@ data class RemoteControlConfig(
     // Update & Version Gate
     val forceUpdateEnabled: Boolean = true,
     val minRequiredVersion: String = "",
-    val updateForceMessage: String = "A newer GymChal build is required to keep your club data synced.",
+    val updateForceMessage: String = "A newer GymSlot build is required to keep your club data synced.",
 
     // Independent Priority Overlays: Full-Screen Lock & Per-Screen Blurred Construction
     val fullLockConfig: OverlayLayerConfig = OverlayLayerConfig(
         enabled = false,
         title = "Scheduled Maintenance",
-        message = "We are upgrading GymChal servers right now. Please check back shortly.",
+        message = "We are upgrading GymSlot servers right now. Please check back shortly.",
         accentHex = "#3B82F6",
         showWhatsAppButton = true,
         whatsAppLabel = "Contact on WhatsApp"
@@ -71,7 +71,7 @@ data class RemoteControlConfig(
         id = "donate",
         enabled = true,
         title = "Support ${AppConfig.CREATOR_NAME}",
-        message = "Enjoying GymChal? Support ongoing updates & club features with a quick contribution or reach out anytime.",
+        message = "Enjoying GymSlot? Support ongoing updates & club features with a quick contribution or reach out anytime.",
         accentHex = "#3B82F6",
         delaySeconds = 10,
         closeUnlockSeconds = 5,
@@ -163,7 +163,7 @@ data class RemoteControlConfig(
 
     // Scheduled Sound Broadcast Push
     val broadcastId: String = "",
-    val broadcastNotificationTitle: String = "GymChal Club Announcement",
+    val broadcastNotificationTitle: String = "GymSlot Club Announcement",
     val broadcastNotificationBody: String = "Check out the latest club updates and workout schedules!",
     val broadcastScheduleMs: Long = 0L,
     val broadcastChannelType: String = "CLUB",
@@ -241,7 +241,10 @@ data class RemoteControlConfig(
 
     fun sanitizedAiName(): String {
         val clean = aiAssistantName.trim()
-        return if (clean.isBlank() || clean.equals("GymChal AI", ignoreCase = true)) {
+        return if (clean.isBlank() ||
+            clean.equals("GymChal AI", ignoreCase = true) ||
+            clean.equals("GymSlot AI", ignoreCase = true)
+        ) {
             "Creator Assistant"
         } else {
             clean
@@ -501,7 +504,10 @@ data class RemoteControlConfig(
                 }.orEmpty()
 
             val rawAiName = (map["aiAssistantName"] as? String).orEmpty().trim()
-            val cleanAiName = if (rawAiName.isBlank() || rawAiName.equals("GymChal AI", ignoreCase = true)) {
+            val cleanAiName = if (rawAiName.isBlank() ||
+                rawAiName.equals("GymChal AI", ignoreCase = true) ||
+                rawAiName.equals("GymSlot AI", ignoreCase = true)
+            ) {
                 defaults.aiAssistantName
             } else {
                 rawAiName

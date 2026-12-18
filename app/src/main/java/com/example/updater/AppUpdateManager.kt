@@ -40,7 +40,7 @@ data class AppUpdateManagerState(
     val storefrontUrl: String = AppConfig.PLAYSTORE_UPDATE_URL,
     val forceUpdateEnabled: Boolean = true,
     val minRequiredVersion: String = "",
-    val forceUpdateMessage: String = "A newer GymChal build is required to continue.",
+    val forceUpdateMessage: String = "A newer GymSlot build is required to continue.",
     val updatesFeatureEnabled: Boolean = true,
     val isSimulatedUpdate: Boolean = false,
     val statusMessage: String? = null,
@@ -121,7 +121,7 @@ object AppUpdateManager {
                 GitHubReleaseResult(
                     tagName = "v$cleanMin",
                     version = cleanMin,
-                    releaseName = "GymChal v$cleanMin",
+                    releaseName = "GymSlot v$cleanMin",
                     releaseDate = "Required Update",
                     downloadUrl = AppConfig.PLAYSTORE_UPDATE_URL,
                     releasePageUrl = AppConfig.PLAYSTORE_UPDATE_URL,
@@ -210,7 +210,7 @@ object AppUpdateManager {
                                     stage = AppUpdateStage.UP_TO_DATE,
                                     release = release,
                                     isSimulatedUpdate = false,
-                                    statusMessage = if (force) "You are on the latest GymChal release (v$installedVer)." else null,
+                                    statusMessage = if (force) "You are on the latest GymSlot release (v$installedVer)." else null,
                                     errorMessage = null,
                                     showManualFeedback = force
                                 )
@@ -223,7 +223,7 @@ object AppUpdateManager {
                                     isSimulatedUpdate = false,
                                     bannerDismissed = false,
                                     dialogDismissedForTag = if (force || it.forceUpdateEnabled) null else it.dialogDismissedForTag,
-                                    statusMessage = "GymChal v${release.version} is available.",
+                                    statusMessage = "GymSlot v${release.version} is available.",
                                     errorMessage = null,
                                     showManualFeedback = force
                                 )
@@ -270,7 +270,7 @@ object AppUpdateManager {
                 release = GitHubReleaseResult(
                     tagName = "v$cleanVer",
                     version = cleanVer,
-                    releaseName = "GymChal v$cleanVer (Preview)",
+                    releaseName = "GymSlot v$cleanVer (Preview)",
                     releaseDate = "Simulated",
                     downloadUrl = AppConfig.PLAYSTORE_UPDATE_URL,
                     releasePageUrl = AppConfig.PLAYSTORE_UPDATE_URL,

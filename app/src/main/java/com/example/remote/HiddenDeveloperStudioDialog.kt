@@ -72,10 +72,12 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.example.database.safeFirebaseAuth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -221,16 +223,25 @@ fun DeveloperStudioScreen(
     var isSidebarExpanded by remember { mutableStateOf(true) }
     var showQuickRailOnCompact by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
-    var analyticsState by remember { mutableStateOf(DeveloperStudioAnalytics(isLoading = true)) }
+    var analyticsStreamKey by remember { mutableIntStateOf(0) }
+    var analyticsOverride by remember { mutableStateOf<DeveloperStudioAnalytics?>(null) }
+    val liveAnalyticsState by remember(context, signedInEmail, analyticsStreamKey) {
+        DeveloperAnalyticsRepository.observeDeepClubAnalytics(context)
+    }.collectAsStateWithLifecycle(initialValue = DeveloperStudioAnalytics(isLoading = true))
+    val analyticsState = analyticsOverride?.takeIf {
+        it.lastRefreshedMs > liveAnalyticsState.lastRefreshedMs || it.isLoading
+    } ?: liveAnalyticsState
+
     var isOwnerEmailVerified by remember(signedInEmail) {
         mutableStateOf(GymAuthManager.isCurrentUserEmailVerified(context))
     }
     var isVerificationActionBusy by remember { mutableStateOf(false) }
 
     val refreshAnalytics: () -> Unit = {
+        analyticsStreamKey += 1
         scope.launch {
-            analyticsState = analyticsState.copy(isLoading = true, errorMessage = null)
-            analyticsState = DeveloperAnalyticsRepository.fetchDeepClubAnalytics(context)
+            analyticsOverride = analyticsState.copy(isLoading = true, errorMessage = null)
+            analyticsOverride = DeveloperAnalyticsRepository.fetchDeepClubAnalytics(context)
         }
     }
 
@@ -238,7 +249,6 @@ fun DeveloperStudioScreen(
         if (isCloudPublishAuthorized) {
             isOwnerEmailVerified = GymAuthManager.refreshCurrentUserToken(context)
         }
-        analyticsState = DeveloperAnalyticsRepository.fetchDeepClubAnalytics(context)
     }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -250,6 +260,12 @@ fun DeveloperStudioScreen(
     val clubMembers by remember(context) {
         DeveloperControlStore.observeClubMembersForStudio(context)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val studioMembers by remember(context, signedInEmail) {
+        DeveloperControlStore.observeAllMembersForStudio(context)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val currentSignedInUid = safeFirebaseAuth(context)?.currentUser?.uid.orEmpty()
 
     val apiSecurityAlerts by remember(context, isCloudPublishAuthorized) {
         DeveloperControlStore.observeApiSecurityAlertsForStudio(context)
@@ -494,7 +510,8 @@ fun DeveloperStudioScreen(
                                     context = context,
                                     draft = draft,
                                     clubMessages = clubMessages,
-                                    clubMembers = clubMembers,
+                                    studioMembers = studioMembers,
+                                    currentOwnerUid = currentSignedInUid,
                                     isCloudPublishAuthorized = isCloudPublishAuthorized,
                                     onUpdateDraft = { draft = it },
                                     onPublishImmediate = { updated ->
@@ -509,8 +526,10 @@ fun DeveloperStudioScreen(
                                     onUpdateDraft = { draft = it }
                                 )
                                 StudioSectionTab.CLUB_OPS -> StudioClubOperationsPane(
+                                    context = context,
                                     draft = draft,
-                                    onUpdateDraft = { draft = it }
+                                    onUpdateDraft = { draft = it },
+                                    onFeedback = { localActionFeedback = it }
                                 )
                                 StudioSectionTab.AI_STUDIO -> StudioAiPane(
                                     context = context,

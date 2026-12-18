@@ -140,7 +140,7 @@ fun ChatsHubScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     InfoHintButton(
-                        title = "GymChal Chats",
+                        title = "GymSlot Chats",
                         details = "Watch 15s member stories at the top, open Club Lounge, ask AI Coach, or tap + next to Direct Messages to message a member.",
                         testTag = "chat_hub_info_button"
                     )
@@ -424,6 +424,10 @@ fun ChatsHubScreen(
             onToggleLike = { target -> viewModel.toggleStoryLike(target) },
             onToggleSubscribe = { authorUid -> viewModel.toggleSubscribeAuthor(authorUid) },
             onDeleteStory = { storyId -> viewModel.deleteClubStory(storyId) },
+            onAddStoryClick = {
+                viewModel.clearStoryStatusMessage()
+                showStoryRecorder = true
+            },
             onRecordStoryView = { target -> viewModel.recordStoryView(target) },
             onDismiss = { activePlayingStoryId = null }
         )
@@ -587,8 +591,7 @@ private fun YourStoryRingItem(
     )
     Column(
         modifier = Modifier
-            .width(70.dp)
-            .minimumInteractiveComponentSize()
+            .width(72.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable {
                 if (myStory != null) {
@@ -598,15 +601,14 @@ private fun YourStoryRingItem(
                 }
             }
             .then(
-                if (myStory == null) Modifier.testTag("chat_record_story_button")
-                else Modifier.testTag("ranked_story_card_${myStory.storyId}")
+                if (myStory != null) Modifier.testTag("ranked_story_card_${myStory.storyId}") else Modifier
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
-            modifier = Modifier.size(62.dp),
-            contentAlignment = Alignment.BottomEnd
+            modifier = Modifier.size(64.dp),
+            contentAlignment = Alignment.Center
         ) {
             if (myStory != null) {
                 Box(
@@ -657,25 +659,34 @@ private fun YourStoryRingItem(
                     }
                 }
             }
-            Surface(
-                onClick = onRecordStoryClick,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+
+            // Always render a crisp '+' action badge on Your Story whether a story is added or removed,
+            // backed by a full 48dp touch target so taps never miss.
+            Box(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(22.dp)
-                    .then(
-                        if (myStory != null) Modifier.testTag("chat_record_story_button") else Modifier
-                    )
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 8.dp, y = 8.dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onRecordStoryClick)
+                    .testTag("chat_record_story_button"),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.cd_story_record),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(13.dp)
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.size(22.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.cd_story_record),
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
         }

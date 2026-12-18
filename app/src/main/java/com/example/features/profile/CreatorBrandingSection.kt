@@ -25,9 +25,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -181,7 +181,7 @@ fun CreatorBrandingSection(
                     }
                     if (remoteConfig.whatsAppNumber.isNotBlank()) {
                         CreatorLinkChip(
-                            icon = Icons.Rounded.Chat,
+                            icon = Icons.AutoMirrored.Rounded.Chat,
                             label = "WhatsApp",
                             accentColor = semantic.activeGreen,
                             testTag = "creator_whatsapp_chip",
@@ -251,7 +251,7 @@ fun CreatorBrandingSection(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "GymChal v$installedVersion",
+                text = "GymSlot v$installedVersion",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
             )
@@ -484,7 +484,7 @@ fun PaymentMethodsList(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Chat,
+                        imageVector = Icons.AutoMirrored.Rounded.Chat,
                         contentDescription = null,
                         tint = semantic.activeGreen,
                         modifier = Modifier.size(18.dp)

@@ -756,7 +756,7 @@ fun AnnouncementsScreen(
                                             )
                                         }
                                         Text(
-                                            text = featureIntro.title.ifBlank { "What's New in GymChal" },
+                                            text = featureIntro.title.ifBlank { "What's New in GymSlot" },
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.weight(1f)

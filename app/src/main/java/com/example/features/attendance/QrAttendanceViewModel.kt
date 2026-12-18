@@ -151,16 +151,6 @@ class QrAttendanceViewModel(
         _scanState.value = QrScanUiState.ReadyToScan
     }
 
-    fun scanLiveReceptionQr(context: Context) {
-        val code = uiState.value.expectedEntranceCode
-        val windowSeconds = uiState.value.rotationWindowSeconds
-        val livePayload = QrAntiFraudVerifier.generateRotatingEntrancePayload(
-            entranceCode = code,
-            windowSeconds = windowSeconds
-        )
-        verifyAndSubmitQr(context = context, rawPayload = livePayload)
-    }
-
     fun verifyAndSubmitQr(context: Context, rawPayload: String) {
         val state = uiState.value
         val member = state.currentMember
@@ -168,7 +158,10 @@ class QrAttendanceViewModel(
             _scanState.value = QrScanUiState.Error("Member profile is still syncing. Please retry.")
             return
         }
-        if (state.scanState is QrScanUiState.ScanningEntranceQr) return
+        if (state.scanState is QrScanUiState.ScanningEntranceQr ||
+            state.scanState is QrScanUiState.Error ||
+            state.scanState is QrScanUiState.Confirmed
+        ) return
 
         val gymConfig = _gymConfig.value
         if (gymConfig?.isQrEnabled == false) {
@@ -189,7 +182,7 @@ class QrAttendanceViewModel(
 
         val hasDynamicToken = rawPayload.contains("|WIN:") && rawPayload.contains("|SIG:")
         if (gymConfig?.allowStaticFallback == false && !hasDynamicToken) {
-            val fallbackReason = "Static desk code is disabled. Scan the live rotating reception QR display."
+            val fallbackReason = "Please scan the live GymSlot entrance QR display."
             _scanState.value = QrScanUiState.Error(fallbackReason)
             viewModelScope.launch {
                 repository.logQrSecurityEvent(

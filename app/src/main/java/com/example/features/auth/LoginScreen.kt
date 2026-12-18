@@ -519,7 +519,7 @@ fun LoginScreen(
                     ) + fadeIn(animationSpec = tween(360))
                 ) {
                     Text(
-                        text = "GymChal",
+                        text = "GymSlot",
                         style = MaterialTheme.typography.displayMedium.merge(
                             TextStyle(
                                 fontWeight = FontWeight.ExtraBold,

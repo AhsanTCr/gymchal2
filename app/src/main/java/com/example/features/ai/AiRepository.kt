@@ -144,7 +144,7 @@ class AiRepository(
             )
             if (remoteConfig.blockAiOnTamperedSignature) {
                 return@withContext AiRepositoryResult.AllProvidersExhausted(
-                    reason = "Official app signature verification failed. Install official GymChal or add your own free personal key."
+                    reason = "Official app signature verification failed. Install official GymSlot or add your own free personal key."
                 )
             }
         }
@@ -256,7 +256,7 @@ class AiRepository(
             val repoSlug = BuildConfig.GITHUB_REPO.ifBlank { "AhsanTCr/GymChal" }
             reqBuilder
                 .addHeader("HTTP-Referer", "https://github.com/$repoSlug")
-                .addHeader("X-Title", "GymChal")
+                .addHeader("X-Title", "GymSlot")
         }
 
         val request = reqBuilder

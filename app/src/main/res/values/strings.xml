@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">GymChal</string>
+    <string name="app_name">GymSlot</string>
     <string name="app_tagline">TRAIN • TRACK • COMPETE</string>
-    <string name="cd_app_logo">GymChal emblem</string>
+    <string name="cd_app_logo">GymSlot emblem</string>
     <string name="cd_member_avatar">Member profile picture</string>
     <string name="cd_qr_scanner">Gym entrance QR scanner</string>
     <string name="cd_back_button">Navigate back</string>

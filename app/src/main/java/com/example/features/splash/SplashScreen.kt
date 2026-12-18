@@ -92,33 +92,33 @@ fun SplashScreen(
     modifier: Modifier = Modifier
 ) {
     var progress by remember { mutableFloatStateOf(0f) }
-    var stageLabel by remember { mutableStateOf("Preparing your studio") }
+    var stageLabel by remember { mutableStateOf("Connecting to club") }
     val readyState by rememberUpdatedState(isReadyToAdvance)
 
     LaunchedEffect(Unit) {
-        val minDurationMs = 1950L
-        val maxWaitMs = 5600L
+        val minDurationMs = 1750L
+        val maxWaitMs = 5200L
         val stepDelayMs = 28L
         val start = System.currentTimeMillis()
         while (true) {
             val elapsed = System.currentTimeMillis() - start
             val baseFraction = (elapsed.toFloat() / minDurationMs.toFloat()).coerceIn(0f, 1f)
             if (elapsed < minDurationMs) {
-                progress = (baseFraction * 0.88f).coerceIn(0.06f, 0.88f)
+                progress = (baseFraction * 0.88f).coerceIn(0.08f, 0.88f)
                 stageLabel = when {
-                    baseFraction < 0.42f -> "Preparing your studio"
-                    else -> "Syncing club telemetry"
+                    baseFraction < 0.45f -> "Connecting to club"
+                    else -> "Loading live dashboard"
                 }
             } else if (readyState || elapsed >= maxWaitMs) {
                 progress = 1f
-                stageLabel = "Welcome back"
-                delay(150L)
+                stageLabel = "Ready"
+                delay(140L)
                 break
             } else {
                 val extraFraction = ((elapsed - minDurationMs).toFloat() / (maxWaitMs - minDurationMs).toFloat())
                     .coerceIn(0f, 1f)
                 progress = 0.88f + (extraFraction * 0.09f)
-                stageLabel = "Loading live dashboard"
+                stageLabel = "Syncing profile"
             }
             delay(stepDelayMs)
         }
@@ -180,11 +180,11 @@ fun ClearLoadingScreen(
 
     val entryScale by animateFloatAsState(
         targetValue = when {
-            !visible -> 0.88f
-            emblemTapBoost -> 1.04f
+            !visible -> 0.94f
+            emblemTapBoost -> 1.03f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 280f),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
         label = "clear_loading_scale"
     )
     val entryAlpha by animateFloatAsState(
@@ -236,15 +236,15 @@ fun ClearLoadingScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
-        // Architectural ambient radial aura + crisp geometric rings
+        // Subtle ambient radial aura without distracting background rings
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width * 0.5f, size.height * 0.47f)
-            val glowRadius = (size.minDimension * 0.48f * haloBreath).coerceAtLeast(1f)
+            val center = Offset(size.width * 0.5f, size.height * 0.46f)
+            val glowRadius = (size.minDimension * 0.42f * haloBreath).coerceAtLeast(1f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primary.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.22f else 0.12f),
-                        cyan.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.08f else 0.04f),
+                        primary.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.18f else 0.10f),
+                        cyan.copy(alpha = if (useStudioDarkBackdrop || semantic.isDark) 0.06f else 0.03f),
                         Color.Transparent
                     ),
                     center = center,
@@ -252,21 +252,6 @@ fun ClearLoadingScreen(
                 ),
                 center = center,
                 radius = glowRadius
-            )
-
-            // Fine subtle architectural rings framing the brand lockup
-            val baseRing = size.minDimension * 0.29f
-            drawCircle(
-                color = cyan.copy(alpha = 0.06f),
-                radius = baseRing,
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
-            )
-            drawCircle(
-                color = primary.copy(alpha = 0.05f),
-                radius = baseRing * 1.45f,
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
             )
 
             if (interactiveSplashMode) {
@@ -296,26 +281,26 @@ fun ClearLoadingScreen(
         ) {
             // Precision Brand Emblem with Refined Single Luminous Sweep Ring
             Box(
-                modifier = Modifier.size(120.dp),
+                modifier = Modifier.size(112.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawCircle(
-                        color = primary.copy(alpha = 0.14f),
-                        style = Stroke(width = 1.5.dp.toPx())
+                        color = primary.copy(alpha = 0.12f),
+                        style = Stroke(width = 1.25.dp.toPx())
                     )
                     rotate(degrees = outerOrbitAngle) {
                         drawArc(
                             brush = Brush.sweepGradient(
                                 0.0f to Color.Transparent,
-                                0.60f to Color.Transparent,
-                                0.86f to primary.copy(alpha = 0.65f),
+                                0.65f to Color.Transparent,
+                                0.88f to primary.copy(alpha = 0.65f),
                                 1.0f to cyan
                             ),
                             startAngle = 0f,
                             sweepAngle = 360f,
                             useCenter = false,
-                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
                 }

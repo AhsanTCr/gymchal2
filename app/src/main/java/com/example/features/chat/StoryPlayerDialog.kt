@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -93,6 +94,7 @@ fun StoryPlayerDialog(
     onToggleLike: (RankedClubStoryUi) -> Unit,
     onToggleSubscribe: (String) -> Unit,
     onDeleteStory: ((String) -> Unit)? = null,
+    onAddStoryClick: (() -> Unit)? = null,
     onRecordStoryView: ((RankedClubStoryUi) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -346,6 +348,23 @@ fun StoryPlayerDialog(
                                 contentDescription = if (isMuted) "Unmute story" else "Mute story",
                                 tint = Color.White
                             )
+                        }
+                        if (story.isMine && onAddStoryClick != null) {
+                            IconButton(
+                                onClick = {
+                                    onDismiss()
+                                    onAddStoryClick()
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("story_player_add")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = stringResource(R.string.cd_story_record),
+                                    tint = Color.White
+                                )
+                            }
                         }
                         if (story.isMine && onDeleteStory != null) {
                             IconButton(

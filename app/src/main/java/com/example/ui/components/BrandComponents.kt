@@ -210,7 +210,7 @@ fun ApexPulseLogo(
         if (showText) {
             Column {
                 Text(
-                    text = "GYMCHAL",
+                    text = "GYMSLOT",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground
                 )

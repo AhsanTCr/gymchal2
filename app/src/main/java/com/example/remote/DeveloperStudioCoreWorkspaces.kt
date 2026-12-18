@@ -1,13 +1,17 @@
 package com.example.remote
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,8 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,17 +38,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.config.AppConfig
 import com.example.features.ai.ApiSecurityAlertDoc
 import com.example.features.ai.ApiSecurityAlertType
 import com.example.features.ai.ApiSecurityGuard
 import com.example.ui.theme.LocalGymSemanticColors
+import com.example.utils.QrMatrixGenerator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -329,9 +347,158 @@ internal fun StudioBrandingPane(
 
 @Composable
 internal fun StudioClubOperationsPane(
+    context: Context,
     draft: RemoteControlConfig,
-    onUpdateDraft: (RemoteControlConfig) -> Unit
+    onUpdateDraft: (RemoteControlConfig) -> Unit,
+    onFeedback: (String) -> Unit
 ) {
+    val semantic = LocalGymSemanticColors.current
+    val scope = rememberCoroutineScope()
+    var isExportingQr by remember { mutableStateOf(false) }
+    val clubTitle = draft.clubDisplayNameOverride.ifBlank { AppConfig.APP_NAME }
+    val officialCode = AppConfig.COMMON_ENTRANCE_QR_CODE
+    val qrMatrix = remember(officialCode) { QrMatrixGenerator.encode(officialCode) }
+
+    StudioSectionCard(
+        title = "Official Entrance QR",
+        subtitle = "One exact QR code for member camera check-ins. Download or share this poster to print for your gym entrance."
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = semantic.activeGreenContainer
+            ) {
+                Text(
+                    text = "ONE EXACT ENTRANCE QR",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = semantic.activeGreen,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.White,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .size(216.dp)
+                    .testTag("dev_studio_official_qr_preview")
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .aspectRatio(1f)
+                        .padding(16.dp)
+                ) {
+                    val count = qrMatrix.size.coerceAtLeast(1)
+                    val cellSize = minOf(size.width, size.height) / count.toFloat()
+                    for (r in 0 until count) {
+                        for (c in 0 until count) {
+                            if (qrMatrix[r][c]) {
+                                drawRect(
+                                    color = Color(0xFF0B0E14),
+                                    topLeft = Offset(c * cellSize, r * cellSize),
+                                    size = Size(cellSize + 0.4f, cellSize + 0.4f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = officialCode,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        if (isExportingQr) return@Button
+                        isExportingQr = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                QrMatrixGenerator.saveOfficialEntranceQrToDevice(
+                                    context = context,
+                                    entrancePayload = officialCode,
+                                    clubTitle = clubTitle
+                                )
+                            }
+                            onFeedback(
+                                result.fold(
+                                    onSuccess = { it },
+                                    onFailure = { "QR save failed: ${it.localizedMessage ?: "Unknown error"}" }
+                                )
+                            )
+                            isExportingQr = false
+                        }
+                    },
+                    enabled = !isExportingQr,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("dev_studio_download_qr_button")
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(if (isExportingQr) "Saving..." else "Download PNG")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (isExportingQr) return@OutlinedButton
+                        isExportingQr = true
+                        scope.launch {
+                            val uriRes = withContext(Dispatchers.IO) {
+                                QrMatrixGenerator.createShareableQrUri(
+                                    context = context,
+                                    entrancePayload = officialCode,
+                                    clubTitle = clubTitle
+                                )
+                            }
+                            uriRes.fold(
+                                onSuccess = { uri ->
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/png"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "$clubTitle Entrance QR")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share Entrance QR"))
+                                    }.onFailure { err ->
+                                        onFeedback("Unable to open share sheet: ${err.localizedMessage}")
+                                    }
+                                },
+                                onFailure = { err ->
+                                    onFeedback("Unable to prepare QR share: ${err.localizedMessage}")
+                                }
+                            )
+                            isExportingQr = false
+                        }
+                    },
+                    enabled = !isExportingQr,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("dev_studio_share_qr_button")
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Share / Print")
+                }
+            }
+        }
+    }
+
     StudioSectionCard(
         title = "Membership Fee & Entrance Timing",
         subtitle = "Configure dues, grace periods, and entrance pass rotation intervals"

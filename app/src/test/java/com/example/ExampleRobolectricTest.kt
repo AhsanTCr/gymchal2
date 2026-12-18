@@ -44,7 +44,17 @@ import com.example.ui.theme.AppThemeMode
 import com.example.updater.AppUpdateManagerState
 import com.example.updater.AppUpdateStage
 import com.example.updater.AutoUpdateDialog
+import com.example.features.qr.QrScannerViewfinder
+import com.example.config.AppConfig
 import com.example.utils.GitHubReleaseResult
+import com.example.utils.QrMatrixGenerator
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.BitMatrix
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import com.google.zxing.qrcode.decoder.Decoder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -68,7 +78,7 @@ class ExampleRobolectricTest {
     fun `read app name string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("GymChal", appName)
+        assertEquals("GymSlot", appName)
     }
 
     @Test
@@ -103,7 +113,7 @@ class ExampleRobolectricTest {
             release = GitHubReleaseResult(
                 tagName = "v1.0.11",
                 version = "1.0.11",
-                releaseName = "GymChal v1.0.11",
+                releaseName = "GymSlot v1.0.11",
                 releaseDate = "2026-12-16",
                 downloadUrl = "https://playstore.bolt.host",
                 releasePageUrl = "https://playstore.bolt.host",
@@ -168,7 +178,7 @@ class ExampleRobolectricTest {
                 twoPartModeEnabled = true,
                 stageOneAutoAdvanceSeconds = 5,
                 stageOneButtonLabel = "See Pro Plans",
-                title = "GymChal Pro Plans",
+                title = "GymSlot Pro Plans",
                 triggerCustomTitles = mapOf(
                     ProRestrictionTrigger.AI_DAILY_LIMIT.key to "Custom AI Limit Hit"
                 )
@@ -197,7 +207,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("pro_upgrade_stage_two").assertIsDisplayed()
-        composeRule.onNodeWithText("GymChal Pro Plans").assertIsDisplayed()
+        composeRule.onNodeWithText("GymSlot Pro Plans").assertIsDisplayed()
         composeRule.onNodeWithTag("pro_upgrade_cta_button").performScrollTo().assertIsDisplayed()
     }
 
@@ -442,6 +452,55 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("badge_tile_first_checkin").assertIsDisplayed()
         composeRule.onNodeWithTag("badge_tile_iron_veteran_30").assertDoesNotExist()
+    }
+
+    @Test
+    fun `official entrance qr poster encodes and decodes cleanly to exact common code`() {
+        val matrix = QrMatrixGenerator.encode(AppConfig.COMMON_ENTRANCE_QR_CODE)
+        val bitMatrix = BitMatrix(matrix.size, matrix.size).apply {
+            for (r in matrix.indices) {
+                for (c in matrix[r].indices) {
+                    if (matrix[r][c]) set(c, r)
+                }
+            }
+        }
+        val matrixResult = Decoder().decode(bitMatrix)
+        assertEquals(AppConfig.COMMON_ENTRANCE_QR_CODE, matrixResult.text)
+
+        val qrBitmap = QrMatrixGenerator.renderQrBitmap(matrix)
+        val pixels = IntArray(qrBitmap.width * qrBitmap.height)
+        qrBitmap.getPixels(pixels, 0, qrBitmap.width, 0, 0, qrBitmap.width, qrBitmap.height)
+        val source = RGBLuminanceSource(qrBitmap.width, qrBitmap.height, pixels)
+        val decoded = QRCodeReader().decode(
+            BinaryBitmap(HybridBinarizer(source)),
+            mapOf(DecodeHintType.TRY_HARDER to true)
+        )
+        qrBitmap.recycle()
+
+        assertEquals(AppConfig.COMMON_ENTRANCE_QR_CODE, decoded.text)
+    }
+
+    @Test
+    fun `qr scanner viewfinder hides desk code hints and simulated verify button`() {
+        composeRule.setContent {
+            ApexPulseTheme(themeMode = AppThemeMode.DARK) {
+                QrScannerViewfinder(
+                    hasCameraPermission = true,
+                    isConfirmed = false,
+                    isProcessingScan = false,
+                    isPausedForError = false,
+                    isQrEnabled = true,
+                    onRequestCameraPermission = {},
+                    onQrCodeDetected = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("qr_scanner_viewfinder").assertIsDisplayed()
+        composeRule.onNodeWithTag("qr_torch_toggle_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("qr_simulate_scan_button").assertDoesNotExist()
+        composeRule.onNodeWithText("Verify Entrance QR").assertDoesNotExist()
+        composeRule.onNodeWithText("Enter Desk Code").assertDoesNotExist()
     }
 }
 

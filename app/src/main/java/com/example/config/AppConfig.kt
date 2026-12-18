@@ -5,8 +5,8 @@ package com.example.config
  * Manages role authorization, entrance QR window settings, and gym defaults.
  */
 object AppConfig {
-    const val APP_NAME = "GymChal"
-    const val GYM_NAME = "GymChal Performance Club"
+    const val APP_NAME = "GymSlot"
+    const val GYM_NAME = "GymSlot Performance Club"
     const val GYM_LOCATION = "Downtown Athletic District"
     const val GITHUB_RELEASES_REPO = "AhsanTCr/GymChal"
     const val PLAYSTORE_UPDATE_URL = "https://playstore.bolt.host"

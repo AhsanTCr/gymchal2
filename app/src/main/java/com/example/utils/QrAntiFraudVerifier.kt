@@ -61,14 +61,14 @@ object QrAntiFraudVerifier {
 
         val trimmed = rawPayload.trim()
         if (trimmed.isEmpty()) {
-            return QrVerificationResult.Invalid("Empty QR code. Scan the reception entrance poster.")
+            return QrVerificationResult.Invalid("Empty QR code. Scan the official GymSlot entrance QR.")
         }
 
         val parts = trimmed.split("|")
         val codePart = parts.firstOrNull().orEmpty()
         if (codePart != expectedEntranceCode) {
             return QrVerificationResult.Invalid(
-                "Unrecognized QR code ($codePart). Please scan the official GymChal entrance QR."
+                "This QR code is not the official GymSlot entrance pass."
             )
         }
 
